@@ -40,6 +40,14 @@ _Avoid_: Primary Warehouse, Main Store, 主仓
 The current net quantity of a **SKU** in a specific **Warehouse**, derived as the sum of all **Stock Movements** for that pair; negative values are permitted and flagged as warnings.
 _Avoid_: Balance, Stock Level, Count, 库存数, 结存
 
+**Low Stock (低库存)**:
+A warning state for an active **SKU** whose positive **On-Hand Quantity** in the selected **Warehouse** scope (single **Warehouse** or all-warehouse total) is at or below the global low-stock threshold; zero, negative, and **Archive** entries are excluded.
+_Avoid_: Shortage, Reorder Alert, 缺货, 警戒库存
+
+**Size Break (断码)**:
+A partial-stock state for a **Color** within a **Style** where, in the selected **Warehouse** scope, at least one active **SKU** has positive **On-Hand Quantity** and at least one active **SKU** has zero or negative **On-Hand Quantity**.
+_Avoid_: Broken Size, Missing Size, Out of Stock, 缺码, 尾货
+
 ### Stock Movements
 
 **Stock Movement (库存流水)**:
