@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>JiuMi-Inventory — Windows 桌面端原型：Variant A 岛屿设计 (Issue #9)</title>
+<!--
+  PROTOTYPE (Throwaway) — Issue #9: Variant A (清爽主从矩阵) × 岛屿设计 (Islands Layout)
+  Craft guidance: impeccable (Operate mode + craft-floor) & ui-ux-pro-max (Flutter desktop / WCAG AA / SVG icons)
+  Layout: Warm-stone outer canvas (#eae9e4) with 10px gutters separating floating rounded white islands (14px radius):
+    1. Left Navigation Rail Island
+    2. Top Header Strip (integrated cleanly) + Style Master List Island
+    3. Primary Matrix Workspace Island + Docked Inline Quick-Edit Island
+    4. On-demand Right Slide-in Ledger Island
+-->
+<style>
+  :root {
+    /* Cool-slate Windows Islands outer canvas & crisp white floating islands */
+    --canvas: #e6ebf1;
+    --island: #ffffff;
+    --island-subtle: #f5f7fa;
+    --island-hover: #edf1f6;
+    --island-border: rgba(15, 23, 42, 0.08);
+    --divider: #e2e8f0;
+    --divider-strong: #cbd5e1;
+
+    /* Ink (WCAG AA >= 4.5:1) */
+    --ink: #18181b;
+    --ink-2: #52525b;
+    --ink-3: #686870;
+
+    /* Restrained Cobalt Accent */
+    --accent: #0f5cc0;
+    --accent-hover: #0c4a9c;
+    --accent-soft: #eaf2fd;
+    --accent-border: #b8d4f7;
+    --accent-ink: #0c4a9c;
+
+    /* Semantic states */
+    --neg-bg: #fef2f2;
+    --neg-border: #f8c6c6;
+    --neg-ink: #991b1b;
+
+    --low-bg: #fefce8;
+    --low-border: #f3dc7a;
+    --low-ink: #854d0e;
+
+    --break-bg: #f5f3ff;
+    --break-border: #d8cdfd;
+    --break-ink: #5b21b6;
+
+    --ok-bg: #f0fdf4;
+    --ok-border: #bbf7d0;
+    --ok-ink: #166534;
+
+    --zero-bg: #f4f4f5;
+    --zero-border: #e4e4e7;
+    --zero-ink: #52525b;
+
+    /* Elevation: Islands use soft grounded shadow (no heavy double border) */
+    --shadow-island: 0 1px 3px rgba(24, 24, 27, 0.06), 0 4px 12px -4px rgba(24, 24, 27, 0.05);
+    --shadow-float: 0 12px 32px -6px rgba(24, 24, 27, 0.16), 0 2px 8px -2px rgba(24, 24, 27, 0.07);
+    --shadow-dialog: 0 24px 56px -12px rgba(24, 24, 27, 0.26), 0 4px 14px -2px rgba(24, 24, 27, 0.08);
+
+    --island-r: 14px;
+    --gap: 10px;
+    --r-sm: 7px;
+    --r-md: 10px;
+    --r-pill: 999px;
+
+    --font: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, sans-serif;
+    --t: 160ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    font-family: var(--font); font-size: 13.5px; line-height: 1.45;
+    color: var(--ink); background: var(--canvas);
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection { background: var(--accent-soft); color: var(--accent-ink); }
+  button, input, select { font-family: inherit; font-size: inherit; color: inherit; }
+  button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  .num { font-variant-numeric: tabular-nums; }
+
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #d2cfc7; border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: #b5b1a7; }
+
+  .ico {
+    width: 16px; height: 16px; flex-shrink: 0;
+    stroke: currentColor; stroke-width: 1.75; fill: none;
+    stroke-linecap: round; stroke-linejoin: round;
+    display: inline-block; vertical-align: -3px;
+  }
+  .ico-sm { width: 14px; height: 14px; vertical-align: -2px; }
+
+  /* Controls */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 32px; padding: 0 12px; border-radius: var(--r-sm);
+    border: 1px solid var(--divider-strong); background: var(--island);
+    color: var(--ink); font-weight: 500; cursor: pointer; white-space: nowrap;
+    transition: background var(--t), border-color var(--t), color var(--t);
+  }
+  .btn:hover:not(:disabled) { background: var(--island-hover); }
+  .btn:active:not(:disabled) { background: #e6e3db; }
+  .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn-ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-ink); }
+  .btn-ok:hover:not(:disabled) { background: #dcfce7; }
+  .btn-neg { background: var(--neg-bg); border-color: var(--neg-border); color: var(--neg-ink); }
+  .btn-neg:hover:not(:disabled) { background: #fee2e2; }
+  .btn-ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
+  .btn-ghost:hover:not(:disabled) { background: var(--island-hover); color: var(--ink); }
+  .btn-sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
+  .btn-xs { height: 24px; padding: 0 8px; font-size: 12px; }
+
+  .input, .select {
+    height: 32px; padding: 0 10px; border-radius: var(--r-sm);
+    border: 1px solid var(--divider-strong); background: var(--island);
+    color: var(--ink); caret-color: var(--accent);
+    transition: border-color var(--t);
+  }
+  .input::placeholder { color: var(--ink-3); }
+  .input:focus, .select:focus {
+    border-color: var(--accent); outline: none;
+    box-shadow: 0 0 0 3px rgba(15, 92, 192, 0.12);
+  }
+  .search-wrap { position: relative; display: flex; align-items: center; }
+  .search-wrap .ico { position: absolute; left: 10px; color: var(--ink-3); pointer-events: none; }
+  .search-wrap .input { padding-left: 32px; width: 100%; }
+
+  .seg {
+    display: inline-flex; padding: 3px; gap: 2px;
+    background: var(--canvas); border-radius: var(--r-sm);
+  }
+  .seg button {
+    height: 26px; padding: 0 11px; border: none; background: transparent;
+    border-radius: 5px; color: var(--ink-2); font-weight: 500; cursor: pointer;
+    white-space: nowrap; transition: background var(--t), color var(--t);
+  }
+  .seg button:hover { color: var(--ink); }
+  .seg button.active {
+    background: var(--island); color: var(--accent-ink); font-weight: 600;
+    box-shadow: 0 1px 2px rgba(24, 24, 27, 0.08);
+  }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: var(--r-pill);
+    font-size: 11.5px; font-weight: 600; border: 1px solid transparent; white-space: nowrap;
+  }
+  .pill-neg { background: var(--neg-bg); color: var(--neg-ink); border-color: var(--neg-border); }
+  .pill-low { background: var(--low-bg); color: var(--low-ink); border-color: var(--low-border); }
+  .pill-break { background: var(--break-bg); color: var(--break-ink); border-color: var(--break-border); }
+  .pill-ok { background: var(--ok-bg); color: var(--ok-ink); border-color: var(--ok-border); }
+  .pill-zero { background: var(--zero-bg); color: var(--zero-ink); border-color: var(--zero-border); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    height: 26px; padding: 0 10px; border-radius: var(--r-pill);
+    border: 1px solid var(--divider-strong); background: var(--island);
+    color: var(--ink-2); font-size: 12px; font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px;
+    transition: background var(--t), border-color var(--t), color var(--t);
+  }
+  .chip:hover { background: var(--island-hover); color: var(--ink); }
+  .chip.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-ink); font-weight: 600; }
+
+  .qty-neg { color: var(--neg-ink); font-weight: 700; }
+  .qty-low { color: var(--low-ink); font-weight: 700; }
+  .qty-zero { color: var(--ink-3); font-weight: 500; }
+  .qty-ok { color: var(--ink); font-weight: 600; }
+
+  /* =========================================================================
+     ISLANDS SHELL LAYOUT
+     ========================================================================= */
+  .shell {
+    height: 100vh; width: 100vw;
+    padding: var(--gap);
+    display: flex; gap: var(--gap);
+    background: var(--canvas);
+  }
+
+  /* Base Island Surface */
+  .island {
+    background: var(--island);
+    border-radius: var(--island-r);
+    box-shadow: var(--shadow-island);
+    display: flex; flex-direction: column;
+    min-height: 0; overflow: hidden;
+  }
+
+  /* 1. Left Navigation Rail Island */
+  .rail-island {
+    width: 66px; flex-shrink: 0;
+    align-items: center; padding: 14px 0; gap: 6px;
+  }
+  .brand-mark {
+    width: 38px; height: 38px; border-radius: 11px;
+    background: var(--ink); color: #ffffff;
+    font-weight: 700; font-size: 13px; letter-spacing: 0.4px;
+    display: flex; align-items: center; justify-content: center;
+    margin-bottom: 12px;
+  }
+  .rail-btn {
+    width: 50px; height: 48px; border: none; border-radius: var(--r-md);
+    background: transparent; color: var(--ink-2); cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    font-size: 11px; font-weight: 500;
+    transition: background var(--t), color var(--t);
+  }
+  .rail-btn:hover { background: var(--island-hover); color: var(--ink); }
+  .rail-btn.active { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+
+  /* Right workspace column (Top Island + Split Islands) */
+  .workspace-col {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column; gap: var(--gap);
+  }
+
+  /* 2. Top Command Island */
+  .topbar-island {
+    height: 54px; flex-shrink: 0;
+    flex-direction: row; align-items: center; justify-content: space-between;
+    padding: 0 18px; gap: 16px;
+  }
+
+  /* Main Split Area */
+  .split-row {
+    flex: 1; min-height: 0;
+    display: flex; gap: var(--gap);
+  }
+
+  /* 3. Left Master Style List Island */
+  .list-island {
+    width: 312px; flex-shrink: 0;
+  }
+  .list-head {
+    padding: 14px; border-bottom: 1px solid var(--divider);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .list-scroll {
+    flex: 1; overflow: auto; padding: 8px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .style-row {
+    padding: 11px 12px; border-radius: var(--r-md); cursor: pointer;
+    border: 1px solid transparent; background: transparent;
+    transition: background var(--t), border-color var(--t);
+  }
+  .style-row:hover { background: var(--island-subtle); }
+  .style-row.active {
+    background: var(--accent-soft); border-color: var(--accent-border);
+  }
+
+  /* 4. Center Column: Matrix Island + Docked Quick-Edit Island */
+  .center-col {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column; gap: var(--gap);
+  }
+  .matrix-island {
+    flex: 1; min-height: 0;
+  }
+  .matrix-island-head {
+    padding: 18px 22px 14px; border-bottom: 1px solid var(--divider);
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  }
+  .matrix-island-body {
+    flex: 1; overflow: auto; padding: 18px 22px 22px;
+  }
+
+  /* 5. Docked Quick-Edit Island (separate floating island below matrix!) */
+  .quick-island {
+    flex-shrink: 0; padding: 14px 20px;
+    gap: 12px;
+  }
+
+  /* 6. Right Ledger Drawer Island (appears on demand with matching 10px gap) */
+  .drawer-island {
+    width: 360px; flex-shrink: 0;
+  }
+  .drawer-head {
+    padding: 12px 16px; border-bottom: 1px solid var(--divider);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .drawer-body {
+    flex: 1; overflow: auto; padding: 12px 14px;
+  }
+
+  /* Clean Matrix Table inside Matrix Island */
+  .matrix-scroll { overflow: auto; }
+  .matrix {
+    width: 100%; border-collapse: separate; border-spacing: 0;
+    border: 1px solid var(--divider); border-radius: var(--r-md); overflow: hidden;
+  }
+  .matrix th, .matrix td {
+    border-right: 1px solid var(--divider); border-bottom: 1px solid var(--divider);
+    padding: 10px 8px; text-align: center;
+  }
+  .matrix tr:last-child td { border-bottom: none; }
+  .matrix th:last-child, .matrix td:last-child { border-right: none; }
+  .matrix thead th {
+    background: var(--island-subtle); font-weight: 600; color: var(--ink-2);
+    font-size: 12.5px; padding: 9px 8px;
+  }
+  .matrix td.col-color {
+    text-align: left; padding: 10px 14px; font-weight: 600; min-width: 132px;
+    background: var(--island-subtle);
+  }
+  .matrix td.col-sum {
+    background: var(--island-subtle); font-weight: 700; min-width: 64px;
+  }
+  .m-cell {
+    min-width: 68px; height: 50px; cursor: pointer;
+    transition: background var(--t), box-shadow var(--t);
+  }
+  .m-cell:hover { background: var(--island-hover); }
+  .m-cell.is-neg { background: var(--neg-bg); }
+  .m-cell.is-low { background: var(--low-bg); }
+  .m-cell.is-zero { background: var(--island-subtle); }
+  .m-cell.is-active { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-soft); }
+  .m-cell.is-empty { background: var(--canvas); color: #a1a1aa; cursor: default; }
+  .m-cell .val { font-size: 15.5px; line-height: 1.2; }
+
+  /* Ledger Row */
+  .mv-entry {
+    padding: 10px 12px; border: 1px solid var(--divider); border-radius: var(--r-sm);
+    background: var(--island-subtle); margin-bottom: 8px;
+  }
+  .mv-entry.is-rev { opacity: 0.6; }
+
+  /* Popovers & Dialogs */
+  .popover-menu {
+    position: fixed; z-index: 950; background: var(--island);
+    border-radius: var(--r-md); box-shadow: var(--shadow-float);
+    padding: 6px; min-width: 168px; display: flex; flex-direction: column; gap: 2px;
+  }
+  .modal-scrim {
+    position: fixed; inset: 0; z-index: 1000;
+    background: rgba(24, 24, 27, 0.38);
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .dialog {
+    width: 660px; max-width: 96vw; max-height: 86vh;
+    background: var(--island); border-radius: var(--island-r);
+    box-shadow: var(--shadow-dialog); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .dialog-head {
+    padding: 16px 20px; border-bottom: 1px solid var(--divider);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .dialog-body { padding: 18px 20px; overflow: auto; flex: 1; }
+  .dialog-foot {
+    padding: 12px 20px; border-top: 1px solid var(--divider); background: var(--island-subtle);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+
+  .tbl-simple { width: 100%; border-collapse: collapse; }
+  .tbl-simple th, .tbl-simple td { padding: 8px 10px; border-bottom: 1px solid var(--divider); text-align: left; }
+  .tbl-simple th { background: var(--island-subtle); font-size: 12px; color: var(--ink-2); }
+  .tbl-simple .right { text-align: right; }
+
+  /* Toast */
+  .toast-stack {
+    position: fixed; top: 18px; right: 20px; z-index: 1100;
+    display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+  }
+  .toast {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 14px; border-radius: var(--r-md);
+    background: var(--ink); color: #ffffff;
+    box-shadow: var(--shadow-float); font-size: 13px; max-width: 380px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="overlay-root"></div>
+<div class="toast-stack" id="toast-root" aria-live="polite"></div>
+
+<script>
+(() => {
+  const ICONS = {
+    box:      '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+    history:  '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+    search:   '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    plus:     '<path d="M12 5v14"/><path d="M5 12h14"/>',
+    inArrow:  '<path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M4 20h16"/>',
+    outArrow: '<path d="M12 15V3"/><path d="m8 7 4-4 4 4"/><path d="M4 20h16"/>',
+    transfer: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+    checkSq:  '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+    sliders:  '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/>',
+    x:        '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    undo:     '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
+    check:    '<polyline points="20 6 9 17 4 12"/>',
+    alert:    '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+    more:     '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    rotate:   '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  };
+  const icon = (n, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+
+  const BASE_COLORS = ['黑色','白色','米白','灰色','深灰','卡其','棕色','驼色','红色','酒红','粉色','蓝色','藏青','绿色','黄色'];
+  const SIZE_PRESETS = {
+    women_shoe: { label: '女鞋 35–40', base: ['35','36','37','38','39','40'], half: ['35.5','36.5','37.5','38.5','39.5'] },
+    men_shoe:   { label: '男鞋 39–45', base: ['39','40','41','42','43','44','45'], half: ['39.5','40.5','41.5','42.5','43.5','44.5'] },
+    apparel:    { label: '服装 S–3XL', base: ['S','M','L','XL','2XL','3XL'], half: [] },
+    onesize:    { label: '均码', base: ['均码'], half: [] },
+  };
+  const APPAREL_ORDER = ['XXS','XS','S','M','L','XL','XXL','2XL','XXXL','3XL','4XL','5XL','均码'];
+
+  const norm = s => !s ? '' : String(s).replace(/[\uFF01-\uFF5E]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, ' ').trim().replace(/\s+/g, ' ').toLowerCase();
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  const compareCode = (a, b) => a.localeCompare(b, 'zh-CN', { numeric: true, sensitivity: 'base' });
+  const compareSizes = (a, b) => {
+    const r = s => { const k = norm(s).toUpperCase(), n = parseFloat(k); if (!Number.isNaN(n) && String(n) === k) return [0, n, k]; const i = APPAREL_ORDER.indexOf(k); return i !== -1 ? [1, i, k] : [2, 0, k]; };
+    const ra = r(a), rb = r(b); return ra[0] - rb[0] || ra[1] - rb[1] || ra[2].localeCompare(rb[2], 'zh-CN');
+  };
+  const fmtTime = ts => { const d = new Date(ts), p = n => String(n).padStart(2, '0'); return `${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  const exportFileName = (v, ext) => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `JiuMi-Inventory_${v}_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.${ext}`; };
+
+  let seq = 100;
+  const uid = p => `${p}-${++seq}`;
+
+  function createSeed() {
+    const now = Date.now(), min = 60000, hr = 3600000;
+    const warehouses = [
+      { id: 'wh-1', name: '总仓', isDefault: true },
+      { id: 'wh-2', name: '二号仓', isDefault: false },
+    ];
+    const styles = [
+      { id: 'st-1', itemCode: 'JM2401', note: '春夏透气网面跑鞋（主推款）', archived: false, updatedAt: now - 10 * min },
+      { id: 'st-2', itemCode: 'JM2408', note: '复古德训鞋 头层牛皮', archived: false, updatedAt: now - 40 * min },
+      { id: 'st-3', itemCode: 'JM2512', note: '重磅纯棉落肩短袖 T 恤', archived: false, updatedAt: now - 2 * hr },
+      { id: 'st-4', itemCode: 'JM2309', note: '轻量防风冲锋衣', archived: false, updatedAt: now - 5 * hr },
+      { id: 'st-5', itemCode: 'JM2205', note: '冬季加绒雪地靴（过季归档）', archived: true,  updatedAt: now - 48 * hr },
+    ];
+    const skus = [], movements = [];
+    const add = (stId, col, co, sz, q1, q2, arch = false) => {
+      const id = uid('sku');
+      skus.push({ id, styleId: stId, color: col, colorOrder: co, size: sz, archived: arch, updatedAt: now - Math.floor(Math.random() * 120) * min });
+      if (q1 !== 0) movements.push({ id: uid('mv'), skuId: id, warehouseId: 'wh-1', actionType: q1 > 0 ? 'INBOUND' : 'OUTBOUND', delta: q1, note: q1 > 0 ? '期初入库' : '预售超卖出库', groupId: null, reversedMovementId: null, createdAt: now - 18 * hr });
+      if (q2 !== 0) movements.push({ id: uid('mv'), skuId: id, warehouseId: 'wh-2', actionType: q2 > 0 ? 'INBOUND' : 'OUTBOUND', delta: q2, note: q2 > 0 ? '期初入库' : '临时调货出库', groupId: null, reversedMovementId: null, createdAt: now - 17 * hr });
+      return id;
+    };
+
+    const s1b40 = add('st-1', '黑色', 0, '40', 8, 4);
+    const s1b41 = add('st-1', '黑色', 0, '41', 2, 0);
+    add('st-1', '黑色', 0, '42', 0, 0);
+    const s1b43 = add('st-1', '黑色', 0, '43', -2, 0);
+    add('st-1', '黑色', 0, '44', 6, 3);
+    add('st-1', '白色', 1, '40', 10, 5);
+    add('st-1', '白色', 1, '41', 7, 4);
+    add('st-1', '白色', 1, '42', 5, 2);
+    add('st-1', '白色', 1, '43', 3, 1);
+
+    const s2m36 = add('st-2', '米白', 0, '36', 5, 2);
+    add('st-2', '米白', 0, '37', 9, 4);
+    add('st-2', '米白', 0, '38', 1, 1);
+    add('st-2', '米白', 0, '39', 6, 0);
+    add('st-2', '棕色', 1, '36', 4, 2);
+    add('st-2', '棕色', 1, '37', 0, 0);
+    add('st-2', '棕色', 1, '38', 3, 0);
+    add('st-2', '棕色', 1, '39', 0, 0, true);
+
+    add('st-3', '黑色', 0, 'S', 12, 6);
+    add('st-3', '黑色', 0, 'M', 18, 10);
+    const s3bL = add('st-3', '黑色', 0, 'L', 15, 5);
+    add('st-3', '黑色', 0, 'XL', 3, 0);
+    add('st-3', '黑色', 0, '2XL', 0, 0);
+    add('st-3', '藏青', 1, 'M', 8, 4);
+    add('st-3', '藏青', 1, 'L', 10, 6);
+    add('st-3', '藏青', 1, 'XL', 6, 2);
+
+    add('st-4', '卡其', 0, 'M', 4, 2);
+    add('st-4', '卡其', 0, 'L', 2, 0);
+    add('st-4', '卡其', 0, 'XL', 5, 3);
+
+    add('st-5', '驼色', 0, '37', 0, 0, true);
+    add('st-5', '驼色', 0, '38', 0, 0, true);
+
+    const gTr = uid('grp');
+    movements.push(
+      { id: uid('mv'), skuId: s1b40, warehouseId: 'wh-1', actionType: 'TRANSFER_OUT', delta: -2, note: '补货至二号仓', groupId: gTr, reversedMovementId: null, createdAt: now - 32 * min },
+      { id: uid('mv'), skuId: s1b40, warehouseId: 'wh-2', actionType: 'TRANSFER_IN',  delta: 2,  note: '补货至二号仓', groupId: gTr, reversedMovementId: null, createdAt: now - 32 * min },
+      { id: uid('mv'), skuId: s2m36, warehouseId: 'wh-1', actionType: 'STOCKTAKE',    delta: -1, note: '抽盘实盘少 1 双', groupId: null, reversedMovementId: null, createdAt: now - 22 * min },
+      { id: uid('mv'), skuId: s3bL,  warehouseId: 'wh-1', actionType: 'OUTBOUND',     delta: -3, note: '批发客户自提', groupId: null, reversedMovementId: null, createdAt: now - 14 * min },
+    );
+    const mvErr = uid('mv');
+    movements.push(
+      { id: mvErr, skuId: s1b41, warehouseId: 'wh-1', actionType: 'OUTBOUND', delta: -5, note: '误录出库', groupId: null, reversedMovementId: null, createdAt: now - 85 * min },
+      { id: uid('mv'), skuId: s1b41, warehouseId: 'wh-1', actionType: 'REVERSAL', delta: 5, note: '撤销误录出库', groupId: null, reversedMovementId: mvErr, createdAt: now - 80 * min },
+    );
+
+    return {
+      warehouses, styles, skus, movements,
+      settings: { lowStockThreshold: 3 },
+      ui: {
+        section: 'INVENTORY',
+        scope: 'ALL',
+        search: '',
+        statusFilter: 'ALL',
+        archiveFilter: 'ACTIVE',
+        sortBy: 'RECENT',
+        selectedStyleId: 'st-1',
+        multi: false,
+        pickedIds: [],
+        activeCellSkuId: s1b43,
+        quickAction: 'INBOUND',
+        quickWh: 'wh-1',
+        quickDestWh: 'wh-2',
+        drawerOpen: false,
+        drawerTab: 'MOVEMENTS',
+        filterOpen: false,
+        ledgerWh: 'ALL',
+        ledgerAct: 'ALL',
+        ledgerShowRev: true,
+      }
+    };
+  }
+
+  let state = createSeed();
+
+  const getDefWh = () => state.warehouses.find(w => w.isDefault) || state.warehouses[0];
+  const whName = id => state.warehouses.find(w => w.id === id)?.name || id;
+  const isRev = id => state.movements.some(m => m.reversedMovementId === id);
+  const isArch = (sku, st) => !!(sku.archived || st.archived);
+  const isLow = (q, a) => { const t = state.settings.lowStockThreshold; return !a && t > 0 && q > 0 && q <= t; };
+
+  function computeBalances() {
+    const map = new Map();
+    for (const s of state.skus) map.set(s.id, { 'wh-1': 0, 'wh-2': 0, total: 0, lastAt: s.updatedAt, moves: 0 });
+    for (const m of state.movements) {
+      const b = map.get(m.skuId); if (!b) continue;
+      b[m.warehouseId] = (b[m.warehouseId] || 0) + m.delta;
+      b.total += m.delta; b.moves += 1;
+      if (m.createdAt > b.lastAt) b.lastAt = m.createdAt;
+    }
+    return map;
+  }
+
+  function queryData() {
+    const balances = computeBalances();
+    const scope = state.ui.scope;
+    const stById = new Map(state.styles.map(s => [s.id, s]));
+    const sq = b => scope === 'ALL' ? b.total : (b[scope] || 0);
+
+    const brk = new Map();
+    for (const s of state.skus) {
+      const st = stById.get(s.styleId); if (!st || isArch(s, st)) continue;
+      const k = `${s.styleId}||${norm(s.color)}`;
+      if (!brk.has(k)) brk.set(k, { p: false, n: false });
+      const g = brk.get(k);
+      if (sq(balances.get(s.id)) > 0) g.p = true; else g.n = true;
+    }
+    const breakSet = new Set([...brk.entries()].filter(([, g]) => g.p && g.n).map(([k]) => k));
+
+    const allRows = state.skus.map(sku => {
+      const style = stById.get(sku.styleId), bal = balances.get(sku.id), qty = sq(bal), arch = isArch(sku, style);
+      return { sku, style, bal, qty, arch, isNeg: !arch && qty < 0, isZero: !arch && qty === 0, isLow: isLow(qty, arch), isBreak: !arch && breakSet.has(`${sku.styleId}||${norm(sku.color)}`) };
+    });
+
+    const active = allRows.filter(r => !r.arch);
+    const counts = {
+      neg: active.filter(r => r.isNeg).length,
+      low: active.filter(r => r.isLow).length,
+      breakStyles: new Set(active.filter(r => r.isBreak).map(r => r.style.id)).size,
+    };
+
+    let rows = allRows;
+    if (state.ui.archiveFilter === 'ACTIVE') rows = rows.filter(r => !r.arch);
+    else if (state.ui.archiveFilter === 'ARCHIVED') rows = rows.filter(r => r.arch);
+
+    const tokens = norm(state.ui.search).split(' ').filter(Boolean);
+    if (tokens.length) rows = rows.filter(r => tokens.every(t => norm(`${r.style.itemCode} ${r.sku.color} ${r.sku.size} ${r.style.note || ''}`).includes(t)));
+
+    if (state.ui.statusFilter === 'NEG') rows = rows.filter(r => r.isNeg);
+    else if (state.ui.statusFilter === 'LOW') rows = rows.filter(r => r.isLow);
+    else if (state.ui.statusFilter === 'BREAK') rows = rows.filter(r => r.isBreak);
+
+    if (state.ui.sortBy === 'RECENT') rows.sort((a, b) => b.bal.lastAt - a.bal.lastAt || compareCode(a.style.itemCode, b.style.itemCode));
+    else if (state.ui.sortBy === 'CODE') rows.sort((a, b) => compareCode(a.style.itemCode, b.style.itemCode) || a.sku.colorOrder - b.sku.colorOrder || compareSizes(a.sku.size, b.sku.size));
+    else rows.sort((a, b) => b.qty - a.qty || compareCode(a.style.itemCode, b.style.itemCode));
+
+    const groupsMap = new Map();
+    for (const r of rows) {
+      if (!groupsMap.has(r.style.id)) groupsMap.set(r.style.id, { style: r.style, rows: [], total: 0, wh1: 0, wh2: 0, hasNeg: false, hasLow: false, hasBreak: false });
+      const g = groupsMap.get(r.style.id);
+      g.rows.push(r); g.total += r.qty; g.wh1 += r.bal['wh-1']; g.wh2 += r.bal['wh-2'];
+      if (r.isNeg) g.hasNeg = true; if (r.isLow) g.hasLow = true; if (r.isBreak) g.hasBreak = true;
+    }
+    return { rows, groups: [...groupsMap.values()], counts };
+  }
+
+  function toast(msg, kind = 'ok') {
+    const root = document.getElementById('toast-root');
+    const el = document.createElement('div');
+    el.className = 'toast';
+    const col = kind === 'err' ? '#f87171' : kind === 'warn' ? '#fbbf24' : '#4ade80';
+    el.innerHTML = `<span style="color:${col};display:inline-flex">${icon(kind === 'err' ? 'alert' : 'check')}</span><span>${esc(msg)}</span>`;
+    root.appendChild(el);
+    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 180ms'; setTimeout(() => el.remove(), 200); }, 2800);
+  }
+
+  function commitOp({ actionType, warehouseId, destWarehouseId, items, note }) {
+    const balances = computeBalances(), now = Date.now();
+    let count = 0, skipped = 0;
+    for (const it of items) {
+      const sku = state.skus.find(s => s.id === it.skuId);
+      const st = sku && state.styles.find(x => x.id === sku.styleId);
+      if (!sku || !st || isArch(sku, st)) continue;
+      if (actionType === 'INBOUND' || actionType === 'OUTBOUND') {
+        const q = parseInt(it.qty, 10); if (!(q > 0)) continue;
+        state.movements.push({ id: uid('mv'), skuId: sku.id, warehouseId, actionType, delta: actionType === 'INBOUND' ? q : -q, note: note || '', groupId: null, reversedMovementId: null, createdAt: now });
+        count++;
+      } else if (actionType === 'TRANSFER') {
+        const q = parseInt(it.qty, 10); if (!(q > 0) || warehouseId === destWarehouseId) continue;
+        const grp = uid('grp');
+        state.movements.push(
+          { id: uid('mv'), skuId: sku.id, warehouseId, actionType: 'TRANSFER_OUT', delta: -q, note: note || '', groupId: grp, reversedMovementId: null, createdAt: now },
+          { id: uid('mv'), skuId: sku.id, warehouseId: destWarehouseId, actionType: 'TRANSFER_IN', delta: q, note: note || '', groupId: grp, reversedMovementId: null, createdAt: now }
+        );
+        count += 2;
+      } else if (actionType === 'STOCKTAKE') {
+        const act = parseInt(it.qty, 10); if (Number.isNaN(act)) continue;
+        const book = balances.get(sku.id)[warehouseId] || 0, diff = act - book;
+        if (diff === 0) { skipped++; continue; }
+        state.movements.push({ id: uid('mv'), skuId: sku.id, warehouseId, actionType: 'STOCKTAKE', delta: diff, note: note || `实盘 ${act}（账面 ${book}）`, groupId: null, reversedMovementId: null, createdAt: now });
+        count++;
+      }
+      st.updatedAt = now;
+    }
+    if (count > 0) toast(`已记账：新增 ${count} 条库存流水${skipped ? `（跳过 ${skipped} 项无差异盘点）` : ''}`);
+    else if (skipped > 0) toast('实盘与账面一致，未产生差异流水', 'warn');
+    else toast('请输入有效数量后再提交', 'err');
+    render();
+  }
+
+  function reverseMv(id) {
+    const mv = state.movements.find(m => m.id === id);
+    if (!mv || mv.actionType === 'REVERSAL' || isRev(mv.id)) return;
+    const now = Date.now();
+    if (mv.groupId) {
+      const rGrp = uid('grp');
+      state.movements.filter(m => m.groupId === mv.groupId).forEach(p => {
+        if (!isRev(p.id)) state.movements.push({ id: uid('mv'), skuId: p.skuId, warehouseId: p.warehouseId, actionType: 'REVERSAL', delta: -p.delta, note: '撤销调拨', groupId: rGrp, reversedMovementId: p.id, createdAt: now });
+      });
+      toast('已成对撤销该仓间调拨');
+    } else {
+      state.movements.push({ id: uid('mv'), skuId: mv.skuId, warehouseId: mv.warehouseId, actionType: 'REVERSAL', delta: -mv.delta, note: '撤销原流水', groupId: null, reversedMovementId: mv.id, createdAt: now });
+      toast(`已撤销并冲正（${-mv.delta > 0 ? '+' : ''}${-mv.delta}）`);
+    }
+    render();
+  }
+
+  function toggleArchive(skuId) {
+    const sku = state.skus.find(s => s.id === skuId); if (!sku) return;
+    const bal = computeBalances().get(skuId);
+    if (sku.archived) {
+      sku.archived = false;
+      const st = state.styles.find(s => s.id === sku.styleId);
+      if (st?.archived) st.archived = false;
+      toast(`已恢复 ${sku.color} / ${sku.size}`); render(); return;
+    }
+    if (bal.moves === 0) { state.skus = state.skus.filter(s => s.id !== skuId); toast('无历史流水，已物理删除', 'warn'); render(); return; }
+    sku.archived = true; toast(`已归档 ${sku.color} / ${sku.size}`); render();
+  }
+
+  const ACT_META = {
+    INBOUND: { label: '入库', cls: 'pill-ok' }, OUTBOUND: { label: '出库', cls: 'pill-neg' },
+    TRANSFER: { label: '调拨', cls: 'pill-break' }, TRANSFER_OUT: { label: '调拨出', cls: 'pill-break' },
+    TRANSFER_IN: { label: '调拨入', cls: 'pill-break' }, STOCKTAKE: { label: '盘点', cls: 'pill-low' },
+    REVERSAL: { label: '撤销冲正', cls: 'pill-zero' },
+  };
+  const qtyCls = (q, a) => a ? 'qty-zero' : q < 0 ? 'qty-neg' : q === 0 ? 'qty-zero' : isLow(q, a) ? 'qty-low' : 'qty-ok';
+
+  function renderLedger(filterStyleId = null) {
+    const skuById = new Map(state.skus.map(s => [s.id, s]));
+    const stById = new Map(state.styles.map(s => [s.id, s]));
+    const sorted = [...state.movements].sort((a, b) => b.createdAt - a.createdAt);
+    const seen = new Set(), items = [];
+    for (const m of sorted) {
+      const sku = skuById.get(m.skuId); if (!sku) continue;
+      if (filterStyleId && sku.styleId !== filterStyleId) continue;
+      const rev = isRev(m.id); if (!state.ui.ledgerShowRev && rev) continue;
+      const st = stById.get(sku.styleId);
+      if (state.ui.ledgerWh === 'ALL' && m.groupId && (m.actionType === 'TRANSFER_OUT' || m.actionType === 'TRANSFER_IN')) {
+        if (seen.has(m.groupId)) continue; seen.add(m.groupId);
+        if (state.ui.ledgerAct !== 'ALL' && state.ui.ledgerAct !== 'TRANSFER') continue;
+        const pair = state.movements.filter(x => x.groupId === m.groupId);
+        const o = pair.find(x => x.actionType === 'TRANSFER_OUT') || m, i = pair.find(x => x.actionType === 'TRANSFER_IN') || m;
+        items.push({ id: o.id, st, sku, act: 'TRANSFER', delta: `${Math.abs(o.delta)}`, wh: `${whName(o.warehouseId)} → ${whName(i.warehouseId)}`, note: o.note, ts: o.createdAt, rev: isRev(o.id), canRev: !isRev(o.id) });
+        continue;
+      }
+      if (state.ui.ledgerWh !== 'ALL' && m.warehouseId !== state.ui.ledgerWh) continue;
+      if (state.ui.ledgerAct !== 'ALL') {
+        if (state.ui.ledgerAct === 'TRANSFER' && !m.actionType.startsWith('TRANSFER')) continue;
+        if (state.ui.ledgerAct !== 'TRANSFER' && m.actionType !== state.ui.ledgerAct) continue;
+      }
+      items.push({ id: m.id, st, sku, act: m.actionType, delta: `${m.delta > 0 ? '+' : ''}${m.delta}`, wh: whName(m.warehouseId), note: m.note, ts: m.createdAt, rev, canRev: m.actionType !== 'REVERSAL' && !rev });
+    }
+    if (!items.length) return `<div style="padding:28px;text-align:center;color:var(--ink-3)">暂无流水记录</div>`;
+    return items.map(it => {
+      const meta = ACT_META[it.act] || { label: it.act, cls: 'pill-zero' };
+      const col = it.delta.startsWith('-') ? 'var(--neg-ink)' : it.delta.startsWith('+') ? 'var(--ok-ink)' : 'var(--break-ink)';
+      return `
+        <div class="mv-entry ${it.rev ? 'is-rev' : ''}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span class="pill ${meta.cls}">${meta.label}</span>
+              <strong>${esc(it.st?.itemCode)}</strong>
+              <span style="color:var(--ink-2)">${esc(it.sku.color)} / ${esc(it.sku.size)}</span>
+              ${it.rev ? '<span class="pill pill-zero" style="text-decoration:line-through">已撤销</span>' : ''}
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <span class="num" style="font-weight:700;color:${col}">${it.delta}</span>
+              ${it.canRev ? `<button class="btn btn-xs btn-ghost" data-rev="${it.id}">${icon('undo','ico-sm')} 撤销</button>` : ''}
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--ink-3)">
+            <span>${esc(it.wh)}${it.note ? ' · ' + esc(it.note) : ''}</span>
+            <span class="num">${fmtTime(it.ts)}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderMatrix(group, activeIds) {
+    const sorted = [...group.rows].sort((a, b) => a.sku.colorOrder - b.sku.colorOrder || compareSizes(a.sku.size, b.sku.size));
+    const colors = [...new Set(sorted.map(r => r.sku.color))];
+    const sizes = [...new Set(sorted.map(r => r.sku.size))].sort(compareSizes);
+    const map = new Map(sorted.map(r => [`${r.sku.color}||${r.sku.size}`, r]));
+    const w1 = whName('wh-1'), w2 = whName('wh-2');
+
+    return `
+      <div class="matrix-scroll">
+        <table class="matrix">
+          <thead>
+            <tr>
+              <th style="text-align:left;padding-left:14px">颜色 \\ 码数</th>
+              ${sizes.map(s => `<th class="num">${esc(s)}</th>`).join('')}
+              <th>合计</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${colors.map(col => {
+              const colRows = sorted.filter(r => r.sku.color === col);
+              const colBreak = colRows.some(r => r.isBreak);
+              const colSum = colRows.reduce((acc, r) => acc + r.qty, 0);
+              return `
+                <tr>
+                  <td class="col-color">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                      <span>${esc(col)}</span>
+                      ${colBreak ? '<span class="pill pill-break">断码</span>' : ''}
+                    </div>
+                  </td>
+                  ${sizes.map(sz => {
+                    const r = map.get(`${col}||${sz}`);
+                    if (!r) return `<td class="m-cell is-empty" title="未建档">—</td>`;
+                    const cls = ['m-cell', r.isNeg ? 'is-neg' : r.isLow ? 'is-low' : r.isZero ? 'is-zero' : '', activeIds.includes(r.sku.id) ? 'is-active' : ''].filter(Boolean).join(' ');
+                    return `
+                      <td class="${cls}" data-cell-sku="${r.sku.id}" tabindex="0" role="button"
+                          title="${esc(r.style.itemCode)} ${esc(col)} ${esc(sz)}｜${esc(w1)}: ${r.bal['wh-1']}，${esc(w2)}: ${r.bal['wh-2']}">
+                        <span class="val num ${qtyCls(r.qty, r.arch)}">${r.qty}</span>
+                      </td>
+                    `;
+                  }).join('')}
+                  <td class="col-sum num">${colSum}</td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  /* =========================================================================
+     DIALOGS & POPOVER
+     ========================================================================= */
+  const closeOverlay = () => { document.getElementById('overlay-root').innerHTML = ''; };
+
+  function openMorePopover(anchor, styleId) {
+    const r = anchor.getBoundingClientRect();
+    const root = document.getElementById('overlay-root');
+    root.innerHTML = `
+      <div style="position:fixed;inset:0;z-index:940" id="pop-bg"></div>
+      <div class="popover-menu" style="top:${r.bottom + 8}px;right:${window.innerWidth - r.right}px">
+        <button class="btn btn-sm btn-ghost" style="justify-content:flex-start" data-pop="INBOUND">${icon('inArrow','ico-sm')} 本款批量入库</button>
+        <button class="btn btn-sm btn-ghost" style="justify-content:flex-start" data-pop="OUTBOUND">${icon('outArrow','ico-sm')} 本款批量出库</button>
+        <button class="btn btn-sm btn-ghost" style="justify-content:flex-start" data-pop="TRANSFER">${icon('transfer','ico-sm')} 仓间调拨</button>
+        <button class="btn btn-sm btn-ghost" style="justify-content:flex-start" data-pop="STOCKTAKE">${icon('checkSq','ico-sm')} 本款盘点校准</button>
+      </div>
+    `;
+    document.getElementById('pop-bg').onclick = closeOverlay;
+    root.querySelectorAll('[data-pop]').forEach(b => b.onclick = () => {
+      const act = b.dataset.pop; closeOverlay();
+      openBatchDialog(act, state.skus.filter(s => s.styleId === styleId).map(s => s.id));
+    });
+  }
+
+  function openBatchDialog(actionType, skuIds) {
+    const stById = new Map(state.styles.map(s => [s.id, s]));
+    const balances = computeBalances();
+    const targets = state.skus.filter(s => skuIds.includes(s.id) && !isArch(s, stById.get(s.styleId)));
+    const defWh = getDefWh().id, otherWh = state.warehouses.find(w => w.id !== defWh)?.id || defWh;
+    const titles = { INBOUND: '批量入库', OUTBOUND: '批量出库', TRANSFER: '仓间调拨', STOCKTAKE: '盘点校准' };
+    const root = document.getElementById('overlay-root');
+    root.innerHTML = `
+      <div class="modal-scrim" id="scrim">
+        <div class="dialog" role="dialog" aria-modal="true" aria-label="${titles[actionType]}">
+          <div class="dialog-head">
+            <strong style="font-size:15px">${titles[actionType]}</strong>
+            <button class="btn btn-xs btn-ghost" id="d-close" aria-label="关闭">${icon('x','ico-sm')}</button>
+          </div>
+          <div class="dialog-body">
+            <div style="display:flex;gap:12px;margin-bottom:14px;flex-wrap:wrap;align-items:center">
+              <label style="display:inline-flex;align-items:center;gap:6px">${actionType==='TRANSFER'?'调出仓':'操作仓库'}
+                <select class="select" id="bd-wh">${state.warehouses.map(w => `<option value="${w.id}" ${w.id===defWh?'selected':''}>${esc(w.name)}</option>`).join('')}</select>
+              </label>
+              ${actionType==='TRANSFER' ? `<label style="display:inline-flex;align-items:center;gap:6px">调入仓
+                <select class="select" id="bd-wh2">${state.warehouses.map(w => `<option value="${w.id}" ${w.id===otherWh?'selected':''}>${esc(w.name)}</option>`).join('')}</select>
+              </label>` : ''}
+              <input class="input" id="bd-note" style="flex:1" placeholder="统一备注（选填）" />
+            </div>
+            <table class="tbl-simple">
+              <thead><tr><th>货号</th><th>颜色</th><th>码数</th><th class="right">总仓</th><th class="right">二号仓</th><th class="right">${actionType==='STOCKTAKE'?'实盘数':'数量'}</th></tr></thead>
+              <tbody>
+                ${targets.map(s => {
+                  const st = stById.get(s.styleId), b = balances.get(s.id);
+                  return `<tr><td><strong>${esc(st.itemCode)}</strong></td><td>${esc(s.color)}</td><td class="num">${esc(s.size)}</td>
+                    <td class="right num">${b['wh-1']}</td><td class="right num">${b['wh-2']}</td>
+                    <td class="right"><input type="number" class="input num bd-qty" data-id="${s.id}" style="width:84px;text-align:right" value="${actionType==='STOCKTAKE'?b[defWh]:''}" placeholder="${actionType==='STOCKTAKE'?'实盘':'0'}" /></td></tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div class="dialog-foot">
+            <span style="font-size:12px;color:var(--ink-3)">留空或 0 的行会自动跳过</span>
+            <div style="display:flex;gap:8px"><button class="btn" id="d-cancel">取消</button><button class="btn btn-primary" id="bd-go">确认提交</button></div>
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById('d-close').onclick = closeOverlay;
+    document.getElementById('d-cancel').onclick = closeOverlay;
+    document.getElementById('scrim').onclick = e => { if (e.target.id === 'scrim') closeOverlay(); };
+    document.getElementById('bd-go').onclick = () => {
+      const wh = document.getElementById('bd-wh').value, wh2 = document.getElementById('bd-wh2')?.value || null;
+      const note = document.getElementById('bd-note').value.trim();
+      const items = [...root.querySelectorAll('.bd-qty')].filter(i => i.value !== '').map(i => ({ skuId: i.dataset.id, qty: i.value }));
+      closeOverlay(); commitOp({ actionType, warehouseId: wh, destWarehouseId: wh2, items, note });
+    };
+  }
+
+  function openAddStyleDialog() {
+    let colors = ['黑色'], presetKey = 'men_shoe', half = false, sizes = [...SIZE_PRESETS.men_shoe.base];
+    const root = document.getElementById('overlay-root');
+    function draw() {
+      const code = document.getElementById('ns-code')?.value ?? '', note = document.getElementById('ns-note')?.value ?? '';
+      const p = SIZE_PRESETS[presetKey], pool = half ? [...p.base, ...p.half].sort(compareSizes) : [...p.base];
+      root.innerHTML = `
+        <div class="modal-scrim" id="scrim">
+          <div class="dialog" role="dialog" aria-modal="true" aria-label="新建款式">
+            <div class="dialog-head"><strong style="font-size:15px">新建款式 / 批量补加码数</strong><button class="btn btn-xs btn-ghost" id="d-close" aria-label="关闭">${icon('x','ico-sm')}</button></div>
+            <div class="dialog-body">
+              <div style="display:grid;grid-template-columns:1fr 1.5fr;gap:12px;margin-bottom:16px">
+                <div><label style="display:block;font-weight:600;margin-bottom:5px">货号 *</label><input id="ns-code" class="input" style="width:100%" value="${esc(code)}" placeholder="如：JM2601" /></div>
+                <div><label style="display:block;font-weight:600;margin-bottom:5px">款式备注（选填）</label><input id="ns-note" class="input" style="width:100%" value="${esc(note)}" placeholder="如：秋季透气缓震跑鞋" /></div>
+              </div>
+              <div style="margin-bottom:16px"><div style="font-weight:600;margin-bottom:6px">选择颜色</div><div class="chips">${BASE_COLORS.map(c => `<button class="chip ${colors.includes(c)?'active':''}" data-nc="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>
+              <div style="margin-bottom:14px">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
+                  <strong>选择码数模板</strong>
+                  <div style="display:flex;gap:10px;align-items:center">
+                    <div class="seg">${Object.entries(SIZE_PRESETS).map(([k, v]) => `<button class="${presetKey===k?'active':''}" data-np="${k}">${v.label}</button>`).join('')}</div>
+                    ${p.half.length ? `<label style="font-size:12.5px"><input type="checkbox" id="ns-half" ${half?'checked':''}/> 含半码</label>` : ''}
+                  </div>
+                </div>
+                <div class="chips">${pool.map(s => `<button class="chip ${sizes.includes(s)?'active':''}" data-ns="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+              </div>
+              <div style="padding:10px 12px;border-radius:var(--r-sm);background:var(--island-subtle);font-size:12.5px;color:var(--ink-2)">预计创建 <strong>${colors.length * sizes.length}</strong> 个规格（已存在项自动跳过）。</div>
+            </div>
+            <div class="dialog-foot"><span style="font-size:12px;color:var(--ink-3)">创建后即可点击格子直接入库</span><div style="display:flex;gap:8px"><button class="btn" id="d-cancel">取消</button><button class="btn btn-primary" id="ns-go">确认创建</button></div></div>
+          </div>
+        </div>
+      `;
+      root.querySelectorAll('[data-nc]').forEach(b => b.onclick = () => { const c = b.dataset.nc; colors = colors.includes(c) ? colors.filter(x => x !== c) : [...colors, c]; draw(); });
+      root.querySelectorAll('[data-np]').forEach(b => b.onclick = () => { presetKey = b.dataset.np; half = false; sizes = [...SIZE_PRESETS[presetKey].base]; draw(); });
+      const hCb = document.getElementById('ns-half'); if (hCb) hCb.onchange = () => { half = hCb.checked; sizes = half ? [...p.base, ...p.half].sort(compareSizes) : [...p.base]; draw(); };
+      root.querySelectorAll('[data-ns]').forEach(b => b.onclick = () => { const s = b.dataset.ns; sizes = sizes.includes(s) ? sizes.filter(x => x !== s) : [...sizes, s].sort(compareSizes); draw(); });
+      document.getElementById('d-close').onclick = closeOverlay; document.getElementById('d-cancel').onclick = closeOverlay;
+      document.getElementById('scrim').onclick = e => { if (e.target.id === 'scrim') closeOverlay(); };
+      document.getElementById('ns-go').onclick = () => {
+        const cVal = document.getElementById('ns-code').value.trim(), nVal = document.getElementById('ns-note').value.trim();
+        if (!cVal) { toast('请先输入货号', 'err'); return; }
+        let st = state.styles.find(s => norm(s.itemCode) === norm(cVal)); const now = Date.now();
+        if (!st) { st = { id: uid('st'), itemCode: cVal, note: nVal, archived: false, updatedAt: now }; state.styles.unshift(st); }
+        let added = 0;
+        colors.forEach((col, ci) => sizes.forEach(sz => {
+          if (!state.skus.some(s => s.styleId === st.id && norm(s.color) === norm(col) && norm(s.size) === norm(sz))) {
+            state.skus.push({ id: uid('sku'), styleId: st.id, color: col, colorOrder: ci, size: sz, archived: false, updatedAt: now }); added++;
+          }
+        }));
+        state.ui.selectedStyleId = st.id; closeOverlay(); toast(`已为 ${st.itemCode} 新增 ${added} 个 SKU`); render();
+      };
+    }
+    draw();
+  }
+
+  function openExportDialog(rowCount) {
+    let view = '库存明细', fmt = 'xlsx', incZero = true, incArch = false;
+    const root = document.getElementById('overlay-root');
+    function draw() {
+      if (view === '码数矩阵') fmt = 'xlsx';
+      const fn = exportFileName(view, fmt);
+      root.innerHTML = `
+        <div class="modal-scrim" id="scrim">
+          <div class="dialog" style="width:540px" role="dialog" aria-modal="true" aria-label="导出表格">
+            <div class="dialog-head"><strong style="font-size:15px">导出表格</strong><button class="btn btn-xs btn-ghost" id="d-close" aria-label="关闭">${icon('x','ico-sm')}</button></div>
+            <div class="dialog-body">
+              <div style="padding:10px 12px;border-radius:var(--r-sm);background:var(--accent-soft);color:var(--accent-ink);font-size:12.5px;margin-bottom:14px">已继承当前筛选：${state.ui.scope==='ALL'?'全部仓库':esc(whName(state.ui.scope))} · 共 <strong>${rowCount}</strong> 条记录</div>
+              <div style="margin-bottom:14px"><div style="font-weight:600;margin-bottom:6px">导出视图</div><div class="seg"><button class="${view==='库存明细'?'active':''}" data-ev="库存明细">库存明细表</button><button class="${view==='码数矩阵'?'active':''}" data-ev="码数矩阵">码数矩阵表</button><button class="${view==='库存流水'?'active':''}" data-ev="库存流水">库存流水表</button></div></div>
+              <div style="margin-bottom:14px"><div style="font-weight:600;margin-bottom:6px">文件格式</div><div class="seg"><button class="${fmt==='xlsx'?'active':''}" data-ef="xlsx">Excel (.xlsx)</button><button class="${fmt==='csv'?'active':''}" data-ef="csv" ${view==='码数矩阵'?'disabled':''}>CSV (.csv)</button></div></div>
+              <div style="display:flex;gap:18px;margin-bottom:14px"><label><input type="checkbox" id="ex-z" ${incZero?'checked':''}/> 包含零库存</label><label><input type="checkbox" id="ex-a" ${incArch?'checked':''}/> 包含已归档</label></div>
+              <div style="padding:9px 12px;border-radius:var(--r-sm);background:var(--island-subtle);font-size:12.5px;color:var(--ink-2)">文件名：<strong class="num" style="color:var(--ink)">${esc(fn)}</strong></div>
+            </div>
+            <div class="dialog-foot"><span style="font-size:12px;color:var(--ink-3)">完成后可直接打开文件或文件夹</span><div style="display:flex;gap:8px"><button class="btn" id="d-cancel">取消</button><button class="btn btn-primary" id="ex-go">开始导出</button></div></div>
+          </div>
+        </div>
+      `;
+      root.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => { view = b.dataset.ev; draw(); });
+      root.querySelectorAll('[data-ef]').forEach(b => b.onclick = () => { if (!b.disabled) { fmt = b.dataset.ef; draw(); } });
+      document.getElementById('ex-z').onchange = e => incZero = e.target.checked;
+      document.getElementById('ex-a').onchange = e => incArch = e.target.checked;
+      document.getElementById('d-close').onclick = closeOverlay; document.getElementById('d-cancel').onclick = closeOverlay;
+      document.getElementById('scrim').onclick = e => { if (e.target.id === 'scrim') closeOverlay(); };
+      document.getElementById('ex-go').onclick = () => { closeOverlay(); toast(`已导出 ${fn}`); };
+    }
+    draw();
+  }
+
+  function openSettingsDialog() {
+    const root = document.getElementById('overlay-root');
+    root.innerHTML = `
+      <div class="modal-scrim" id="scrim">
+        <div class="dialog" style="width:500px" role="dialog" aria-modal="true" aria-label="设置">
+          <div class="dialog-head"><strong style="font-size:15px">仓库与预警设置</strong><button class="btn btn-xs btn-ghost" id="d-close" aria-label="关闭">${icon('x','ico-sm')}</button></div>
+          <div class="dialog-body">
+            <div style="font-weight:600;margin-bottom:8px">仓库名称与默认仓</div>
+            ${state.warehouses.map((w, i) => `<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><input class="input" id="s-w${i}" value="${esc(w.name)}" style="flex:1" /><label style="display:inline-flex;align-items:center;gap:5px;min-width:90px"><input type="radio" name="s-def" value="${w.id}" ${w.isDefault?'checked':''}/> 默认仓</label></div>`).join('')}
+            <div style="height:1px;background:var(--divider);margin:14px 0"></div>
+            <div style="font-weight:600;margin-bottom:6px">低库存预警阈值（0 为关闭）</div>
+            <div style="display:flex;align-items:center;gap:8px;color:var(--ink-2)"><span>在库数量 ≤</span><input type="number" min="0" id="s-th" class="input num" value="${state.settings.lowStockThreshold}" style="width:80px" /><span>件时标黄提醒</span></div>
+          </div>
+          <div class="dialog-foot"><span></span><div style="display:flex;gap:8px"><button class="btn" id="d-cancel">取消</button><button class="btn btn-primary" id="s-save">保存</button></div></div>
+        </div>
+      </div>
+    `;
+    document.getElementById('d-close').onclick = closeOverlay; document.getElementById('d-cancel').onclick = closeOverlay;
+    document.getElementById('scrim').onclick = e => { if (e.target.id === 'scrim') closeOverlay(); };
+    document.getElementById('s-save').onclick = () => {
+      const a = document.getElementById('s-w0').value.trim(), b = document.getElementById('s-w1').value.trim();
+      if (!a || !b || norm(a) === norm(b)) { toast('仓库名不能为空且不能重复', 'err'); return; }
+      state.warehouses[0].name = a; state.warehouses[1].name = b;
+      const def = root.querySelector('input[name="s-def"]:checked').value;
+      state.warehouses.forEach(w => w.isDefault = w.id === def);
+      state.settings.lowStockThreshold = Math.max(0, parseInt(document.getElementById('s-th').value, 10) || 0);
+      closeOverlay(); toast('设置已保存'); render();
+    };
+  }
+
+  /* =========================================================================
+     MAIN RENDER (Variant A — Islands Design)
+     ========================================================================= */
+  function render() {
+    const { rows, groups, counts } = queryData();
+    const activeId = document.activeElement?.id, selPos = document.activeElement?.selectionStart;
+    const w1 = whName('wh-1'), w2 = whName('wh-2');
+
+    let selGroup = groups.find(g => g.style.id === state.ui.selectedStyleId) || groups[0] || null;
+    if (selGroup) state.ui.selectedStyleId = selGroup.style.id;
+    const activeCell = selGroup?.rows.find(r => r.sku.id === state.ui.activeCellSkuId) || null;
+
+    let mainContent = '';
+    if (state.ui.section === 'LEDGER') {
+      mainContent = `
+        <div class="island" style="flex:1;padding:22px 28px;overflow:auto">
+          <div style="max-width:960px;width:100%;margin:0 auto">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;gap:12px;flex-wrap:wrap">
+              <h1 style="margin:0;font-size:18px;letter-spacing:-0.02em">全部库存流水</h1>
+              <div style="display:flex;gap:8px;align-items:center">
+                <select class="select" data-lwh><option value="ALL" ${state.ui.ledgerWh==='ALL'?'selected':''}>全部仓库</option>${state.warehouses.map(w => `<option value="${w.id}" ${state.ui.ledgerWh===w.id?'selected':''}>${esc(w.name)}</option>`).join('')}</select>
+                <select class="select" data-lact>
+                  <option value="ALL" ${state.ui.ledgerAct==='ALL'?'selected':''}>全部动作</option>
+                  <option value="INBOUND" ${state.ui.ledgerAct==='INBOUND'?'selected':''}>入库</option>
+                  <option value="OUTBOUND" ${state.ui.ledgerAct==='OUTBOUND'?'selected':''}>出库</option>
+                  <option value="TRANSFER" ${state.ui.ledgerAct==='TRANSFER'?'selected':''}>仓间调拨</option>
+                  <option value="STOCKTAKE" ${state.ui.ledgerAct==='STOCKTAKE'?'selected':''}>盘点校准</option>
+                  <option value="REVERSAL" ${state.ui.ledgerAct==='REVERSAL'?'selected':''}>撤销冲正</option>
+                </select>
+                <label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--ink-2)"><input type="checkbox" data-lrev ${state.ui.ledgerShowRev?'checked':''}/> 显示已撤销</label>
+              </div>
+            </div>
+            ${renderLedger()}
+          </div>
+        </div>
+      `;
+    } else {
+      // Quick-edit floating island beneath matrix island
+      let quickIslandHtml = '';
+      if (!state.ui.multi && activeCell && !activeCell.arch) {
+        const qa = state.ui.quickAction;
+        const book = activeCell.bal[state.ui.quickWh] || 0;
+        quickIslandHtml = `
+          <section class="island quick-island" aria-label="快捷记账">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:10px">
+                <strong style="font-size:14px">${esc(activeCell.style.itemCode)} · ${esc(activeCell.sku.color)} / ${esc(activeCell.sku.size)}</strong>
+                <span style="color:var(--ink-2);font-size:12.5px">${esc(w1)} <strong class="num">${activeCell.bal['wh-1']}</strong> · ${esc(w2)} <strong class="num">${activeCell.bal['wh-2']}</strong></span>
+                ${activeCell.isNeg ? '<span class="pill pill-neg">负库存</span>' : activeCell.isLow ? '<span class="pill pill-low">低库存</span>' : ''}
+              </div>
+              <div class="seg">
+                <button class="${qa==='INBOUND'?'active':''}" data-qact="INBOUND">入库</button>
+                <button class="${qa==='OUTBOUND'?'active':''}" data-qact="OUTBOUND">出库</button>
+                <button class="${qa==='TRANSFER'?'active':''}" data-qact="TRANSFER">调拨</button>
+                <button class="${qa==='STOCKTAKE'?'active':''}" data-qact="STOCKTAKE">盘点</button>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2)">
+                ${qa==='TRANSFER' ? '从仓库' : '仓库'}
+                <select class="select" id="q-wh">${state.warehouses.map(w => `<option value="${w.id}" ${state.ui.quickWh===w.id?'selected':''}>${esc(w.name)}</option>`).join('')}</select>
+              </label>
+              ${qa==='TRANSFER' ? `
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2)">
+                  调入至
+                  <select class="select" id="q-wh2">${state.warehouses.map(w => `<option value="${w.id}" ${state.ui.quickDestWh===w.id?'selected':''}>${esc(w.name)}</option>`).join('')}</select>
+                </label>` : ''}
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2)">
+                ${qa==='STOCKTAKE' ? `实盘数（账面 ${book}）` : '数量'}
+                <input type="number" class="input num" id="q-qty" style="width:90px" value="${qa==='STOCKTAKE' ? book : 1}" />
+              </label>
+              <input type="text" class="input" id="q-note" style="flex:1;min-width:140px" placeholder="备注（选填，例如：补货入库）" />
+              <button class="btn btn-primary" id="q-submit">确认记账</button>
+            </div>
+          </section>
+        `;
+      } else if (state.ui.multi && state.ui.pickedIds.length > 0) {
+        quickIslandHtml = `
+          <section class="island quick-island" style="flex-direction:row;align-items:center;justify-content:space-between">
+            <span>已勾选 <strong>${state.ui.pickedIds.length}</strong> 个尺码格子：</span>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-sm btn-ok" data-pick-op="INBOUND">批量入库</button>
+              <button class="btn btn-sm btn-neg" data-pick-op="OUTBOUND">批量出库</button>
+              <button class="btn btn-sm" data-pick-op="TRANSFER">批量调拨</button>
+              <button class="btn btn-sm" data-pick-op="STOCKTAKE">批量盘点</button>
+              <button class="btn btn-sm btn-ghost" id="clear-pick">清空</button>
+            </div>
+          </section>
+        `;
+      }
+
+      const drawerIslandHtml = (selGroup && state.ui.drawerOpen) ? `
+        <aside class="island drawer-island" aria-label="本款流水与明细">
+          <div class="drawer-head">
+            <div class="seg">
+              <button class="${state.ui.drawerTab==='MOVEMENTS'?'active':''}" data-dtab="MOVEMENTS">本款流水</button>
+              <button class="${state.ui.drawerTab==='FLAT'?'active':''}" data-dtab="FLAT">明细 (${selGroup.rows.length})</button>
+            </div>
+            <button class="btn btn-xs btn-ghost" id="close-drawer" aria-label="收起侧栏">${icon('x','ico-sm')}</button>
+          </div>
+          <div class="drawer-body">
+            ${state.ui.drawerTab === 'MOVEMENTS'
+              ? renderLedger(selGroup.style.id)
+              : selGroup.rows.map(r => `
+                  <div class="mv-entry" style="display:flex;align-items:center;justify-content:space-between">
+                    <div>
+                      <strong>${esc(r.sku.color)} / ${esc(r.sku.size)}</strong>
+                      <div style="font-size:12px;color:var(--ink-3)">${esc(w1)} ${r.bal['wh-1']} · ${esc(w2)} ${r.bal['wh-2']}</div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <span class="num ${qtyCls(r.qty, r.arch)}">${r.qty}</span>
+                      <button class="btn btn-xs" data-arch="${r.sku.id}">${r.arch ? '恢复' : '归档'}</button>
+                    </div>
+                  </div>
+                `).join('')
+            }
+          </div>
+        </aside>
+      ` : '';
+
+      mainContent = `
+        <div class="split-row">
+          <aside class="island list-island" aria-label="款式列表">
+            <div class="list-head">
+              <div style="display:flex;gap:6px">
+                <div class="search-wrap" style="flex:1">
+                  ${icon('search','ico-sm')}
+                  <input id="global-search" class="input" value="${esc(state.ui.search)}" placeholder="搜索货号、颜色或码数..." />
+                </div>
+                <button class="btn btn-sm ${state.ui.filterOpen ? 'btn-primary' : ''}" id="toggle-filter" aria-label="筛选与排序">${icon('sliders','ico-sm')}</button>
+              </div>
+              <div class="chips">
+                <button class="chip ${state.ui.statusFilter==='ALL'?'active':''}" data-st="ALL">全部</button>
+                <button class="chip ${state.ui.statusFilter==='BREAK'?'active':''}" data-st="BREAK">断码 ${counts.breakStyles}</button>
+                <button class="chip ${state.ui.statusFilter==='NEG'?'active':''}" data-st="NEG">负库存 ${counts.neg}</button>
+                <button class="chip ${state.ui.statusFilter==='LOW'?'active':''}" data-st="LOW">低库存 ${counts.low}</button>
+              </div>
+              ${state.ui.filterOpen ? `
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;padding-top:6px;border-top:1px solid var(--divider)">
+                  <select class="select" data-farch>
+                    <option value="ACTIVE" ${state.ui.archiveFilter==='ACTIVE'?'selected':''}>仅看在用</option>
+                    <option value="ALL" ${state.ui.archiveFilter==='ALL'?'selected':''}>含已归档</option>
+                    <option value="ARCHIVED" ${state.ui.archiveFilter==='ARCHIVED'?'selected':''}>仅看已归档</option>
+                  </select>
+                  <select class="select" data-fsort>
+                    <option value="RECENT" ${state.ui.sortBy==='RECENT'?'selected':''}>最近变动</option>
+                    <option value="CODE" ${state.ui.sortBy==='CODE'?'selected':''}>货号排序</option>
+                    <option value="QTY_DESC" ${state.ui.sortBy==='QTY_DESC'?'selected':''}>库存总量</option>
+                  </select>
+                </div>
+              ` : ''}
+            </div>
+            <div class="list-scroll">
+              ${groups.map(g => {
+                const active = selGroup?.style.id === g.style.id;
+                const cols = [...new Set(g.rows.map(r => r.sku.color))];
+                return `
+                  <div class="style-row ${active ? 'active' : ''}" data-sel-st="${g.style.id}" tabindex="0" role="button">
+                    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:3px">
+                      <strong style="font-size:14px">${esc(g.style.itemCode)}</strong>
+                      <span class="num" style="font-weight:700">${g.total} 件</span>
+                    </div>
+                    <div style="font-size:12px;color:var(--ink-2);margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(g.style.note || '无备注')}</div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                      <span style="font-size:11.5px;color:var(--ink-3)">${cols.map(esc).join(' · ')}</span>
+                      <div style="display:flex;gap:4px">
+                        ${g.hasNeg ? '<span class="pill pill-neg">负</span>' : ''}
+                        ${g.hasBreak ? '<span class="pill pill-break">断码</span>' : ''}
+                        ${g.hasLow ? '<span class="pill pill-low">低</span>' : ''}
+                      </div>
+                    </div>
+                  </div>
+                `;
+              }).join('') || `<div style="padding:36px 16px;text-align:center;color:var(--ink-3)">没有匹配的款式</div>`}
+            </div>
+          </aside>
+
+          <div class="center-col">
+            <main class="island matrix-island">
+              ${selGroup ? `
+                <div class="matrix-island-head">
+                  <div>
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+                      <h1 style="margin:0;font-size:20px;letter-spacing:-0.02em">${esc(selGroup.style.itemCode)}</h1>
+                      ${selGroup.hasNeg ? '<span class="pill pill-neg">含负库存</span>' : ''}
+                      ${selGroup.hasBreak ? '<span class="pill pill-break">断码</span>' : ''}
+                      ${selGroup.hasLow ? '<span class="pill pill-low">低库存</span>' : ''}
+                    </div>
+                    <div style="color:var(--ink-2);font-size:13px">
+                      ${esc(selGroup.style.note || '无款式备注')} · ${esc(w1)} <strong class="num">${selGroup.wh1}</strong> · ${esc(w2)} <strong class="num">${selGroup.wh2}</strong> · 合计 <strong class="num">${selGroup.total}</strong> 件
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:8px;align-items:center">
+                    <button class="btn btn-sm ${state.ui.multi ? 'btn-primary' : ''}" id="toggle-multi">${icon('checkSq','ico-sm')} ${state.ui.multi ? '退出多选' : '批量多选'}</button>
+                    <button class="btn btn-sm" id="more-btn" data-st="${selGroup.style.id}">${icon('more','ico-sm')} 更多</button>
+                    <button class="btn btn-sm ${state.ui.drawerOpen ? 'btn-primary' : ''}" id="toggle-drawer">${icon('history','ico-sm')} 本款流水</button>
+                  </div>
+                </div>
+                <div class="matrix-island-body">
+                  <div style="margin-bottom:12px;font-size:12.5px;color:var(--ink-2)">
+                    ${state.ui.multi
+                      ? '批量多选模式：点选下方多个尺码格子，底部将弹出批量记账岛。'
+                      : '单击任意尺码格子，在下方独立记账岛直接完成入库、出库、调拨或盘点（悬停可看双仓明细）。'}
+                  </div>
+                  ${renderMatrix(selGroup, state.ui.multi ? state.ui.pickedIds : (activeCell ? [activeCell.sku.id] : []))}
+                </div>
+              ` : `<div style="margin:auto;text-align:center;color:var(--ink-3)">请选择左侧款式或新建款式</div>`}
+            </main>
+            ${quickIslandHtml}
+          </div>
+
+          ${drawerIslandHtml}
+        </div>
+      `;
+    }
+
+    document.getElementById('app').innerHTML = `
+      <div class="shell">
+        <nav class="island rail-island" aria-label="主导航">
+          <div class="brand-mark">JM</div>
+          <button class="rail-btn ${state.ui.section==='INVENTORY'?'active':''}" data-sec="INVENTORY">${icon('box')}<span>库存</span></button>
+          <button class="rail-btn ${state.ui.section==='LEDGER'?'active':''}" data-sec="LEDGER">${icon('history')}<span>流水</span></button>
+          <button class="rail-btn" id="btn-export">${icon('download')}<span>导出</span></button>
+          <div style="flex:1"></div>
+          <button class="rail-btn" id="btn-reset" title="重置演示数据">${icon('rotate')}<span>重置</span></button>
+          <button class="rail-btn" id="btn-settings">${icon('settings')}<span>设置</span></button>
+        </nav>
+
+        <div class="workspace-col">
+          <header class="island topbar-island">
+            <div style="display:flex;align-items:center;gap:14px">
+              <strong style="font-size:15px">JiuMi-Inventory</strong>
+              <div class="seg" role="group" aria-label="仓库视角">
+                <button class="${state.ui.scope==='ALL'?'active':''}" data-scope="ALL">全部仓库</button>
+                ${state.warehouses.map(w => `<button class="${state.ui.scope===w.id?'active':''}" data-scope="${w.id}">${esc(w.name)}</button>`).join('')}
+              </div>
+            </div>
+            <button class="btn btn-primary" id="btn-add-style">${icon('plus','ico-sm')} 新建款式</button>
+          </header>
+          ${mainContent}
+        </div>
+      </div>
+    `;
+
+    // Bindings
+    const app = document.getElementById('app');
+    const sInp = document.getElementById('global-search');
+    if (sInp) sInp.oninput = e => { state.ui.search = e.target.value; render(); };
+
+    app.querySelectorAll('[data-sec]').forEach(b => b.onclick = () => { state.ui.section = b.dataset.sec; render(); });
+    app.querySelectorAll('[data-scope]').forEach(b => b.onclick = () => { state.ui.scope = b.dataset.scope; render(); });
+    app.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { state.ui.statusFilter = b.dataset.st; render(); });
+    app.querySelectorAll('[data-farch]').forEach(s => s.onchange = e => { state.ui.archiveFilter = e.target.value; render(); });
+    app.querySelectorAll('[data-fsort]').forEach(s => s.onchange = e => { state.ui.sortBy = e.target.value; render(); });
+    app.querySelectorAll('[data-lwh]').forEach(s => s.onchange = e => { state.ui.ledgerWh = e.target.value; render(); });
+    app.querySelectorAll('[data-lact]').forEach(s => s.onchange = e => { state.ui.ledgerAct = e.target.value; render(); });
+    app.querySelectorAll('[data-lrev]').forEach(c => c.onchange = e => { state.ui.ledgerShowRev = e.target.checked; render(); });
+    app.querySelectorAll('[data-rev]').forEach(b => b.onclick = e => { e.stopPropagation(); reverseMv(b.dataset.rev); });
+    app.querySelectorAll('[data-arch]').forEach(b => b.onclick = e => { e.stopPropagation(); toggleArchive(b.dataset.arch); });
+
+    app.querySelectorAll('[data-sel-st]').forEach(el => el.onclick = () => {
+      state.ui.selectedStyleId = el.dataset.selSt; state.ui.pickedIds = []; state.ui.activeCellSkuId = null; render();
+    });
+    app.querySelectorAll('[data-cell-sku]').forEach(td => td.onclick = () => {
+      const id = td.dataset.cellSku;
+      if (state.ui.multi) {
+        state.ui.pickedIds = state.ui.pickedIds.includes(id) ? state.ui.pickedIds.filter(x => x !== id) : [...state.ui.pickedIds, id];
+      } else {
+        state.ui.activeCellSkuId = id;
+      }
+      render();
+    });
+
+    const tf = document.getElementById('toggle-filter'); if (tf) tf.onclick = () => { state.ui.filterOpen = !state.ui.filterOpen; render(); };
+    const tm = document.getElementById('toggle-multi'); if (tm) tm.onclick = () => { state.ui.multi = !state.ui.multi; if (!state.ui.multi) state.ui.pickedIds = []; render(); };
+    const td = document.getElementById('toggle-drawer'); if (td) td.onclick = () => { state.ui.drawerOpen = !state.ui.drawerOpen; render(); };
+    const cd = document.getElementById('close-drawer'); if (cd) cd.onclick = () => { state.ui.drawerOpen = false; render(); };
+    app.querySelectorAll('[data-dtab]').forEach(b => b.onclick = () => { state.ui.drawerTab = b.dataset.dtab; render(); });
+    const moreBtn = document.getElementById('more-btn'); if (moreBtn) moreBtn.onclick = () => openMorePopover(moreBtn, moreBtn.dataset.st);
+
+    app.querySelectorAll('[data-qact]').forEach(b => b.onclick = () => { state.ui.quickAction = b.dataset.qact; render(); });
+    const qWh = document.getElementById('q-wh'); if (qWh) qWh.onchange = e => { state.ui.quickWh = e.target.value; render(); };
+    const qWh2 = document.getElementById('q-wh2'); if (qWh2) qWh2.onchange = e => { state.ui.quickDestWh = e.target.value; render(); };
+    const qSub = document.getElementById('q-submit'); if (qSub) qSub.onclick = () => {
+      commitOp({ actionType: state.ui.quickAction, warehouseId: state.ui.quickWh, destWarehouseId: state.ui.quickDestWh, items: [{ skuId: state.ui.activeCellSkuId, qty: document.getElementById('q-qty').value }], note: document.getElementById('q-note').value.trim() });
+    };
+    app.querySelectorAll('[data-pick-op]').forEach(b => b.onclick = () => openBatchDialog(b.dataset.pickOp, [...state.ui.pickedIds]));
+    const clrP = document.getElementById('clear-pick'); if (clrP) clrP.onclick = () => { state.ui.pickedIds = []; render(); };
+
+    document.getElementById('btn-add-style').onclick = openAddStyleDialog;
+    document.getElementById('btn-export').onclick = () => openExportDialog(rows.length);
+    document.getElementById('btn-settings').onclick = openSettingsDialog;
+    document.getElementById('btn-reset').onclick = () => { state = createSeed(); toast('已重置演示数据', 'warn'); render(); };
+
+    if (activeId === 'global-search') {
+      const el = document.getElementById('global-search');
+      if (el) { el.focus(); if (typeof selPos === 'number') el.setSelectionRange(selPos, selPos); }
+    }
+  }
+
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') closeOverlay(); });
+  render();
+})();
+</script>
+</body>
+</html>
