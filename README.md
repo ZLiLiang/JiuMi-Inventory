@@ -11,34 +11,34 @@ An offline-first inventory management application for footwear and apparel busin
 
 ## Development Environment & Toolchain
 
-All development tools and build caches are configured outside `C:` (verified on Windows 10 x64 under `D:\Tool\`). Before contributing or running agent tasks, also read the repository guidelines in [AGENTS.md](AGENTS.md).
+All development tools and build caches are configured outside `C:` (verified on Windows 10 x64 under `D:\Tools\`). Before contributing or running agent tasks, also read the repository guidelines in [AGENTS.md](AGENTS.md).
 
 ### Verified Tool Versions
 
 | Tool | Verified Version | Purpose | Local Install Path (Reference) |
 | --- | --- | --- | --- |
-| **Flutter SDK** | `3.50.3` (`stable`, rev `493b58a7f9`) | Cross-platform UI & build CLI | `D:\Tool\flutter` |
-| **Dart SDK** | `3.14.3` (DevTools `2.61.0`) | Bundled with Flutter SDK | `D:\Tool\flutter\bin` |
+| **Flutter SDK** | `3.50.3` (`stable`, rev `493b58a7f9`) | Cross-platform UI & build CLI | `D:\Tools\flutter` |
+| **Dart SDK** | `3.14.3` (DevTools `2.61.0`) | Bundled with Flutter SDK | `D:\Tools\flutter\bin` |
 | **Visual Studio** | `Community 2022 17.14.25` (`17.14.36915.13`) | Windows desktop build (`Desktop development with C++` workload, Windows 10 SDK `10.0.26100.0`) | `D:\Microsoft Visual Studio\2022\Community` |
-| **JDK** | `Eclipse Temurin OpenJDK 17.0.21.1+2` | Android Gradle build runtime | `D:\Tool\jdk-17` |
-| **Android SDK** | `cmdline-tools 17093898`, `platform-tools 37.0.3` (`adb 1.0.41`), `platforms;android-36` & `android-35`, `build-tools 36.0.0` & `35.0.0` | Android APK build (CLI-only, no Android Studio required) | `D:\Tool\Android\Sdk` |
-| **Inno Setup** | `7.1.1` (x64) | Windows Per-User installer packaging (`.exe`) | `D:\Tool\InnoSetup6` |
+| **JDK** | `Eclipse Temurin OpenJDK 17.0.21.1+2` | Android Gradle build runtime | `D:\Tools\jdk-17` |
+| **Android SDK** | `cmdline-tools 17093898`, `platform-tools 37.0.3` (`adb 1.0.41`), `platforms;android-36` & `android-35`, `build-tools 36.0.0` & `35.0.0` | Android APK build (CLI-only, no Android Studio required) | `D:\Tools\Android\Sdk` |
+| **Inno Setup** | `7.1.1` (x64) | Windows Per-User installer packaging (`.exe`) | `D:\Tools\InnoSetup6` |
 | **Git** | `2.51.0.windows.1` | Version control | `D:\Git` |
 
 ### Environment Variables
 
 Set the following user-level environment variables before running `flutter` or Gradle so caches stay off `C:`:
 
-- `PUB_CACHE` = `D:\Tool\cache\pub`
-- `GRADLE_USER_HOME` = `D:\Tool\cache\gradle`
-- `JAVA_HOME` = `D:\Tool\jdk-17`
-- `ANDROID_HOME` = `D:\Tool\Android\Sdk`
-- `PATH` includes: `D:\Tool\flutter\bin`, `D:\Tool\jdk-17\bin`, `D:\Tool\Android\Sdk\cmdline-tools\latest\bin`, `D:\Tool\Android\Sdk\platform-tools`, `D:\Tool\InnoSetup6`
+- `PUB_CACHE` = `D:\Tools\cache\pub`
+- `GRADLE_USER_HOME` = `D:\Tools\cache\gradle`
+- `JAVA_HOME` = `D:\Tools\jdk-17`
+- `ANDROID_HOME` = `D:\Tools\Android\Sdk`
+- `PATH` includes: `D:\Tools\flutter\bin`, `D:\Tools\jdk-17\bin`, `D:\Tools\Android\Sdk\cmdline-tools\latest\bin`, `D:\Tools\Android\Sdk\platform-tools`, `D:\Tools\InnoSetup6`
 
 Configure Flutter to point directly to the standalone SDK/JDK:
 
 ```powershell
-flutter config --android-sdk "D:\Tool\Android\Sdk" --jdk-dir "D:\Tool\jdk-17" --enable-windows-desktop
+flutter config --android-sdk "D:\Tools\Android\Sdk" --jdk-dir "D:\Tools\jdk-17" --enable-windows-desktop
 ```
 
 ### Verification
