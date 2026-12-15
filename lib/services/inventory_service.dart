@@ -1,0 +1,765 @@
+import 'package:drift/drift.dart';
+import 'package:jiumi_inventory/core/platform/clock.dart';
+import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/domain/inventory/dimension_normalizer.dart';
+import 'package:jiumi_inventory/domain/inventory/inventory_exceptions.dart';
+import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/domain/inventory/size_sorter.dart';
+import 'package:uuid/data.dart';
+import 'package:uuid/uuid.dart';
+
+/// Application service managing minimalist stock registration, auto-merging,
+/// history suggestions, catalog editing, soft deletion, and Warehouse settings.
+class InventoryService {
+  InventoryService({
+    required this._db,
+    required this._deviceId,
+    Clock? clock,
+    Uuid? uuid,
+  })  : _clock = clock ?? const SystemClock(),
+        _uuid = uuid ?? const Uuid();
+
+  final AppDatabase _db;
+  final String _deviceId;
+  final Clock _clock;
+  final Uuid _uuid;
+
+  String _nextUuidV7(int nowUtcEpochMs) {
+    return _uuid.v7(config: V7Options(nowUtcEpochMs, null));
+  }
+
+  /// Registers a SKU entry in [warehouseId].
+  ///
+  /// - If no Style with the normalized [itemCode] exists in [warehouseId], a
+  ///   new Style is created.
+  /// - If a Style already exists in [warehouseId], it is reused (and restored
+  ///   if it had been soft-deleted). Passing `note == null` preserves the
+  ///   existing Style note; passing a non-null string updates it (blank clears
+  ///   it to `null`).
+  /// - If an active SKU with the normalized `(color, size)` already exists
+  ///   under the Style, [quantity] is accumulated onto its On-Hand Quantity.
+  /// - If a matching SKU was soft-deleted, it is restored with its On-Hand
+  ///   Quantity reset to [quantity] via a single append-only delta movement.
+  Future<RegisterStockResult> registerStock({
+    required String warehouseId,
+    required String itemCode,
+    required String color,
+    required String size,
+    required int quantity,
+    String? note,
+  }) async {
+    final normItemCode = DimensionNormalizer.normalizeItemCode(itemCode);
+    if (normItemCode.isEmpty) {
+      throw const InventoryValidationException('货号不能为空');
+    }
+
+    final normColor = DimensionNormalizer.normalizeColor(color);
+    if (normColor.isEmpty) {
+      throw const InventoryValidationException('颜色不能为空');
+    }
+
+    final normSize = DimensionNormalizer.normalizeSize(size);
+    if (normSize.isEmpty) {
+      throw const InventoryValidationException('码数不能为空');
+    }
+
+    if (quantity < 0) {
+      throw const InventoryValidationException('数量不能小于 0');
+    }
+
+    final now = _clock.nowUtcEpochMs();
+
+    return _db.transaction(() async {
+      final warehouse = await (_db.select(_db.warehouses)
+            ..where((t) => t.id.equals(warehouseId)))
+          .getSingleOrNull();
+      if (warehouse == null) {
+        throw const InventoryNotFoundException('指定的仓库不存在');
+      }
+
+      // 1. Find or create/restore Style in this warehouse.
+      final existingStyle = await (_db.select(_db.styles)
+            ..where(
+              (t) =>
+                  t.warehouseId.equals(warehouseId) &
+                  t.itemCodeNorm.equals(normItemCode.norm),
+            ))
+          .getSingleOrNull();
+
+      late final String styleId;
+      late final String resolvedItemCode;
+      late final String? resolvedNote;
+      var wasStyleCreated = false;
+      var wasStyleRestored = false;
+
+      if (existingStyle == null) {
+        styleId = _nextUuidV7(now);
+        resolvedItemCode = normItemCode.display;
+        resolvedNote = DimensionNormalizer.normalizeNote(note);
+        wasStyleCreated = true;
+
+        await _db.into(_db.styles).insert(
+              StylesCompanion.insert(
+                id: styleId,
+                warehouseId: warehouseId,
+                itemCode: resolvedItemCode,
+                itemCodeNorm: normItemCode.norm,
+                note: Value(resolvedNote),
+                createdAt: now,
+                updatedAt: now,
+                updatedByDeviceId: _deviceId,
+              ),
+            );
+      } else {
+        styleId = existingStyle.id;
+        wasStyleRestored = existingStyle.deletedAt != null;
+        resolvedItemCode = wasStyleRestored
+            ? normItemCode.display
+            : existingStyle.itemCode;
+        resolvedNote = note != null
+            ? DimensionNormalizer.normalizeNote(note)
+            : (wasStyleRestored ? null : existingStyle.note);
+
+        await (_db.update(_db.styles)..where((t) => t.id.equals(styleId)))
+            .write(
+          StylesCompanion(
+            itemCode: Value(resolvedItemCode),
+            note: Value(resolvedNote),
+            updatedAt: Value(now),
+            updatedByDeviceId: Value(_deviceId),
+            deletedAt: const Value(null),
+          ),
+        );
+      }
+
+      // 2. Find or create/restore SKU under this Style.
+      final existingSku = await (_db.select(_db.skus)
+            ..where(
+              (t) =>
+                  t.styleId.equals(styleId) &
+                  t.colorNorm.equals(normColor.norm) &
+                  t.sizeNorm.equals(normSize.norm),
+            ))
+          .getSingleOrNull();
+
+      late final String skuId;
+      late final String resolvedColor;
+      late final String resolvedSize;
+      late final int delta;
+      late final int resultingQty;
+      var wasSkuCreated = false;
+      var wasSkuMerged = false;
+      var wasSkuRestored = false;
+
+      if (existingSku == null) {
+        skuId = _nextUuidV7(now);
+        resolvedColor = normColor.display;
+        resolvedSize = normSize.display;
+        wasSkuCreated = true;
+        delta = quantity;
+        resultingQty = quantity;
+
+        await _db.into(_db.skus).insert(
+              SkusCompanion.insert(
+                id: skuId,
+                styleId: styleId,
+                color: resolvedColor,
+                colorNorm: normColor.norm,
+                size: resolvedSize,
+                sizeNorm: normSize.norm,
+                createdAt: now,
+                updatedAt: now,
+                updatedByDeviceId: _deviceId,
+              ),
+            );
+      } else {
+        skuId = existingSku.id;
+        final currentQty = await _getSkuOnHandQuantity(skuId);
+
+        if (existingSku.deletedAt != null) {
+          wasSkuRestored = true;
+          resolvedColor = normColor.display;
+          resolvedSize = normSize.display;
+          delta = quantity - currentQty;
+          resultingQty = quantity;
+        } else {
+          wasSkuMerged = true;
+          resolvedColor = existingSku.color;
+          resolvedSize = existingSku.size;
+          delta = quantity;
+          resultingQty = currentQty + quantity;
+        }
+
+        await (_db.update(_db.skus)..where((t) => t.id.equals(skuId))).write(
+          SkusCompanion(
+            color: Value(resolvedColor),
+            size: Value(resolvedSize),
+            updatedAt: Value(now),
+            updatedByDeviceId: Value(_deviceId),
+            deletedAt: const Value(null),
+          ),
+        );
+      }
+
+      // 3. Append non-zero delta to stock_movements.
+      if (delta != 0) {
+        await _db.into(_db.stockMovements).insert(
+              StockMovementsCompanion.insert(
+                id: _nextUuidV7(now),
+                skuId: skuId,
+                delta: delta,
+                deviceId: _deviceId,
+                createdAt: now,
+              ),
+            );
+      }
+
+      return RegisterStockResult(
+        warehouseId: warehouseId,
+        styleId: styleId,
+        skuId: skuId,
+        itemCode: resolvedItemCode,
+        color: resolvedColor,
+        size: resolvedSize,
+        note: resolvedNote,
+        onHandQuantity: resultingQty,
+        delta: delta,
+        wasStyleCreated: wasStyleCreated,
+        wasStyleRestored: wasStyleRestored,
+        wasSkuCreated: wasSkuCreated,
+        wasSkuMerged: wasSkuMerged,
+        wasSkuRestored: wasSkuRestored,
+      );
+    });
+  }
+
+  /// Returns an active Style and its sorted active SKUs with On-Hand Quantities,
+  /// or `null` if not found or soft-deleted.
+  Future<StyleDetail?> getStyleDetail(String styleId) async {
+    final style = await (_db.select(_db.styles)
+          ..where((t) => t.id.equals(styleId) & t.deletedAt.isNull()))
+        .getSingleOrNull();
+    if (style == null) return null;
+
+    final skus = await _loadActiveSkusWithQuantities(style.id);
+    final total = skus.fold<int>(0, (sum, item) => sum + item.onHandQuantity);
+    return StyleDetail(style: style, skus: skus, totalQuantity: total);
+  }
+
+  /// Lists all active Styles in [warehouseId] with their sorted active SKUs.
+  Future<List<StyleDetail>> listActiveStyles(String warehouseId) async {
+    final styles = await (_db.select(_db.styles)
+          ..where(
+            (t) => t.warehouseId.equals(warehouseId) & t.deletedAt.isNull(),
+          )
+          ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)]))
+        .get();
+
+    final details = <StyleDetail>[];
+    for (final style in styles) {
+      final skus = await _loadActiveSkusWithQuantities(style.id);
+      final total = skus.fold<int>(0, (sum, item) => sum + item.onHandQuantity);
+      details.add(StyleDetail(style: style, skus: skus, totalQuantity: total));
+    }
+    return details;
+  }
+
+  /// Finds an active Style in [warehouseId] matching the normalized [itemCode].
+  Future<Style?> findStyleByItemCode({
+    required String warehouseId,
+    required String itemCode,
+  }) async {
+    final norm = DimensionNormalizer.normalizeItemCode(itemCode);
+    if (norm.isEmpty) return null;
+
+    return (_db.select(_db.styles)
+          ..where(
+            (t) =>
+                t.warehouseId.equals(warehouseId) &
+                t.itemCodeNorm.equals(norm.norm) &
+                t.deletedAt.isNull(),
+          ))
+        .getSingleOrNull();
+  }
+
+  /// Suggests recently used Item Codes in [warehouseId] (newest first).
+  Future<List<StyleSuggestion>> suggestItemCodes({
+    required String warehouseId,
+    String query = '',
+    int limit = 20,
+  }) async {
+    final normQuery = DimensionNormalizer.normalizeQueryToken(query);
+    final styles = await (_db.select(_db.styles)
+          ..where(
+            (t) => t.warehouseId.equals(warehouseId) & t.deletedAt.isNull(),
+          )
+          ..orderBy([
+            (t) => OrderingTerm.desc(t.updatedAt),
+            (t) => OrderingTerm.asc(t.itemCodeNorm),
+          ]))
+        .get();
+
+    final filtered = normQuery.isEmpty
+        ? styles
+        : styles.where((s) => s.itemCodeNorm.contains(normQuery));
+
+    return filtered
+        .take(limit)
+        .map(
+          (s) => StyleSuggestion(
+            styleId: s.id,
+            itemCode: s.itemCode,
+            note: s.note,
+          ),
+        )
+        .toList();
+  }
+
+  /// Suggests recently used Colors in [warehouseId] (newest first).
+  Future<List<String>> suggestColors({
+    required String warehouseId,
+    String query = '',
+    int limit = 20,
+  }) {
+    return _suggestSkuDimension(
+      warehouseId: warehouseId,
+      column: _SkuDimensionColumn.color,
+      query: query,
+      limit: limit,
+    );
+  }
+
+  /// Suggests recently used Sizes in [warehouseId] (newest first).
+  Future<List<String>> suggestSizes({
+    required String warehouseId,
+    String query = '',
+    int limit = 20,
+  }) {
+    return _suggestSkuDimension(
+      warehouseId: warehouseId,
+      column: _SkuDimensionColumn.size,
+      query: query,
+      limit: limit,
+    );
+  }
+
+  Future<List<String>> _suggestSkuDimension({
+    required String warehouseId,
+    required _SkuDimensionColumn column,
+    required String query,
+    required int limit,
+  }) async {
+    final normQuery = DimensionNormalizer.normalizeQueryToken(query);
+    final valueCol = column.displayColumn;
+    final normCol = column.normColumn;
+
+    final rows = await _db.customSelect(
+      '''
+      SELECT s.$valueCol AS display_val, s.$normCol AS norm_val, MAX(s.updated_at) AS last_used
+      FROM skus s
+      INNER JOIN styles st ON st.id = s.style_id
+      WHERE st.warehouse_id = ? AND st.deleted_at IS NULL AND s.deleted_at IS NULL
+      GROUP BY s.$normCol
+      ORDER BY last_used DESC, s.$normCol ASC
+      ''',
+      variables: [Variable.withString(warehouseId)],
+      readsFrom: {_db.skus, _db.styles},
+    ).get();
+
+    final filtered = normQuery.isEmpty
+        ? rows
+        : rows.where((r) => r.read<String>('norm_val').contains(normQuery));
+
+    return filtered
+        .take(limit)
+        .map((r) => r.read<String>('display_val'))
+        .toList();
+  }
+
+  /// Updates an active Style's Item Code and/or note.
+  ///
+  /// Passing `note == null` preserves the existing note; passing an empty or
+  /// whitespace-only string clears it to `null`.
+  Future<Style> updateStyle({
+    required String styleId,
+    String? itemCode,
+    String? note,
+  }) async {
+    final now = _clock.nowUtcEpochMs();
+
+    return _db.transaction(() async {
+      final existing = await (_db.select(_db.styles)
+            ..where((t) => t.id.equals(styleId) & t.deletedAt.isNull()))
+          .getSingleOrNull();
+      if (existing == null) {
+        throw const InventoryNotFoundException('指定的货号不存在或已删除');
+      }
+
+      var newItemCode = existing.itemCode;
+      var newItemCodeNorm = existing.itemCodeNorm;
+
+      if (itemCode != null) {
+        final norm = DimensionNormalizer.normalizeItemCode(itemCode);
+        if (norm.isEmpty) {
+          throw const InventoryValidationException('货号不能为空');
+        }
+        final conflict = await (_db.select(_db.styles)
+              ..where(
+                (t) =>
+                    t.warehouseId.equals(existing.warehouseId) &
+                    t.itemCodeNorm.equals(norm.norm) &
+                    t.id.equals(styleId).not(),
+              ))
+            .getSingleOrNull();
+        if (conflict != null) {
+          if (conflict.deletedAt != null) {
+            throw InventoryConflictException(
+              '当前仓库曾删除过货号「${norm.display}」，无法直接改名冲突，请更换货号或重新登记恢复',
+            );
+          }
+          throw InventoryConflictException(
+            '当前仓库已存在货号「${norm.display}」，无法重复命名',
+          );
+        }
+        newItemCode = norm.display;
+        newItemCodeNorm = norm.norm;
+      }
+
+      final newNote = note != null
+          ? DimensionNormalizer.normalizeNote(note)
+          : existing.note;
+
+      await (_db.update(_db.styles)..where((t) => t.id.equals(styleId))).write(
+        StylesCompanion(
+          itemCode: Value(newItemCode),
+          itemCodeNorm: Value(newItemCodeNorm),
+          note: Value(newNote),
+          updatedAt: Value(now),
+          updatedByDeviceId: Value(_deviceId),
+        ),
+      );
+
+      return (_db.select(_db.styles)..where((t) => t.id.equals(styleId)))
+          .getSingle();
+    });
+  }
+
+  /// Updates an active SKU's Color and/or Size, blocking same-style duplicates.
+  Future<SkusData> updateSku({
+    required String skuId,
+    String? color,
+    String? size,
+  }) async {
+    final now = _clock.nowUtcEpochMs();
+
+    return _db.transaction(() async {
+      final existing = await (_db.select(_db.skus)
+            ..where((t) => t.id.equals(skuId) & t.deletedAt.isNull()))
+          .getSingleOrNull();
+      if (existing == null) {
+        throw const InventoryNotFoundException('指定的规格不存在或已删除');
+      }
+
+      final parentStyle = await (_db.select(_db.styles)
+            ..where(
+              (t) => t.id.equals(existing.styleId) & t.deletedAt.isNull(),
+            ))
+          .getSingleOrNull();
+      if (parentStyle == null) {
+        throw const InventoryNotFoundException('该规格所属的货号不存在或已删除');
+      }
+
+      var newColor = existing.color;
+      var newColorNorm = existing.colorNorm;
+      if (color != null) {
+        final normColor = DimensionNormalizer.normalizeColor(color);
+        if (normColor.isEmpty) {
+          throw const InventoryValidationException('颜色不能为空');
+        }
+        newColor = normColor.display;
+        newColorNorm = normColor.norm;
+      }
+
+      var newSize = existing.size;
+      var newSizeNorm = existing.sizeNorm;
+      if (size != null) {
+        final normSize = DimensionNormalizer.normalizeSize(size);
+        if (normSize.isEmpty) {
+          throw const InventoryValidationException('码数不能为空');
+        }
+        newSize = normSize.display;
+        newSizeNorm = normSize.norm;
+      }
+
+      final conflict = await (_db.select(_db.skus)
+            ..where(
+              (t) =>
+                  t.styleId.equals(existing.styleId) &
+                  t.colorNorm.equals(newColorNorm) &
+                  t.sizeNorm.equals(newSizeNorm) &
+                  t.id.equals(skuId).not(),
+            ))
+          .getSingleOrNull();
+      if (conflict != null) {
+        if (conflict.deletedAt != null) {
+          throw InventoryConflictException(
+            '该货号下曾删除过「$newColor / $newSize」规格，无法直接改名冲突，请更换名称或重新登记恢复',
+          );
+        }
+        throw InventoryConflictException(
+          '该货号下已存在「$newColor / $newSize」规格，无法重复命名',
+        );
+      }
+
+      await (_db.update(_db.skus)..where((t) => t.id.equals(skuId))).write(
+        SkusCompanion(
+          color: Value(newColor),
+          colorNorm: Value(newColorNorm),
+          size: Value(newSize),
+          sizeNorm: Value(newSizeNorm),
+          updatedAt: Value(now),
+          updatedByDeviceId: Value(_deviceId),
+        ),
+      );
+
+      return (_db.select(_db.skus)..where((t) => t.id.equals(skuId)))
+          .getSingle();
+    });
+  }
+
+  /// Soft-deletes a single SKU by stamping `deleted_at` (preserving append-only
+  /// `stock_movements` for LAN Sync).
+  Future<void> softDeleteSku(String skuId) async {
+    final now = _clock.nowUtcEpochMs();
+
+    await _db.transaction(() async {
+      final existing = await (_db.select(_db.skus)
+            ..where((t) => t.id.equals(skuId)))
+          .getSingleOrNull();
+      if (existing == null) {
+        throw const InventoryNotFoundException('指定的规格不存在');
+      }
+      if (existing.deletedAt != null) return;
+
+      await (_db.update(_db.skus)..where((t) => t.id.equals(skuId))).write(
+        SkusCompanion(
+          deletedAt: Value(now),
+          updatedAt: Value(now),
+          updatedByDeviceId: Value(_deviceId),
+        ),
+      );
+    });
+  }
+
+  /// Soft-deletes a Style and all of its active SKUs by stamping `deleted_at`.
+  Future<void> softDeleteStyle(String styleId) async {
+    final now = _clock.nowUtcEpochMs();
+
+    await _db.transaction(() async {
+      final existing = await (_db.select(_db.styles)
+            ..where((t) => t.id.equals(styleId)))
+          .getSingleOrNull();
+      if (existing == null) {
+        throw const InventoryNotFoundException('指定的货号不存在');
+      }
+
+      if (existing.deletedAt == null) {
+        await (_db.update(_db.styles)..where((t) => t.id.equals(styleId)))
+            .write(
+          StylesCompanion(
+            deletedAt: Value(now),
+            updatedAt: Value(now),
+            updatedByDeviceId: Value(_deviceId),
+          ),
+        );
+      }
+
+      await (_db.update(_db.skus)
+            ..where(
+              (t) => t.styleId.equals(styleId) & t.deletedAt.isNull(),
+            ))
+          .write(
+        SkusCompanion(
+          deletedAt: Value(now),
+          updatedAt: Value(now),
+          updatedByDeviceId: Value(_deviceId),
+        ),
+      );
+    });
+  }
+
+  /// Lists all Warehouses ordered by `sort_order`.
+  Future<List<Warehouse>> listWarehouses() {
+    return _db.listWarehouses();
+  }
+
+  /// Returns the current Default Warehouse.
+  Future<Warehouse> getDefaultWarehouse() async {
+    final warehouse = await (_db.select(_db.warehouses)
+          ..where((t) => t.isDefault.equals(1)))
+        .getSingleOrNull();
+    if (warehouse == null) {
+      throw const InventoryNotFoundException('未找到默认仓库');
+    }
+    return warehouse;
+  }
+
+  /// Renames an existing Warehouse, blocking duplicate names across Warehouses.
+  Future<Warehouse> renameWarehouse({
+    required String warehouseId,
+    required String name,
+  }) async {
+    final norm = DimensionNormalizer.normalizeWarehouseName(name);
+    if (norm.isEmpty) {
+      throw const InventoryValidationException('仓库名称不能为空');
+    }
+
+    final now = _clock.nowUtcEpochMs();
+
+    return _db.transaction(() async {
+      final all = await _db.listWarehouses();
+      final target = all.where((w) => w.id == warehouseId).firstOrNull;
+      if (target == null) {
+        throw const InventoryNotFoundException('指定的仓库不存在');
+      }
+
+      final duplicate = all.any(
+        (w) =>
+            w.id != warehouseId &&
+            DimensionNormalizer.normalizeWarehouseName(w.name).norm ==
+                norm.norm,
+      );
+      if (duplicate) {
+        throw InventoryConflictException('已存在同名仓库「${norm.display}」');
+      }
+
+      await (_db.update(_db.warehouses)
+            ..where((t) => t.id.equals(warehouseId)))
+          .write(
+        WarehousesCompanion(
+          name: Value(norm.display),
+          updatedAt: Value(now),
+          updatedByDeviceId: Value(_deviceId),
+        ),
+      );
+
+      return (_db.select(_db.warehouses)
+            ..where((t) => t.id.equals(warehouseId)))
+          .getSingle();
+    });
+  }
+
+  /// Switches the Default Warehouse to [warehouseId] atomically.
+  Future<Warehouse> setDefaultWarehouse(String warehouseId) async {
+    final now = _clock.nowUtcEpochMs();
+
+    return _db.transaction(() async {
+      final target = await (_db.select(_db.warehouses)
+            ..where((t) => t.id.equals(warehouseId)))
+          .getSingleOrNull();
+      if (target == null) {
+        throw const InventoryNotFoundException('指定的仓库不存在');
+      }
+      if (target.isDefault == 1) {
+        return target;
+      }
+
+      // Clear existing default first to satisfy idx_warehouses_single_default.
+      await (_db.update(_db.warehouses)..where((t) => t.isDefault.equals(1)))
+          .write(
+        WarehousesCompanion(
+          isDefault: const Value(0),
+          updatedAt: Value(now),
+          updatedByDeviceId: Value(_deviceId),
+        ),
+      );
+
+      await (_db.update(_db.warehouses)
+            ..where((t) => t.id.equals(warehouseId)))
+          .write(
+        WarehousesCompanion(
+          isDefault: const Value(1),
+          updatedAt: Value(now),
+          updatedByDeviceId: Value(_deviceId),
+        ),
+      );
+
+      return (_db.select(_db.warehouses)
+            ..where((t) => t.id.equals(warehouseId)))
+          .getSingle();
+    });
+  }
+
+  Future<int> _getSkuOnHandQuantity(String skuId) async {
+    final row = await _db.customSelect(
+      'SELECT COALESCE(SUM(delta), 0) AS qty FROM stock_movements WHERE sku_id = ?',
+      variables: [Variable.withString(skuId)],
+      readsFrom: {_db.stockMovements},
+    ).getSingle();
+    return row.read<int>('qty');
+  }
+
+  Future<List<SkuWithQuantity>> _loadActiveSkusWithQuantities(
+    String styleId,
+  ) async {
+    final rows = await _db.customSelect(
+      '''
+      SELECT
+        s.id,
+        s.style_id,
+        s.color,
+        s.color_norm,
+        s.size,
+        s.size_norm,
+        s.created_at,
+        s.updated_at,
+        s.updated_by_device_id,
+        s.deleted_at,
+        COALESCE(SUM(m.delta), 0) AS qty
+      FROM skus s
+      LEFT JOIN stock_movements m ON m.sku_id = s.id
+      WHERE s.style_id = ? AND s.deleted_at IS NULL
+      GROUP BY s.id
+      ''',
+      variables: [Variable.withString(styleId)],
+      readsFrom: {_db.skus, _db.stockMovements},
+    ).get();
+
+    final items = rows.map((row) {
+      final sku = SkusData(
+        id: row.read<String>('id'),
+        styleId: row.read<String>('style_id'),
+        color: row.read<String>('color'),
+        colorNorm: row.read<String>('color_norm'),
+        size: row.read<String>('size'),
+        sizeNorm: row.read<String>('size_norm'),
+        createdAt: row.read<int>('created_at'),
+        updatedAt: row.read<int>('updated_at'),
+        updatedByDeviceId: row.read<String>('updated_by_device_id'),
+        deletedAt: row.readNullable<int>('deleted_at'),
+      );
+      return SkuWithQuantity(
+        sku: sku,
+        onHandQuantity: row.read<int>('qty'),
+      );
+    }).toList();
+
+    items.sort((a, b) {
+      final colorCmp = a.sku.colorNorm.compareTo(b.sku.colorNorm);
+      if (colorCmp != 0) return colorCmp;
+      return SizeSorter.compare(a.sku.size, b.sku.size);
+    });
+
+    return items;
+  }
+}
+
+enum _SkuDimensionColumn {
+  color('color', 'color_norm'),
+  size('size', 'size_norm');
+
+  const _SkuDimensionColumn(this.displayColumn, this.normColumn);
+
+  final String displayColumn;
+  final String normColumn;
+}
