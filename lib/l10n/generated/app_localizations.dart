@@ -156,6 +156,354 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已就绪仓库：{count} 个'**
   String warehouseCountLabel(int count);
+
+  /// No description provided for @registerStockButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'登记库存'**
+  String get registerStockButton;
+
+  /// No description provided for @registerFirstStockButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'登记第一件库存'**
+  String get registerFirstStockButton;
+
+  /// No description provided for @exportExcelButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出 Excel'**
+  String get exportExcelButton;
+
+  /// No description provided for @lanSyncButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网同步'**
+  String get lanSyncButton;
+
+  /// No description provided for @settingsButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'设置'**
+  String get settingsButton;
+
+  /// No description provided for @searchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索货号、颜色、码数或备注（空格分词）'**
+  String get searchHint;
+
+  /// No description provided for @clearSearchTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空搜索'**
+  String get clearSearchTooltip;
+
+  /// No description provided for @emptySearchTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'未找到匹配的库存记录'**
+  String get emptySearchTitle;
+
+  /// No description provided for @emptySearchSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'试试更换关键词，或清空搜索查看当前仓库全部库存。'**
+  String get emptySearchSubtitle;
+
+  /// No description provided for @clearSearchButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空搜索'**
+  String get clearSearchButton;
+
+  /// No description provided for @styleTotalQuantityLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'共 {count} 件'**
+  String styleTotalQuantityLabel(int count);
+
+  /// No description provided for @warehouseSummaryLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'{styleCount} 个货号 · 共 {totalQuantity} 件'**
+  String warehouseSummaryLabel(int styleCount, int totalQuantity);
+
+  /// No description provided for @addToThisStyleButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'记本款'**
+  String get addToThisStyleButton;
+
+  /// No description provided for @editStyleTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑货号与备注'**
+  String get editStyleTooltip;
+
+  /// No description provided for @deleteStyleTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除整款'**
+  String get deleteStyleTooltip;
+
+  /// No description provided for @editSkuTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑颜色与码数'**
+  String get editSkuTooltip;
+
+  /// No description provided for @deleteSkuTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除规格'**
+  String get deleteSkuTooltip;
+
+  /// No description provided for @decrementQtyTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'减少 1 件'**
+  String get decrementQtyTooltip;
+
+  /// No description provided for @incrementQtyTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'增加 1 件'**
+  String get incrementQtyTooltip;
+
+  /// No description provided for @zeroStockBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'0 库存'**
+  String get zeroStockBadge;
+
+  /// No description provided for @registerDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'登记库存'**
+  String get registerDialogTitle;
+
+  /// No description provided for @targetWarehouseLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'目标仓库'**
+  String get targetWarehouseLabel;
+
+  /// No description provided for @itemCodeLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'货号'**
+  String get itemCodeLabel;
+
+  /// No description provided for @itemCodeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：6112'**
+  String get itemCodeHint;
+
+  /// No description provided for @colorLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'颜色'**
+  String get colorLabel;
+
+  /// No description provided for @colorHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：黑色'**
+  String get colorHint;
+
+  /// No description provided for @sizeLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'码数'**
+  String get sizeLabel;
+
+  /// No description provided for @sizeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：M / XL / 均码'**
+  String get sizeHint;
+
+  /// No description provided for @quantityLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'数量'**
+  String get quantityLabel;
+
+  /// No description provided for @quantityHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'非负整数'**
+  String get quantityHint;
+
+  /// No description provided for @noteLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'备注（可选，货号级）'**
+  String get noteLabel;
+
+  /// No description provided for @noteHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：十三行三楼档口'**
+  String get noteHint;
+
+  /// No description provided for @saveAndContinueButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存并继续记本款'**
+  String get saveAndContinueButton;
+
+  /// No description provided for @saveAndReturnButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存并返回'**
+  String get saveAndReturnButton;
+
+  /// No description provided for @cancelButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消'**
+  String get cancelButton;
+
+  /// No description provided for @confirmButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定'**
+  String get confirmButton;
+
+  /// No description provided for @saveButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存'**
+  String get saveButton;
+
+  /// No description provided for @deleteButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除'**
+  String get deleteButton;
+
+  /// No description provided for @mergedQuantitySnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已合并累加至 {count} 件'**
+  String mergedQuantitySnack(int count);
+
+  /// No description provided for @savedContinueSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存，可继续记本款'**
+  String get savedContinueSnack;
+
+  /// No description provided for @savedStockSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已登记库存'**
+  String get savedStockSnack;
+
+  /// No description provided for @editStyleDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑货号'**
+  String get editStyleDialogTitle;
+
+  /// No description provided for @editSkuDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑规格'**
+  String get editSkuDialogTitle;
+
+  /// No description provided for @deleteStyleDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认删除整款？'**
+  String get deleteStyleDialogTitle;
+
+  /// No description provided for @deleteStyleDialogMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'将从当前仓库删除货号「{itemCode}」及其下全部规格，历史流水仍会保留以支持同步。'**
+  String deleteStyleDialogMessage(String itemCode);
+
+  /// No description provided for @deleteSkuDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认删除规格？'**
+  String get deleteSkuDialogTitle;
+
+  /// No description provided for @deleteSkuDialogMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'将从货号「{itemCode}」下删除「{color} · {size}」，历史流水仍会保留以支持同步。'**
+  String deleteSkuDialogMessage(String itemCode, String color, String size);
+
+  /// No description provided for @settingsDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'仓库与本机设置'**
+  String get settingsDialogTitle;
+
+  /// No description provided for @defaultWarehouseBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认'**
+  String get defaultWarehouseBadge;
+
+  /// No description provided for @setAsDefaultButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'设为默认'**
+  String get setAsDefaultButton;
+
+  /// No description provided for @renameWarehouseTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名仓库'**
+  String get renameWarehouseTooltip;
+
+  /// No description provided for @renameWarehouseDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名仓库'**
+  String get renameWarehouseDialogTitle;
+
+  /// No description provided for @warehouseNameLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'仓库名称'**
+  String get warehouseNameLabel;
+
+  /// No description provided for @deviceIdLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机设备 ID'**
+  String get deviceIdLabel;
+
+  /// No description provided for @storageModeLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'存储模式'**
+  String get storageModeLabel;
+
+  /// No description provided for @featureComingSoonExport.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出 Excel 功能将在后续版本接入。'**
+  String get featureComingSoonExport;
+
+  /// No description provided for @featureComingSoonLanSync.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网同步功能将在后续版本接入。'**
+  String get featureComingSoonLanSync;
+
+  /// No description provided for @invalidQuantityError.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入大于等于 0 的整数'**
+  String get invalidQuantityError;
 }
 
 class _AppLocalizationsDelegate
