@@ -71,3 +71,20 @@ class StyleDetail {
   final List<SkuWithQuantity> skus;
   final int totalQuantity;
 }
+
+/// Outcome of an inline quantity auto-save (`setSkuQuantity` / `stepSkuQuantity`).
+class SkuQuantityChangeResult {
+  const SkuQuantityChangeResult({
+    required this.skuId,
+    required this.previousQuantity,
+    required this.onHandQuantity,
+    required this.delta,
+    required this.movementRecorded,
+  });
+
+  final String skuId;
+  final int previousQuantity;
+  final int onHandQuantity;
+  final int delta;
+  final bool movementRecorded;
+}

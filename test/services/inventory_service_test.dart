@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
@@ -553,6 +554,471 @@ void main() {
 
         final all = await service.listWarehouses();
         expect(all.where((w) => w.isDefault == 1), hasLength(1));
+      });
+    });
+
+    group('inline quantity auto-save (setSkuQuantity / stepSkuQuantity)', () {
+      test('setSkuQuantity computes exact delta, skips zero-delta writes, retains 0-stock SKU, and rejects negative or deleted targets', () async {
+        final reg = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'M',
+          quantity: 10,
+        );
+
+        clock.advance(const Duration(seconds: 5));
+        final lowered = await service.setSkuQuantity(
+          skuId: reg.skuId,
+          targetQuantity: 6,
+        );
+        expect(lowered.skuId, reg.skuId);
+        expect(lowered.previousQuantity, 10);
+        expect(lowered.onHandQuantity, 6);
+        expect(lowered.delta, -4);
+        expect(lowered.movementRecorded, isTrue);
+
+        clock.advance(const Duration(seconds: 5));
+        final unchanged = await service.setSkuQuantity(
+          skuId: reg.skuId,
+          targetQuantity: 6,
+        );
+        expect(unchanged.previousQuantity, 6);
+        expect(unchanged.onHandQuantity, 6);
+        expect(unchanged.delta, 0);
+        expect(unchanged.movementRecorded, isFalse);
+
+        // Lowering to 0 must keep the SKU active and visible under its Style.
+        clock.advance(const Duration(seconds: 5));
+        final zeroed = await service.setSkuQuantity(
+          skuId: reg.skuId,
+          targetQuantity: 0,
+        );
+        expect(zeroed.previousQuantity, 6);
+        expect(zeroed.onHandQuantity, 0);
+        expect(zeroed.delta, -6);
+        expect(zeroed.movementRecorded, isTrue);
+
+        final detailAtZero = await service.getStyleDetail(reg.styleId);
+        expect(detailAtZero, isNotNull);
+        expect(detailAtZero!.skus, hasLength(1));
+        expect(detailAtZero.skus.single.sku.id, reg.skuId);
+        expect(detailAtZero.skus.single.onHandQuantity, 0);
+        expect(detailAtZero.totalQuantity, 0);
+
+        // Raising from 0 works cleanly.
+        clock.advance(const Duration(seconds: 5));
+        final restocked = await service.setSkuQuantity(
+          skuId: reg.skuId,
+          targetQuantity: 15,
+        );
+        expect(restocked.previousQuantity, 0);
+        expect(restocked.onHandQuantity, 15);
+        expect(restocked.delta, 15);
+        expect(restocked.movementRecorded, isTrue);
+
+        // Verify append-only stock_movements ledger has exact non-zero deltas: +10, -4, -6, +15.
+        final movements = await (db.select(db.stockMovements)
+              ..where((t) => t.skuId.equals(reg.skuId))
+              ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
+            .get();
+        expect(movements.map((m) => m.delta).toList(), [10, -4, -6, 15]);
+
+        // Negative target is rejected.
+        await expectLater(
+          service.setSkuQuantity(skuId: reg.skuId, targetQuantity: -1),
+          throwsA(isA<InventoryValidationException>()),
+        );
+
+        // Soft-deleted SKU is rejected.
+        await service.softDeleteSku(reg.skuId);
+        await expectLater(
+          service.setSkuQuantity(skuId: reg.skuId, targetQuantity: 5),
+          throwsA(isA<InventoryNotFoundException>()),
+        );
+      });
+
+      test('stepSkuQuantity handles +1/-1, floors at 0 without writing movement, and preserves 0-stock SKU', () async {
+        final reg = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'S',
+          quantity: 1,
+        );
+
+        clock.advance(const Duration(seconds: 5));
+        final plusOne = await service.stepSkuQuantity(
+          skuId: reg.skuId,
+          step: 1,
+        );
+        expect(plusOne.previousQuantity, 1);
+        expect(plusOne.onHandQuantity, 2);
+        expect(plusOne.delta, 1);
+        expect(plusOne.movementRecorded, isTrue);
+
+        clock.advance(const Duration(seconds: 5));
+        final minusOne = await service.stepSkuQuantity(
+          skuId: reg.skuId,
+          step: -1,
+        );
+        expect(minusOne.previousQuantity, 2);
+        expect(minusOne.onHandQuantity, 1);
+        expect(minusOne.delta, -1);
+        expect(minusOne.movementRecorded, isTrue);
+
+        clock.advance(const Duration(seconds: 5));
+        final toZero = await service.stepSkuQuantity(
+          skuId: reg.skuId,
+          step: -1,
+        );
+        expect(toZero.previousQuantity, 1);
+        expect(toZero.onHandQuantity, 0);
+        expect(toZero.delta, -1);
+        expect(toZero.movementRecorded, isTrue);
+
+        // Clicking '-' again at 0 floors at 0 and writes no movement.
+        clock.advance(const Duration(seconds: 5));
+        final clamped = await service.stepSkuQuantity(
+          skuId: reg.skuId,
+          step: -1,
+        );
+        expect(clamped.previousQuantity, 0);
+        expect(clamped.onHandQuantity, 0);
+        expect(clamped.delta, 0);
+        expect(clamped.movementRecorded, isFalse);
+
+        // Large negative step from positive clamps cleanly to 0.
+        clock.advance(const Duration(seconds: 5));
+        await service.setSkuQuantity(skuId: reg.skuId, targetQuantity: 3);
+        clock.advance(const Duration(seconds: 5));
+        final clampedFromThree = await service.stepSkuQuantity(
+          skuId: reg.skuId,
+          step: -10,
+        );
+        expect(clampedFromThree.previousQuantity, 3);
+        expect(clampedFromThree.onHandQuantity, 0);
+        expect(clampedFromThree.delta, -3);
+        expect(clampedFromThree.movementRecorded, isTrue);
+
+        // SKU still exists with 0 quantity.
+        final detail = await service.getStyleDetail(reg.styleId);
+        expect(detail, isNotNull);
+        expect(detail!.skus.single.onHandQuantity, 0);
+
+        final movements = await (db.select(db.stockMovements)
+              ..where((t) => t.skuId.equals(reg.skuId))
+              ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
+            .get();
+        expect(movements.map((m) => m.delta).toList(), [1, 1, -1, -1, 3, -3]);
+      });
+
+      test('handles negative aggregated quantity from offline sync without going lower on -1 and recovers via setSkuQuantity', () async {
+        final reg = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'L',
+          quantity: 1,
+        );
+
+        // Simulate an offline peer movement that drove aggregated qty to -2.
+        clock.advance(const Duration(seconds: 5));
+        await db.into(db.stockMovements).insert(
+              StockMovementsCompanion.insert(
+                id: '01900000-0000-7000-8000-000000000001',
+                skuId: reg.skuId,
+                delta: -3,
+                deviceId: 'remote-device',
+                createdAt: clock.nowUtcEpochMs(),
+              ),
+            );
+
+        clock.advance(const Duration(seconds: 5));
+        final minusAtNeg = await service.stepSkuQuantity(
+          skuId: reg.skuId,
+          step: -1,
+        );
+        expect(minusAtNeg.previousQuantity, -2);
+        expect(minusAtNeg.onHandQuantity, -2);
+        expect(minusAtNeg.delta, 0);
+        expect(minusAtNeg.movementRecorded, isFalse);
+
+        clock.advance(const Duration(seconds: 5));
+        final recovered = await service.setSkuQuantity(
+          skuId: reg.skuId,
+          targetQuantity: 5,
+        );
+        expect(recovered.previousQuantity, -2);
+        expect(recovered.onHandQuantity, 5);
+        expect(recovered.delta, 7);
+        expect(recovered.movementRecorded, isTrue);
+      });
+    });
+
+    group('warehouse inventory aggregation & sorting (listWarehouseInventory)', () {
+      test('orders styles by total quantity descending with natural item-code tie-break, sorts SKUs by color and natural size, retains 0-stock, and isolates warehouses', () async {
+        // Warehouse A:
+        // - Style A10: total 8 (黑色 L=5, 黑色 S=3)
+        // - Style A2:  total 8 (白色 M=8) -> ties A10, must come BEFORE A10 by natural order!
+        // - Style 6112: total 12 (2号黑 XL=4, 10号黑 S=8, 2号黑 S=0) -> highest total, first!
+        // - Style Z99: total 0 (灰色 均码=0) -> zero-stock retained at bottom
+        // - Style DEL: soft-deleted -> excluded
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A10',
+          color: '黑色',
+          size: 'L',
+          quantity: 5,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A10',
+          color: '黑色',
+          size: 'S',
+          quantity: 3,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A2',
+          color: '白色',
+          size: 'M',
+          quantity: 8,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '2号黑',
+          size: 'XL',
+          quantity: 4,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '10号黑',
+          size: 'S',
+          quantity: 8,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '2号黑',
+          size: 'S',
+          quantity: 0,
+        );
+        final delSku = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '2号黑',
+          size: 'M',
+          quantity: 50,
+        );
+        await service.softDeleteSku(delSku.skuId);
+
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'Z99',
+          color: '灰色',
+          size: '均码',
+          quantity: 0,
+        );
+        final delStyle = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'DEL',
+          color: '红色',
+          size: 'M',
+          quantity: 99,
+        );
+        await service.softDeleteStyle(delStyle.styleId);
+
+        // Warehouse B: same item code 6112 with huge quantity must NOT affect Warehouse A.
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseB,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'M',
+          quantity: 500,
+        );
+
+        final listA = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(
+          listA.map((d) => (d.style.itemCode, d.totalQuantity)).toList(),
+          [
+            ('6112', 12),
+            ('A2', 8),
+            ('A10', 8),
+            ('Z99', 0),
+          ],
+        );
+
+        // Inside 6112: 2号黑 comes before 10号黑 (natural color order),
+        // and within 2号黑, S (qty 0) comes before XL (qty 4); soft-deleted M is excluded.
+        final skus6112 = listA.first.skus
+            .map((s) => (s.sku.color, s.sku.size, s.onHandQuantity))
+            .toList();
+        expect(skus6112, [
+          ('2号黑', 'S', 0),
+          ('2号黑', 'XL', 4),
+          ('10号黑', 'S', 8),
+        ]);
+
+        // Warehouse B only sees its own 6112.
+        final listB = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseB,
+        );
+        expect(
+          listB.map((d) => (d.style.itemCode, d.totalQuantity)).toList(),
+          [('6112', 500)],
+        );
+      });
+
+      test('supports space-tokenized cross-field AND search and lists all colors/sizes for a single item code', () async {
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'S',
+          quantity: 5,
+          note: '十三行3楼',
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'M',
+          quantity: 3,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '奶白色',
+          size: 'M',
+          quantity: 0,
+        );
+
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '7200',
+          color: '黑色',
+          size: 'M',
+          quantity: 20,
+          note: '沙河档口',
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '7200',
+          color: '酒红色',
+          size: 'L',
+          quantity: 4,
+        );
+
+        // Warehouse B has a matching record that must remain isolated.
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseB,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'M',
+          quantity: 99,
+          note: '十三行3楼',
+        );
+
+        // 1. Single item code returns ALL colors & sizes under that style (including 0-stock).
+        final byCode = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+          query: '6112',
+        );
+        expect(byCode, hasLength(1));
+        expect(byCode.single.style.itemCode, '6112');
+        expect(byCode.single.totalQuantity, 8);
+        expect(
+          byCode.single.skus.map((s) => (s.sku.color, s.sku.size, s.onHandQuantity)).toList(),
+          [
+            ('奶白色', 'M', 0),
+            ('黑色', 'S', 5),
+            ('黑色', 'M', 3),
+          ],
+        );
+
+        // 2. Item code + color narrows to matching SKUs under that style.
+        final byCodeAndColor = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+          query: '6112 黑色',
+        );
+        expect(byCodeAndColor, hasLength(1));
+        expect(
+          byCodeAndColor.single.skus.map((s) => (s.sku.color, s.sku.size)).toList(),
+          [
+            ('黑色', 'S'),
+            ('黑色', 'M'),
+          ],
+        );
+
+        // 3. Note + color + size with fullwidth space & lowercase size (AND across fields).
+        final byNoteColorSize = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+          query: '　十三行３楼　奶白  m ',
+        );
+        expect(byNoteColorSize, hasLength(1));
+        expect(byNoteColorSize.single.style.itemCode, '6112');
+        expect(byNoteColorSize.single.skus, hasLength(1));
+        expect(byNoteColorSize.single.skus.single.sku.color, '奶白色');
+        expect(byNoteColorSize.single.skus.single.sku.size, 'M');
+
+        // 4. Color + size across styles returns matching styles sorted by matched total descending.
+        final byColorAndSize = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+          query: '黑色 M',
+        );
+        expect(
+          byColorAndSize.map((d) => (d.style.itemCode, d.totalQuantity)).toList(),
+          [
+            ('7200', 20),
+            ('6112', 3),
+          ],
+        );
+
+        // 5. Unmatched AND combination returns empty.
+        final noMatch = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+          query: '6112 沙河',
+        );
+        expect(noMatch, isEmpty);
+      });
+
+      test('re-ranks styles immediately after inline quantity updates', () async {
+        final low = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '1001',
+          color: '黑色',
+          size: 'M',
+          quantity: 2,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '1002',
+          color: '白色',
+          size: 'L',
+          quantity: 5,
+        );
+
+        var list = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(list.map((d) => d.style.itemCode).toList(), ['1002', '1001']);
+
+        // Boost 1001 from 2 -> 10 via setSkuQuantity, then +1 via stepSkuQuantity -> 11.
+        await service.setSkuQuantity(skuId: low.skuId, targetQuantity: 10);
+        await service.stepSkuQuantity(skuId: low.skuId, step: 1);
+
+        list = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(
+          list.map((d) => (d.style.itemCode, d.totalQuantity)).toList(),
+          [('1001', 11), ('1002', 5)],
+        );
       });
     });
   });
