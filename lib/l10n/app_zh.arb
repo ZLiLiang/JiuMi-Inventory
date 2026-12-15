@@ -1,0 +1,52 @@
+{
+  "@@locale": "zh",
+  "appTitle": "久米库存本",
+  "@appTitle": {
+    "description": "Application display name"
+  },
+  "defaultWarehouseAName": "仓库 A",
+  "@defaultWarehouseAName": {
+    "description": "Default seeded Warehouse A display name"
+  },
+  "defaultWarehouseBName": "仓库 B",
+  "@defaultWarehouseBName": {
+    "description": "Default seeded Warehouse B display name"
+  },
+  "bootstrapInitializing": "正在初始化本地库存库…",
+  "@bootstrapInitializing": {
+    "description": "Loading text shown while initializing storage and database"
+  },
+  "bootstrapFailedTitle": "启动失败",
+  "@bootstrapFailedTitle": {
+    "description": "Title shown when storage or database bootstrap fails"
+  },
+  "emptyInventoryTitle": "当前仓库暂无库存记录",
+  "@emptyInventoryTitle": {
+    "description": "Empty state headline for an initialized empty warehouse"
+  },
+  "emptyInventorySubtitle": "已完成离线数据库初始化，可随时登记货号与库存。",
+  "@emptyInventorySubtitle": {
+    "description": "Empty state helper text for an initialized empty warehouse"
+  },
+  "storageModeInstalled": "安装模式",
+  "@storageModeInstalled": {
+    "description": "Label for Windows installed storage mode"
+  },
+  "storageModePortable": "便携模式",
+  "@storageModePortable": {
+    "description": "Label for Windows portable storage mode"
+  },
+  "storageModeAndroid": "本机私有存储",
+  "@storageModeAndroid": {
+    "description": "Label for Android private storage mode"
+  },
+  "warehouseCountLabel": "已就绪仓库：{count} 个",
+  "@warehouseCountLabel": {
+    "description": "Summary count of initialized warehouses",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}
