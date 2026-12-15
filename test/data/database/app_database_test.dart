@@ -242,6 +242,20 @@ void main() {
               ),
             );
 
+        // Unknown sku_id must fail foreign key check.
+        await expectLater(
+          db.into(db.stockMovements).insert(
+                StockMovementsCompanion.insert(
+                  id: '01900000-0000-7000-8000-000000000599',
+                  skuId: '01900000-0000-7000-8000-999999999999',
+                  delta: 5,
+                  deviceId: kTestDeviceId,
+                  createdAt: now,
+                ),
+              ),
+          throwsA(isA<SqliteException>()),
+        );
+
         // delta == 0 must fail CHECK constraint.
         await expectLater(
           db.into(db.stockMovements).insert(

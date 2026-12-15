@@ -35,8 +35,9 @@ class StorageLayout {
   factory StorageLayout.fromRoot({
     required StorageMode mode,
     required String rootDir,
+    bool nestDataSubdir = true,
   }) {
-    final dataDir = p.join(rootDir, 'data');
+    final dataDir = nestDataSubdir ? p.join(rootDir, 'data') : rootDir;
     final backupsDir = p.join(rootDir, 'backups');
     return StorageLayout(
       mode: mode,
@@ -79,8 +80,7 @@ class StorageBootstrap {
     required this._environment,
     required this._platformIO,
     required this._clock,
-    String Function()? uuidV4Generator,
-  }) : _uuidV4Generator = uuidV4Generator ?? _defaultUuidV4;
+  });
 
   static const String appFolderName = 'JiuMi-Inventory';
   static const String portableFlagFileName = 'portable.flag';
@@ -92,9 +92,6 @@ class StorageBootstrap {
   final StorageEnvironment _environment;
   final PlatformIO _platformIO;
   final Clock _clock;
-  final String Function() _uuidV4Generator;
-
-  static String _defaultUuidV4() => _uuid.v4().toLowerCase();
 
   Future<BootstrapResult> initialize() async {
     final layout = await _resolveAndPrepareLayout();
@@ -135,6 +132,7 @@ class StorageBootstrap {
         final layout = StorageLayout.fromRoot(
           mode: StorageMode.windowsPortable,
           rootDir: portableRoot,
+          nestDataSubdir: false,
         );
         await _ensureLayoutDirectories(layout);
         return layout;
@@ -204,7 +202,7 @@ class StorageBootstrap {
       }
     }
 
-    final newDeviceId = _uuidV4Generator().trim().toLowerCase();
+    final newDeviceId = _uuid.v4().toLowerCase();
     final payload = const JsonEncoder.withIndent('  ').convert({
       'device_id': newDeviceId,
       'created_at': _clock.nowUtcEpochMs(),

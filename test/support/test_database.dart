@@ -53,10 +53,7 @@ Future<TempFileTestDatabase> createTempFileTestDatabase({
   final file = File(p.join(dir.path, fileName));
   final executor = NativeDatabase(
     file,
-    setup: (rawDb) {
-      rawDb.execute('PRAGMA foreign_keys = ON;');
-      rawDb.execute('PRAGMA journal_mode = WAL;');
-    },
+    setup: AppDatabase.configureFileConnection,
   );
   final db = AppDatabase(
     executor,

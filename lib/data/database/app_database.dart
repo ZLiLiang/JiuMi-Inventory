@@ -32,10 +32,7 @@ class AppDatabase extends _$AppDatabase {
   }) {
     final executor = NativeDatabase.createInBackground(
       file,
-      setup: (rawDb) {
-        rawDb.execute('PRAGMA foreign_keys = ON;');
-        rawDb.execute('PRAGMA journal_mode = WAL;');
-      },
+      setup: configureFileConnection,
     );
     return AppDatabase(executor, deviceId: deviceId, clock: clock);
   }
@@ -46,11 +43,15 @@ class AppDatabase extends _$AppDatabase {
     Clock? clock,
   }) {
     final executor = NativeDatabase.memory(
-      setup: (rawDb) {
-        rawDb.execute('PRAGMA foreign_keys = ON;');
-      },
+      setup: (rawDb) => rawDb.execute('PRAGMA foreign_keys = ON;'),
     );
     return AppDatabase(executor, deviceId: deviceId, clock: clock);
+  }
+
+  /// Configures required SQLite PRAGMAs on a newly opened file-backed connection.
+  static void configureFileConnection(dynamic rawDb) {
+    rawDb.execute('PRAGMA foreign_keys = ON;');
+    rawDb.execute('PRAGMA journal_mode = WAL;');
   }
 
   final String _deviceId;

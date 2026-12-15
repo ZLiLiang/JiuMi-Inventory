@@ -39,7 +39,6 @@ dependencies:
   cupertino_icons: ^1.0.8
   intl: ^0.20.3
   drift: ^2.36.0
-  drift_flutter: ^0.3.1
   sqlite3: ^3.9.3
   path: ^1.9.1
   path_provider: ^2.1.6

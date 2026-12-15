@@ -119,7 +119,7 @@ void main() {
         expect(result.layout.rootDir, expectedRoot);
         expect(
           result.layout.databasePath,
-          p.join(expectedRoot, 'data', 'inventory.sqlite'),
+          p.join(expectedRoot, 'inventory.sqlite'),
         );
         expect(
           await Directory(p.join(localAppData, 'JiuMi-Inventory')).exists(),
@@ -144,7 +144,7 @@ void main() {
             executableDirPath: exeDir,
             localAppDataPath: localAppData,
           ),
-          platformIO: ControllablePlatformIO(
+          platformIO: FakePlatformIO(
             unwritablePaths: {portableRoot},
           ),
           clock: clock,

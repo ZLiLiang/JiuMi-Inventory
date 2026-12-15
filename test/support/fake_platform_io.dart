@@ -1,8 +1,8 @@
 import 'package:jiumi_inventory/core/platform/platform_io.dart';
 
 /// Wraps [DartPlatformIO] while allowing tests to simulate unwritable directories.
-class ControllablePlatformIO implements PlatformIO {
-  ControllablePlatformIO({
+class FakePlatformIO implements PlatformIO {
+  FakePlatformIO({
     PlatformIO? delegate,
     Set<String>? unwritablePaths,
   })  : _delegate = delegate ?? const DartPlatformIO(),
