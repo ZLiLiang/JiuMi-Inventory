@@ -101,7 +101,10 @@ Future<void> _pumpDesktopApp(
   _setDesktopSurface(tester, surfaceSize);
 
   await tester.pumpWidget(
-    JiuMiInventoryApp(sessionFuture: Future.value(session)),
+    JiuMiInventoryApp(
+      targetPlatformOverride: TargetPlatform.windows,
+      sessionFuture: Future.value(session),
+    ),
   );
   await tester.pumpAndSettle();
 }

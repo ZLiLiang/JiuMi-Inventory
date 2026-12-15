@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
 import 'package:jiumi_inventory/features/windows_inventory/windows_inventory_screen.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
@@ -25,12 +27,20 @@ class JiuMiInventoryApp extends StatelessWidget {
   const JiuMiInventoryApp({
     super.key,
     required this.sessionFuture,
+    this.targetPlatformOverride,
+    this.themeMode = ThemeMode.system,
   });
 
   final Future<AppSession> sessionFuture;
+  final TargetPlatform? targetPlatformOverride;
+  final ThemeMode themeMode;
+
+  static const _seedColor = Color(0xFF1F6F5F);
 
   @override
   Widget build(BuildContext context) {
+    final resolvedPlatform = targetPlatformOverride ?? defaultTargetPlatform;
+
     return MaterialApp(
       locale: const Locale('zh'),
       supportedLocales: AppLocalizations.supportedLocales,
@@ -39,19 +49,37 @@ class JiuMiInventoryApp extends StatelessWidget {
         ...GlobalMaterialLocalizations.delegates,
       ],
       onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
+      themeMode: themeMode,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1F6F5F)),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: _seedColor,
+          brightness: Brightness.light,
+        ),
         useMaterial3: true,
       ),
-      home: _BootstrapGate(sessionFuture: sessionFuture),
+      darkTheme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: _seedColor,
+          brightness: Brightness.dark,
+        ),
+        useMaterial3: true,
+      ),
+      home: _BootstrapGate(
+        sessionFuture: sessionFuture,
+        targetPlatform: resolvedPlatform,
+      ),
     );
   }
 }
 
 class _BootstrapGate extends StatelessWidget {
-  const _BootstrapGate({required this.sessionFuture});
+  const _BootstrapGate({
+    required this.sessionFuture,
+    required this.targetPlatform,
+  });
 
   final Future<AppSession> sessionFuture;
+  final TargetPlatform targetPlatform;
 
   @override
   Widget build(BuildContext context) {
@@ -89,12 +117,22 @@ class _BootstrapGate extends StatelessWidget {
         }
 
         final session = snapshot.requireData;
-        return WindowsInventoryScreen(
-          inventoryService: InventoryService(
-            db: session.database,
+        final inventoryService = InventoryService(
+          db: session.database,
+          deviceId: session.deviceId,
+          clock: session.clock,
+        );
+
+        if (targetPlatform == TargetPlatform.android) {
+          return MobileInventoryScreen(
+            inventoryService: inventoryService,
+            storageMode: session.storageMode,
             deviceId: session.deviceId,
-            clock: session.clock,
-          ),
+          );
+        }
+
+        return WindowsInventoryScreen(
+          inventoryService: inventoryService,
           storageMode: session.storageMode,
           deviceId: session.deviceId,
         );
