@@ -8,7 +8,7 @@ JiuMi-Inventory Phase 1 runs offline-first on Windows and Android with a single 
   - `database.sqlite`: a self-contained SQLite snapshot produced via `VACUUM INTO` (no `-wal`/`-shm` sidecars).
   - `manifest.json`: records `app_id`, `format_version`, `schema_version`, `app_version`, `created_at_utc`, `encrypted: false` (reserved for optional Phase 2 encryption), `database_sha256`, and lightweight summary counts (**Style** count, **SKU** count, **Stock Movement** count) for pre-restore preview.
 - **No encryption in Phase 1**: Phase 1 holds only inventory quantities, catalog dimensions, and optional notes (no pricing/financial data). Skipping encryption avoids irreversible data loss from forgotten passwords and cross-device friction, while reserving `encrypted: false` in `manifest.json`.
-- **Replace semantics & device identity isolation**: Restoring a backup performs a **full replacement** of the business SQLite database (including **Warehouses**, **Default Warehouse**, and `app_settings` such as the low-stock threshold) rather than merging records. The target device's external `device_id` is never overwritten.
+- **Replace semantics & device identity isolation**: Restoring a backup performs a **full replacement** of the business SQLite database (including **Warehouses** and **Default Warehouse**) rather than merging records. The target device's external `device_id` (`device.json`) and local **LAN Sync** peer cache (`sync_peers.json`) are never overwritten.
 - **Five-step validation & forward-only schema compatibility**: Before touching the live database, the `.jmbak` file is extracted into a temporary directory and checked in order:
   1. Valid ZIP archive and parseable `manifest.json` (`encrypted == false`).
   2. Matching `app_id`.
