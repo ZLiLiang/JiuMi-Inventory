@@ -9,7 +9,7 @@ JiuMi-Inventory Phase 1 ships as an offline-first desktop and mobile application
   - Secondary artifact: **Portable ZIP** (`JiuMi-Inventory-v<semver>-windows-x64-portable.zip`) containing a `portable.flag` marker file next to the executable.
   - Both artifacts bundle the required Visual C++ Redistributable DLLs (`vcruntime140.dll`, `msvcp140.dll`, etc.) so fresh Windows machines run offline without extra runtime installs.
 - **Windows data directory, uninstall retention, and single-instance lock**:
-  - Installed mode stores all mutable data under `%LOCALAPPDATA%\JiuMi-Inventory\` (`data/inventory.sqlite`, `device.json` for the DB-external `device_id`, and `backups/{auto,pre-restore,pre-migration}/`). The Inno Setup uninstaller **never deletes** user data (no one-click wipe option).
+  - Installed mode stores all mutable data under `%LOCALAPPDATA%\JiuMi-Inventory\` (`data/inventory.sqlite`, `device.json` for the DB-external `device_id`, `sync_peers.json` for remembered **LAN Sync** peers, and `backups/{auto,pre-restore,pre-migration}/`). The Inno Setup uninstaller **never deletes** user data (no one-click wipe option).
   - Portable mode (`portable.flag` present) stores the same structure strictly under `./data/` next to the `.exe`, completely isolated from any installed copy; if `./data/` is not writable, the app fails fast with a clear Chinese error instead of silently falling back to `%LOCALAPPDATA%`.
   - On startup, Windows acquires a **named single-instance Mutex keyed by the normalized data directory path hash** (blocking duplicate opens against the same database while bringing the existing window to front, yet allowing installed and USB portable copies to coexist). Inno Setup declares `AppMutex` to prompt users to close a running installed instance before upgrading or uninstalling.
 - **Android offline APK distribution, signing, and backup isolation**:
@@ -20,8 +20,9 @@ JiuMi-Inventory Phase 1 ships as an offline-first desktop and mobile application
   - Before opening `drift` and executing `onUpgrade`, the app checks SQLite `PRAGMA user_version` against the target `schema_version`:
     - **Upgrade (`user_version < target`)**: automatically creates a `.jmbak` snapshot via `VACUUM INTO` in `backups/pre-migration/` (rolling retention of the latest **3** snapshots, isolated from `backups/auto/` and `backups/pre-restore/`). If migration or post-migration `PRAGMA integrity_check` fails, the app preserves/restores the original database and blocks entry with a Chinese recovery screen offering one-click export of the pre-migration `.jmbak` and rollback instructions.
     - **Downgrade (`user_version > target`)**: strictly refused before opening or writing; displays a blocking Chinese notice instructing the user to install a newer version.
-- **Phase 1 offline-only update posture**:
-  - Phase 1 makes zero network requests and declares no Android `INTERNET` permission. `Settings → About` displays app version (`v<semver> (<build>)`), `schema_version`, copyable `device_id`, and static offline upgrade guidance. Optional manual update checking against GitHub Releases is deferred to a future phase.
+- **Phase 1 LAN-only network posture (zero public internet traffic)**:
+  - Phase 1 makes **zero public internet requests** and requires no cloud server or user account.
+  - Because serverless **LAN Sync** (Android ↔ Windows 11 over local Wi-Fi) is included in Phase 1, Android declares only `INTERNET` and `ACCESS_NETWORK_STATE` for local-network HTTP sync, plus optional `CAMERA` for QR code pairing (manual IP + 6-digit pairing code works without granting camera permission). `Settings → About` displays app version (`v<semver> (<build>)`), `schema_version`, copyable `device_id`, and static offline upgrade guidance. Optional manual update checking against GitHub Releases remains deferred to a future phase.
 
 ## Considered Options
 
