@@ -320,26 +320,13 @@ class InventoryService {
     required String warehouseId,
     String query = '',
     int limit = 20,
-  }) async {
-    final normQuery = DimensionNormalizer.normalizeQueryToken(query);
-    final rows = await _db.customSelect(
-      '''
-      SELECT s.color, s.color_norm, MAX(s.updated_at) AS last_used
-      FROM skus s
-      INNER JOIN styles st ON st.id = s.style_id
-      WHERE st.warehouse_id = ? AND st.deleted_at IS NULL AND s.deleted_at IS NULL
-      GROUP BY s.color_norm
-      ORDER BY last_used DESC, s.color_norm ASC
-      ''',
-      variables: [Variable.withString(warehouseId)],
-      readsFrom: {_db.skus, _db.styles},
-    ).get();
-
-    final filtered = normQuery.isEmpty
-        ? rows
-        : rows.where((r) => r.read<String>('color_norm').contains(normQuery));
-
-    return filtered.take(limit).map((r) => r.read<String>('color')).toList();
+  }) {
+    return _suggestSkuDimension(
+      warehouseId: warehouseId,
+      column: _SkuDimensionColumn.color,
+      query: query,
+      limit: limit,
+    );
   }
 
   /// Suggests recently used Sizes in [warehouseId] (newest first).
@@ -347,16 +334,33 @@ class InventoryService {
     required String warehouseId,
     String query = '',
     int limit = 20,
+  }) {
+    return _suggestSkuDimension(
+      warehouseId: warehouseId,
+      column: _SkuDimensionColumn.size,
+      query: query,
+      limit: limit,
+    );
+  }
+
+  Future<List<String>> _suggestSkuDimension({
+    required String warehouseId,
+    required _SkuDimensionColumn column,
+    required String query,
+    required int limit,
   }) async {
     final normQuery = DimensionNormalizer.normalizeQueryToken(query);
+    final valueCol = column.displayColumn;
+    final normCol = column.normColumn;
+
     final rows = await _db.customSelect(
       '''
-      SELECT s.size, s.size_norm, MAX(s.updated_at) AS last_used
+      SELECT s.$valueCol AS display_val, s.$normCol AS norm_val, MAX(s.updated_at) AS last_used
       FROM skus s
       INNER JOIN styles st ON st.id = s.style_id
       WHERE st.warehouse_id = ? AND st.deleted_at IS NULL AND s.deleted_at IS NULL
-      GROUP BY s.size_norm
-      ORDER BY last_used DESC, s.size_norm ASC
+      GROUP BY s.$normCol
+      ORDER BY last_used DESC, s.$normCol ASC
       ''',
       variables: [Variable.withString(warehouseId)],
       readsFrom: {_db.skus, _db.styles},
@@ -364,9 +368,12 @@ class InventoryService {
 
     final filtered = normQuery.isEmpty
         ? rows
-        : rows.where((r) => r.read<String>('size_norm').contains(normQuery));
+        : rows.where((r) => r.read<String>('norm_val').contains(normQuery));
 
-    return filtered.take(limit).map((r) => r.read<String>('size')).toList();
+    return filtered
+        .take(limit)
+        .map((r) => r.read<String>('display_val'))
+        .toList();
   }
 
   /// Updates an active Style's Item Code and/or note.
@@ -405,6 +412,11 @@ class InventoryService {
               ))
             .getSingleOrNull();
         if (conflict != null) {
+          if (conflict.deletedAt != null) {
+            throw InventoryConflictException(
+              '当前仓库曾删除过货号「${norm.display}」，无法直接改名冲突，请更换货号或重新登记恢复',
+            );
+          }
           throw InventoryConflictException(
             '当前仓库已存在货号「${norm.display}」，无法重复命名',
           );
@@ -489,6 +501,11 @@ class InventoryService {
             ))
           .getSingleOrNull();
       if (conflict != null) {
+        if (conflict.deletedAt != null) {
+          throw InventoryConflictException(
+            '该货号下曾删除过「$newColor / $newSize」规格，无法直接改名冲突，请更换名称或重新登记恢复',
+          );
+        }
         throw InventoryConflictException(
           '该货号下已存在「$newColor / $newSize」规格，无法重复命名',
         );
@@ -735,4 +752,14 @@ class InventoryService {
 
     return items;
   }
+}
+
+enum _SkuDimensionColumn {
+  color('color', 'color_norm'),
+  size('size', 'size_norm');
+
+  const _SkuDimensionColumn(this.displayColumn, this.normColumn);
+
+  final String displayColumn;
+  final String normColumn;
 }

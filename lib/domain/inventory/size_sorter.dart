@@ -32,6 +32,13 @@ abstract final class SizeSorter {
   }
 }
 
+enum _SizeBucket {
+  apparelLetter,
+  numeric,
+  oneSize,
+  custom,
+}
+
 class _SizeSortKey implements Comparable<_SizeSortKey> {
   const _SizeSortKey({
     required this.bucket,
@@ -41,8 +48,7 @@ class _SizeSortKey implements Comparable<_SizeSortKey> {
     required this.norm,
   });
 
-  /// 0 = apparel letter, 1 = numeric, 2 = one-size, 3 = custom.
-  final int bucket;
+  final _SizeBucket bucket;
   final double primary;
   final double secondary;
   final String suffix;
@@ -51,12 +57,12 @@ class _SizeSortKey implements Comparable<_SizeSortKey> {
   factory _SizeSortKey.parse(String raw) {
     final norm = DimensionNormalizer.normalizeSize(raw).norm;
 
-    // Bucket 2: One-size / Free-size aliases (check before letter sizes so 'F'
-    // is placed in the fixed one-size position).
+    // One-size / Free-size aliases (check before letter sizes so 'F' is placed
+    // in the fixed one-size position).
     final oneSizeRank = SizeSorter._oneSizeRanks[norm];
     if (oneSizeRank != null) {
       return _SizeSortKey(
-        bucket: 2,
+        bucket: _SizeBucket.oneSize,
         primary: oneSizeRank.toDouble(),
         secondary: 0,
         suffix: '',
@@ -64,13 +70,13 @@ class _SizeSortKey implements Comparable<_SizeSortKey> {
       );
     }
 
-    // Bucket 0: Standard apparel letter sizes.
+    // Standard apparel letter sizes.
     final letterKey = _parseLetterSize(norm);
     if (letterKey != null) {
       return letterKey;
     }
 
-    // Bucket 1: Numeric sizes (e.g. 26, 28, 90码, 100, 165/84A, 165/88A).
+    // Numeric sizes (e.g. 26, 28, 90码, 100, 165/84A, 165/88A).
     final numericMatch = SizeSorter._numericSize.firstMatch(norm);
     if (numericMatch != null) {
       final first = double.parse(numericMatch.group(1)!);
@@ -78,7 +84,7 @@ class _SizeSortKey implements Comparable<_SizeSortKey> {
       final second = secondStr != null ? double.parse(secondStr) : -1.0;
       final rest = numericMatch.group(3) ?? '';
       return _SizeSortKey(
-        bucket: 1,
+        bucket: _SizeBucket.numeric,
         primary: first,
         secondary: second,
         suffix: rest,
@@ -86,9 +92,9 @@ class _SizeSortKey implements Comparable<_SizeSortKey> {
       );
     }
 
-    // Bucket 3: Custom sizes at the end.
+    // Custom sizes at the end.
     return _SizeSortKey(
-      bucket: 3,
+      bucket: _SizeBucket.custom,
       primary: 0,
       secondary: 0,
       suffix: norm,
@@ -100,7 +106,7 @@ class _SizeSortKey implements Comparable<_SizeSortKey> {
     switch (norm) {
       case 'S':
         return _SizeSortKey(
-          bucket: 0,
+          bucket: _SizeBucket.apparelLetter,
           primary: 100,
           secondary: 0,
           suffix: '',
@@ -108,7 +114,7 @@ class _SizeSortKey implements Comparable<_SizeSortKey> {
         );
       case 'M':
         return _SizeSortKey(
-          bucket: 0,
+          bucket: _SizeBucket.apparelLetter,
           primary: 101,
           secondary: 0,
           suffix: '',
@@ -116,7 +122,7 @@ class _SizeSortKey implements Comparable<_SizeSortKey> {
         );
       case 'L':
         return _SizeSortKey(
-          bucket: 0,
+          bucket: _SizeBucket.apparelLetter,
           primary: 102,
           secondary: 0,
           suffix: '',
@@ -128,7 +134,7 @@ class _SizeSortKey implements Comparable<_SizeSortKey> {
     if (multiXs != null) {
       final count = multiXs.group(1)!.length;
       return _SizeSortKey(
-        bucket: 0,
+        bucket: _SizeBucket.apparelLetter,
         primary: (100 - count).toDouble(),
         secondary: 0, // Pure-letter form (XXS) before numbered form (2XS).
         suffix: '',
@@ -141,7 +147,7 @@ class _SizeSortKey implements Comparable<_SizeSortKey> {
       final count = int.parse(numberedXs.group(1)!);
       if (count >= 1) {
         return _SizeSortKey(
-          bucket: 0,
+          bucket: _SizeBucket.apparelLetter,
           primary: (100 - count).toDouble(),
           secondary: 1,
           suffix: '',
@@ -154,7 +160,7 @@ class _SizeSortKey implements Comparable<_SizeSortKey> {
     if (multiXl != null) {
       final count = multiXl.group(1)!.length;
       return _SizeSortKey(
-        bucket: 0,
+        bucket: _SizeBucket.apparelLetter,
         primary: (102 + count).toDouble(),
         secondary: 0, // Pure-letter form (XXL) before numbered form (2XL).
         suffix: '',
@@ -167,7 +173,7 @@ class _SizeSortKey implements Comparable<_SizeSortKey> {
       final count = int.parse(numberedXl.group(1)!);
       if (count >= 1) {
         return _SizeSortKey(
-          bucket: 0,
+          bucket: _SizeBucket.apparelLetter,
           primary: (102 + count).toDouble(),
           secondary: 1,
           suffix: '',
@@ -181,7 +187,7 @@ class _SizeSortKey implements Comparable<_SizeSortKey> {
 
   @override
   int compareTo(_SizeSortKey other) {
-    final bucketCmp = bucket.compareTo(other.bucket);
+    final bucketCmp = bucket.index.compareTo(other.bucket.index);
     if (bucketCmp != 0) return bucketCmp;
 
     final primaryCmp = primary.compareTo(other.primary);
