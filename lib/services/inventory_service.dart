@@ -247,33 +247,7 @@ class InventoryService {
       throw const InventoryValidationException('数量不能小于 0');
     }
 
-    final now = _clock.nowUtcEpochMs();
-
-    return _db.transaction(() async {
-      await _requireActiveSkuWithActiveStyle(skuId);
-      final currentQty = await _getSkuOnHandQuantity(skuId);
-      final delta = targetQuantity - currentQty;
-
-      if (delta != 0) {
-        await _db.into(_db.stockMovements).insert(
-              StockMovementsCompanion.insert(
-                id: _nextUuidV7(now),
-                skuId: skuId,
-                delta: delta,
-                deviceId: _deviceId,
-                createdAt: now,
-              ),
-            );
-      }
-
-      return SkuQuantityChangeResult(
-        skuId: skuId,
-        previousQuantity: currentQty,
-        onHandQuantity: targetQuantity,
-        delta: delta,
-        movementRecorded: delta != 0,
-      );
-    });
+    return _updateSkuQuantity(skuId, (_) => targetQuantity);
   }
 
   /// Adjusts an active SKU's On-Hand Quantity by [step] (typically `+1` or `-1`).
@@ -284,26 +258,31 @@ class InventoryService {
   Future<SkuQuantityChangeResult> stepSkuQuantity({
     required String skuId,
     required int step,
-  }) async {
+  }) {
+    return _updateSkuQuantity(skuId, (currentQty) {
+      if (step < 0) {
+        if (currentQty <= 0) {
+          return currentQty;
+        }
+        final candidate = currentQty + step;
+        return candidate < 0 ? 0 : candidate;
+      }
+      return currentQty + step;
+    });
+  }
+
+  Future<SkuQuantityChangeResult> _updateSkuQuantity(
+    String skuId,
+    int Function(int currentQty) computeTarget,
+  ) async {
     final now = _clock.nowUtcEpochMs();
 
     return _db.transaction(() async {
       await _requireActiveSkuWithActiveStyle(skuId);
       final currentQty = await _getSkuOnHandQuantity(skuId);
-
-      late final int targetQuantity;
-      if (step < 0) {
-        if (currentQty <= 0) {
-          targetQuantity = currentQty;
-        } else {
-          final candidate = currentQty + step;
-          targetQuantity = candidate < 0 ? 0 : candidate;
-        }
-      } else {
-        targetQuantity = currentQty + step;
-      }
-
+      final targetQuantity = computeTarget(currentQty);
       final delta = targetQuantity - currentQty;
+
       if (delta != 0) {
         await _db.into(_db.stockMovements).insert(
               StockMovementsCompanion.insert(
@@ -403,8 +382,8 @@ class InventoryService {
 
     final skusByStyle = <String, List<SkuWithQuantity>>{};
     for (final row in skuRows) {
-      final item = _mapSkuWithQuantityRow(row);
-      skusByStyle.putIfAbsent(item.sku.styleId, () => []).add(item);
+      final skuEntry = _mapSkuWithQuantityRow(row);
+      skusByStyle.putIfAbsent(skuEntry.sku.styleId, () => []).add(skuEntry);
     }
 
     final normalizedQuery = DimensionNormalizer.normalizeQueryToken(query);
@@ -434,11 +413,11 @@ class InventoryService {
         if (remainingTokens.isEmpty) {
           matchedSkus = List<SkuWithQuantity>.of(allSkus);
         } else {
-          matchedSkus = allSkus.where((item) {
+          matchedSkus = allSkus.where((skuEntry) {
             return remainingTokens.every(
               (token) =>
-                  item.sku.colorNorm.contains(token) ||
-                  item.sku.sizeNorm.contains(token),
+                  skuEntry.sku.colorNorm.contains(token) ||
+                  skuEntry.sku.sizeNorm.contains(token),
             );
           }).toList();
           if (matchedSkus.isEmpty) continue;
@@ -448,7 +427,7 @@ class InventoryService {
       _sortSkusNaturally(matchedSkus);
       final total = matchedSkus.fold<int>(
         0,
-        (sum, item) => sum + item.onHandQuantity,
+        (sum, skuEntry) => sum + skuEntry.onHandQuantity,
       );
       details.add(
         StyleDetail(style: style, skus: matchedSkus, totalQuantity: total),
@@ -658,21 +637,7 @@ class InventoryService {
     final now = _clock.nowUtcEpochMs();
 
     return _db.transaction(() async {
-      final existing = await (_db.select(_db.skus)
-            ..where((t) => t.id.equals(skuId) & t.deletedAt.isNull()))
-          .getSingleOrNull();
-      if (existing == null) {
-        throw const InventoryNotFoundException('指定的规格不存在或已删除');
-      }
-
-      final parentStyle = await (_db.select(_db.styles)
-            ..where(
-              (t) => t.id.equals(existing.styleId) & t.deletedAt.isNull(),
-            ))
-          .getSingleOrNull();
-      if (parentStyle == null) {
-        throw const InventoryNotFoundException('该规格所属的货号不存在或已删除');
-      }
+      final existing = await _requireActiveSkuWithActiveStyle(skuId);
 
       var newColor = existing.color;
       var newColorNorm = existing.colorNorm;
