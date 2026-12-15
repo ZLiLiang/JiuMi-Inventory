@@ -59,17 +59,21 @@ class _ControllableInventoryService extends InventoryService {
   }
 }
 
-Future<void> _pumpDesktopScreen(
-  WidgetTester tester, {
-  required InventoryService service,
-  Size surfaceSize = const Size(1280, 800),
-}) async {
+void _setDesktopSurface(WidgetTester tester, Size surfaceSize) {
   tester.view.physicalSize = surfaceSize;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
   });
+}
+
+Future<void> _pumpDesktopScreen(
+  WidgetTester tester, {
+  required InventoryService service,
+  Size surfaceSize = const Size(1280, 800),
+}) async {
+  _setDesktopSurface(tester, surfaceSize);
 
   await tester.pumpWidget(
     MaterialApp(
@@ -94,12 +98,7 @@ Future<void> _pumpDesktopApp(
   required AppSession session,
   Size surfaceSize = const Size(1280, 800),
 }) async {
-  tester.view.physicalSize = surfaceSize;
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(() {
-    tester.view.resetPhysicalSize();
-    tester.view.resetDevicePixelRatio();
-  });
+  _setDesktopSurface(tester, surfaceSize);
 
   await tester.pumpWidget(
     JiuMiInventoryApp(sessionFuture: Future.value(session)),

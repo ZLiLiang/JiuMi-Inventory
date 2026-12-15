@@ -46,13 +46,7 @@ class InventoryException implements Exception {
 
 /// Thrown when user input fails validation (blank required field, negative qty).
 class InventoryValidationException extends InventoryException {
-  const InventoryValidationException(
-    super.code, {
-    super.itemCode,
-    super.color,
-    super.size,
-    super.warehouseName,
-  });
+  const InventoryValidationException(super.code);
 }
 
 /// Thrown when a rename or create operation collides with an existing unique key.
@@ -69,11 +63,5 @@ class InventoryConflictException extends InventoryException {
 /// Thrown when a referenced Warehouse, Style, or SKU does not exist (or is
 /// soft-deleted where an active entity is required).
 class InventoryNotFoundException extends InventoryException {
-  const InventoryNotFoundException(
-    super.code, {
-    super.itemCode,
-    super.color,
-    super.size,
-    super.warehouseName,
-  });
+  const InventoryNotFoundException(super.code);
 }
