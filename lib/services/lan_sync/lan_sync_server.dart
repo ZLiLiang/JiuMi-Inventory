@@ -1,0 +1,395 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:jiumi_inventory/core/platform/clock.dart';
+import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_network_utils.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_merge_engine.dart';
+import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
+import 'package:shelf/shelf.dart';
+import 'package:shelf/shelf_io.dart' as shelf_io;
+import 'package:uuid/uuid.dart';
+
+class LanSyncHostSession {
+  const LanSyncHostSession({
+    required this.host,
+    required this.port,
+    required this.pairCode,
+    required this.deviceName,
+    required this.qrPayload,
+  });
+
+  final String host;
+  final int port;
+  final String pairCode;
+  final String deviceName;
+  final LanSyncQrPayload qrPayload;
+}
+
+typedef RemoteAddressResolver = InternetAddress? Function(Request request);
+
+/// Temporary local HTTP server for serverless LAN bidirectional sync.
+class LanSyncServer {
+  LanSyncServer({
+    required this.db,
+    required this.deviceId,
+    required this.deviceName,
+    required this.peerStore,
+    Clock? clock,
+    Future<String?> Function()? localIpResolver,
+  })  : _clock = clock ?? const SystemClock(),
+        _localIpResolver = localIpResolver ?? discoverLocalLanIpv4,
+        _mergeEngine = LanSyncMergeEngine(
+          db: db,
+          deviceId: deviceId,
+          clock: clock,
+        );
+
+  static const Uuid _uuid = Uuid();
+  static final Random _secureRandom = Random.secure();
+
+  final AppDatabase db;
+  final String deviceId;
+  final String deviceName;
+  final SyncPeerStore peerStore;
+  final Clock _clock;
+  final Future<String?> Function() _localIpResolver;
+  final LanSyncMergeEngine _mergeEngine;
+
+  final StreamController<LanSyncSummary> _syncCompletedController =
+      StreamController<LanSyncSummary>.broadcast();
+
+  HttpServer? _httpServer;
+  LanSyncHostSession? _session;
+  String? _activePairCode;
+
+  Stream<LanSyncSummary> get onSyncCompleted => _syncCompletedController.stream;
+
+  LanSyncHostSession? get currentSession => _session;
+
+  bool get isRunning => _httpServer != null;
+
+  Future<LanSyncHostSession> start({
+    InternetAddress? bindAddress,
+    int port = 0,
+    String? advertisedHost,
+  }) async {
+    if (_httpServer != null && _session != null) {
+      return _session!;
+    }
+
+    final hostIp = advertisedHost ?? await _localIpResolver();
+    if (hostIp == null || hostIp.trim().isEmpty) {
+      throw const LanSyncException(LanSyncErrorCode.localNetworkUnavailable);
+    }
+
+    _activePairCode = _generatePairCode();
+    final server = await shelf_io.serve(
+      buildHandler(),
+      bindAddress ?? InternetAddress.anyIPv4,
+      port,
+    );
+    _httpServer = server;
+
+    final qrPayload = LanSyncQrPayload(
+      protocolVersion: LanSyncProtocol.protocolVersion,
+      host: hostIp,
+      port: server.port,
+      pairCode: _activePairCode!,
+      deviceName: deviceName,
+    );
+
+    _session = LanSyncHostSession(
+      host: hostIp,
+      port: server.port,
+      pairCode: _activePairCode!,
+      deviceName: deviceName,
+      qrPayload: qrPayload,
+    );
+    return _session!;
+  }
+
+  LanSyncHostSession? regeneratePairCode() {
+    final current = _session;
+    if (current == null || _httpServer == null) return null;
+    final nextCode = _generatePairCode();
+    _activePairCode = nextCode;
+    final qrPayload = LanSyncQrPayload(
+      protocolVersion: LanSyncProtocol.protocolVersion,
+      host: current.host,
+      port: current.port,
+      pairCode: nextCode,
+      deviceName: current.deviceName,
+    );
+    _session = LanSyncHostSession(
+      host: current.host,
+      port: current.port,
+      pairCode: nextCode,
+      deviceName: current.deviceName,
+      qrPayload: qrPayload,
+    );
+    return _session;
+  }
+
+  Future<void> stop() async {
+    final server = _httpServer;
+    _httpServer = null;
+    _session = null;
+    _activePairCode = null;
+    if (server != null) {
+      await server.close(force: true);
+    }
+  }
+
+  Future<void> dispose() async {
+    await stop();
+    await _syncCompletedController.close();
+  }
+
+  /// Builds the `shelf` [Handler] with RFC1918/loopback network guard and
+  /// `/sync/handshake` + `/sync/exchange` routes.
+  Handler buildHandler({RemoteAddressResolver? remoteAddressResolver}) {
+    final resolveRemote = remoteAddressResolver ?? _defaultRemoteAddress;
+
+    Future<Response> router(Request request) async {
+      final remoteAddress = resolveRemote(request);
+      if (remoteAddress == null || !isPrivateOrLoopbackAddress(remoteAddress)) {
+        return _jsonResponse(
+          HttpStatus.forbidden,
+          {'error': 'non_private_network'},
+        );
+      }
+
+      if (request.method == 'POST' && request.url.path == 'sync/handshake') {
+        return _handleHandshake(request);
+      }
+      if (request.method == 'POST' && request.url.path == 'sync/exchange') {
+        return _handleExchange(request);
+      }
+
+      return _jsonResponse(HttpStatus.notFound, {'error': 'not_found'});
+    }
+
+    return router;
+  }
+
+  Future<Response> _handleHandshake(Request request) async {
+    final body = await _readJsonObject(request);
+    if (body == null) {
+      return _jsonResponse(HttpStatus.badRequest, {'error': 'invalid_json'});
+    }
+
+    final peerDeviceId = body['peerDeviceId'];
+    final peerName = body['peerName'];
+    final pairCode = body['pairCode'];
+    final pairToken = body['pairToken'];
+
+    if (peerDeviceId is! String ||
+        peerDeviceId.trim().isEmpty ||
+        peerName is! String ||
+        peerName.trim().isEmpty) {
+      return _jsonResponse(HttpStatus.badRequest, {'error': 'invalid_peer'});
+    }
+
+    final now = _clock.nowUtcEpochMs();
+    var authorized = false;
+
+    if (pairCode is String && pairCode.trim().isNotEmpty) {
+      authorized =
+          _activePairCode != null && pairCode.trim() == _activePairCode;
+    } else if (pairToken is String && pairToken.trim().isNotEmpty) {
+      authorized = await peerStore.verifyIssuedToken(
+        peerDeviceId: peerDeviceId.trim(),
+        token: pairToken.trim(),
+        nowUtcMs: now,
+      );
+    }
+
+    if (!authorized) {
+      return _jsonResponse(HttpStatus.unauthorized, {'error': 'unauthorized'});
+    }
+
+    final issuedToken = '${_uuid.v4()}-${_uuid.v4()}';
+    final expiresAtUtc = now + LanSyncProtocol.defaultTokenTtl.inMilliseconds;
+    await peerStore.saveIssuedToken(
+      peerDeviceId: peerDeviceId.trim(),
+      displayName: peerName.trim(),
+      token: issuedToken,
+      expiresAtUtc: expiresAtUtc,
+    );
+
+    return _jsonResponse(HttpStatus.ok, {
+      'hostDeviceId': deviceId,
+      'hostName': deviceName,
+      'protocolVersion': LanSyncProtocol.protocolVersion,
+      'schemaVersion': db.schemaVersion,
+      'pairToken': issuedToken,
+      'tokenExpiresAtUtc': expiresAtUtc,
+    });
+  }
+
+  Future<Response> _handleExchange(Request request) async {
+    final authHeader = request.headers[HttpHeaders.authorizationHeader];
+    if (authHeader == null || !authHeader.startsWith('Bearer ')) {
+      return _jsonResponse(HttpStatus.unauthorized, {'error': 'unauthorized'});
+    }
+    final token = authHeader.substring('Bearer '.length).trim();
+    if (token.isEmpty) {
+      return _jsonResponse(HttpStatus.unauthorized, {'error': 'unauthorized'});
+    }
+
+    final now = _clock.nowUtcEpochMs();
+    final peerDeviceId = await peerStore.findPeerByIssuedToken(
+      token: token,
+      nowUtcMs: now,
+    );
+    if (peerDeviceId == null) {
+      return _jsonResponse(HttpStatus.unauthorized, {'error': 'unauthorized'});
+    }
+
+    final body = await _readJsonObject(request);
+    if (body == null) {
+      return _jsonResponse(HttpStatus.badRequest, {'error': 'invalid_json'});
+    }
+
+    final SyncPayload incoming;
+    try {
+      incoming = SyncPayload.fromJson(body);
+    } catch (_) {
+      return _jsonResponse(HttpStatus.badRequest, {'error': 'invalid_payload'});
+    }
+
+    if (incoming.schemaVersion != db.schemaVersion) {
+      return _jsonResponse(HttpStatus.conflict, {
+        'error': 'schema_version_mismatch',
+        'message': '两端数据结构版本不一致，请先升级低版本端后再同步。',
+        'hostSchemaVersion': db.schemaVersion,
+        'clientSchemaVersion': incoming.schemaVersion,
+      });
+    }
+
+    final mergeResult = await _mergeEngine.mergeIncoming(incoming);
+    final mergedSnapshot = await _mergeEngine.exportSnapshot();
+
+    final deltaPayload = _buildPeerDeltaPayload(
+      mergedSnapshot: mergedSnapshot,
+      clientSnapshot: incoming,
+    );
+    final sentCount = deltaPayload.totalRecords;
+
+    final peerName =
+        await peerStore.findPeerDisplayName(peerDeviceId) ?? incoming.deviceId;
+    if (!_syncCompletedController.isClosed) {
+      _syncCompletedController.add(
+        LanSyncSummary(
+          peerDeviceId: peerDeviceId,
+          peerName: peerName,
+          sentCount: sentCount,
+          receivedCount: mergeResult.receivedCount,
+          syncedAtUtc: now,
+        ),
+      );
+    }
+
+    return _jsonResponse(HttpStatus.ok, {
+      'sentCount': sentCount,
+      'receivedCount': mergeResult.receivedCount,
+      'payload': deltaPayload.toJson(),
+    });
+  }
+
+  static SyncPayload _buildPeerDeltaPayload({
+    required SyncPayload mergedSnapshot,
+    required SyncPayload clientSnapshot,
+  }) {
+    final clientWh = {for (final w in clientSnapshot.warehouses) w.id: w};
+    final missingWarehouses = <SyncWarehouseDto>[];
+    for (final w in mergedSnapshot.warehouses) {
+      final c = clientWh[w.id];
+      if (c == null ||
+          c.updatedAt != w.updatedAt ||
+          c.updatedByDeviceId != w.updatedByDeviceId ||
+          c.isDefault != w.isDefault) {
+        missingWarehouses.add(w);
+      }
+    }
+
+    final clientStyles = {for (final s in clientSnapshot.styles) s.id: s};
+    final missingStyles = <SyncStyleDto>[];
+    for (final s in mergedSnapshot.styles) {
+      final c = clientStyles[s.id];
+      if (c == null ||
+          c.updatedAt != s.updatedAt ||
+          c.updatedByDeviceId != s.updatedByDeviceId ||
+          c.deletedAt != s.deletedAt) {
+        missingStyles.add(s);
+      }
+    }
+
+    final clientSkus = {for (final k in clientSnapshot.skus) k.id: k};
+    final missingSkus = <SyncSkuDto>[];
+    for (final k in mergedSnapshot.skus) {
+      final c = clientSkus[k.id];
+      if (c == null ||
+          c.updatedAt != k.updatedAt ||
+          c.updatedByDeviceId != k.updatedByDeviceId ||
+          c.styleId != k.styleId ||
+          c.deletedAt != k.deletedAt) {
+        missingSkus.add(k);
+      }
+    }
+
+    final clientMovementIds = {
+      for (final m in clientSnapshot.stockMovements) m.id,
+    };
+    final missingMovements = mergedSnapshot.stockMovements
+        .where((m) => !clientMovementIds.contains(m.id))
+        .toList(growable: false);
+
+    return SyncPayload(
+      schemaVersion: mergedSnapshot.schemaVersion,
+      deviceId: mergedSnapshot.deviceId,
+      warehouses: missingWarehouses,
+      styles: missingStyles,
+      skus: missingSkus,
+      stockMovements: missingMovements,
+    );
+  }
+
+  static InternetAddress? _defaultRemoteAddress(Request request) {
+    final info = request.context['shelf.io.connection_info'];
+    if (info is HttpConnectionInfo) {
+      return info.remoteAddress;
+    }
+    return null;
+  }
+
+  static String _generatePairCode() {
+    final value = _secureRandom.nextInt(1000000);
+    return value.toString().padLeft(6, '0');
+  }
+
+  static Future<Map<String, dynamic>?> _readJsonObject(Request request) async {
+    try {
+      final raw = await request.readAsString();
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static Response _jsonResponse(int statusCode, Map<String, Object?> body) {
+    return Response(
+      statusCode,
+      body: jsonEncode(body),
+      headers: const {
+        HttpHeaders.contentTypeHeader: 'application/json; charset=utf-8',
+      },
+    );
+  }
+}

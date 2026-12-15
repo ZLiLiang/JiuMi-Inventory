@@ -672,6 +672,270 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已存在同名仓库「{warehouseName}」'**
   String inventoryErrorWarehouseNameConflict(String warehouseName);
+
+  /// No description provided for @lanSyncPageTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网同步'**
+  String get lanSyncPageTitle;
+
+  /// No description provided for @lanSyncTabConnect.
+  ///
+  /// In zh, this message translates to:
+  /// **'连接另一端'**
+  String get lanSyncTabConnect;
+
+  /// No description provided for @lanSyncTabHost.
+  ///
+  /// In zh, this message translates to:
+  /// **'作为被连接端'**
+  String get lanSyncTabHost;
+
+  /// No description provided for @lanSyncSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'同一 Wi-Fi 下手机与电脑免服务器双向同步，不经过任何公网。'**
+  String get lanSyncSubtitle;
+
+  /// No description provided for @lanSyncRememberedPeerTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'已配对设备'**
+  String get lanSyncRememberedPeerTitle;
+
+  /// No description provided for @lanSyncOneTapSyncButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'一键同步 {deviceName}'**
+  String lanSyncOneTapSyncButton(String deviceName);
+
+  /// No description provided for @lanSyncLastAddressLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'上次地址：{host}:{port}'**
+  String lanSyncLastAddressLabel(String host, int port);
+
+  /// No description provided for @lanSyncScanQrButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'扫码同步'**
+  String get lanSyncScanQrButton;
+
+  /// No description provided for @lanSyncManualSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'手动输入连接信息'**
+  String get lanSyncManualSectionTitle;
+
+  /// No description provided for @lanSyncHostLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'对方局域网 IP'**
+  String get lanSyncHostLabel;
+
+  /// No description provided for @lanSyncHostHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：192.168.1.10'**
+  String get lanSyncHostHint;
+
+  /// No description provided for @lanSyncPortLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'端口'**
+  String get lanSyncPortLabel;
+
+  /// No description provided for @lanSyncPortHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：45890'**
+  String get lanSyncPortHint;
+
+  /// No description provided for @lanSyncPairCodeLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'6 位配对码'**
+  String get lanSyncPairCodeLabel;
+
+  /// No description provided for @lanSyncPairCodeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入对方屏幕显示的 6 位数字'**
+  String get lanSyncPairCodeHint;
+
+  /// No description provided for @lanSyncStartSyncButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始同步'**
+  String get lanSyncStartSyncButton;
+
+  /// No description provided for @lanSyncSyncingLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在同步…'**
+  String get lanSyncSyncingLabel;
+
+  /// No description provided for @lanSyncReconnectFallbackHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'对方可能未开启同步服务或 IP 已变更，请确认服务已开启，或改用扫码 / 手动输入重新配对。'**
+  String get lanSyncReconnectFallbackHint;
+
+  /// No description provided for @lanSyncForgetPeerTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除已记住设备'**
+  String get lanSyncForgetPeerTooltip;
+
+  /// No description provided for @lanSyncHostIdleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启本地同步服务后，另一端可扫码或输入下方 IP、端口与 6 位配对码完成双向同步。'**
+  String get lanSyncHostIdleHint;
+
+  /// No description provided for @lanSyncStartHostButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启本机同步服务'**
+  String get lanSyncStartHostButton;
+
+  /// No description provided for @lanSyncStopHostButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'停止服务'**
+  String get lanSyncStopHostButton;
+
+  /// No description provided for @lanSyncRefreshPairCodeButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新配对码'**
+  String get lanSyncRefreshPairCodeButton;
+
+  /// No description provided for @lanSyncHostRunningBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步服务已开启（仅限局域网）'**
+  String get lanSyncHostRunningBadge;
+
+  /// No description provided for @lanSyncQrCaption.
+  ///
+  /// In zh, this message translates to:
+  /// **'另一端扫码即可自动配对并同步'**
+  String get lanSyncQrCaption;
+
+  /// No description provided for @lanSyncManualFallbackTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'手动输入信息'**
+  String get lanSyncManualFallbackTitle;
+
+  /// No description provided for @lanSyncDeviceNameLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机名称'**
+  String get lanSyncDeviceNameLabel;
+
+  /// No description provided for @lanSyncWaitingForPeerHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待另一端连接… 同步完成后将自动刷新库存。'**
+  String get lanSyncWaitingForPeerHint;
+
+  /// No description provided for @lanSyncCompletedSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步完成：发送 {sentCount} 条，接收 {receivedCount} 条'**
+  String lanSyncCompletedSnack(int sentCount, int receivedCount);
+
+  /// No description provided for @lanSyncQrScanTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'扫描同步二维码'**
+  String get lanSyncQrScanTitle;
+
+  /// No description provided for @lanSyncQrScanHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'将另一端屏幕上的同步二维码置于框内'**
+  String get lanSyncQrScanHint;
+
+  /// No description provided for @lanSyncQrScanCameraDenied.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法打开相机（可能未授予相机权限），可返回使用手动输入配对。'**
+  String get lanSyncQrScanCameraDenied;
+
+  /// No description provided for @lanSyncBackToManualButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'改用手动输入'**
+  String get lanSyncBackToManualButton;
+
+  /// No description provided for @lanSyncErrorInvalidQr.
+  ///
+  /// In zh, this message translates to:
+  /// **'二维码内容无效，请扫描本应用生成的局域网同步二维码。'**
+  String get lanSyncErrorInvalidQr;
+
+  /// No description provided for @lanSyncErrorInvalidHostOrPort.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入有效的局域网 IP 地址与端口号（1–65535）。'**
+  String get lanSyncErrorInvalidHostOrPort;
+
+  /// No description provided for @lanSyncErrorInvalidPairCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入 6 位数字配对码。'**
+  String get lanSyncErrorInvalidPairCode;
+
+  /// No description provided for @lanSyncErrorNonPrivateNetwork.
+  ///
+  /// In zh, this message translates to:
+  /// **'安全限制：仅允许同一局域网（私网）或本机回环地址连接，已拒绝公网地址。'**
+  String get lanSyncErrorNonPrivateNetwork;
+
+  /// No description provided for @lanSyncErrorUnauthorized.
+  ///
+  /// In zh, this message translates to:
+  /// **'配对码错误或配对令牌已过期，请核对 6 位配对码或重新配对。'**
+  String get lanSyncErrorUnauthorized;
+
+  /// No description provided for @lanSyncErrorSchemaMismatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'两端数据结构版本不一致（本地 v{localVersion}，对方 v{remoteVersion}），请先升级低版本端后再同步。'**
+  String lanSyncErrorSchemaMismatch(int localVersion, int remoteVersion);
+
+  /// No description provided for @lanSyncErrorServerUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法连接到对方同步服务，请确认双方在同一 Wi-Fi 下且对方已开启「作为被连接端」。'**
+  String get lanSyncErrorServerUnavailable;
+
+  /// No description provided for @lanSyncErrorProtocol.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步通信异常，请重试或重新配对。'**
+  String get lanSyncErrorProtocol;
+
+  /// No description provided for @lanSyncErrorLocalNetworkUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到可用的局域网 IPv4 地址，请检查是否已连接 Wi-Fi 或局域网。'**
+  String get lanSyncErrorLocalNetworkUnavailable;
+
+  /// No description provided for @lanSyncDefaultAndroidDeviceName.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 手机'**
+  String get lanSyncDefaultAndroidDeviceName;
+
+  /// No description provided for @lanSyncDefaultWindowsDeviceName.
+  ///
+  /// In zh, this message translates to:
+  /// **'Windows 电脑'**
+  String get lanSyncDefaultWindowsDeviceName;
 }
 
 class _AppLocalizationsDelegate

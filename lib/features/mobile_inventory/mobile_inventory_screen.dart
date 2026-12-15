@@ -1,6 +1,7 @@
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_settings_page.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/register_stock_page.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/widgets/mobile_style_card.dart';
@@ -9,6 +10,7 @@ import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
 import 'package:material_ui/material_ui.dart';
 
 enum _MobileMoreAction { exportExcel, settings }
@@ -19,6 +21,7 @@ class MobileInventoryScreen extends StatefulWidget {
     required this.inventoryService,
     required this.storageMode,
     required this.deviceId,
+    this.lanSyncService,
     this.onLanSync,
     this.onExportExcel,
     this.onBackupRestore,
@@ -28,6 +31,7 @@ class MobileInventoryScreen extends StatefulWidget {
   final InventoryService inventoryService;
   final StorageMode storageMode;
   final String deviceId;
+  final LanSyncService? lanSyncService;
   final VoidCallback? onLanSync;
   final VoidCallback? onExportExcel;
   final VoidCallback? onBackupRestore;
@@ -261,13 +265,18 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
     }
   }
 
-  void _handleLanSync() {
+  Future<void> _handleLanSync() async {
     if (widget.onLanSync != null) {
       widget.onLanSync!();
       return;
     }
-    final l10n = AppLocalizations.of(context)!;
-    _showSnackBar(l10n.featureComingSoonLanSync);
+    await openLanSyncPage(
+      context: context,
+      lanSyncService: widget.lanSyncService,
+      enableQrScanner: true,
+      onRefreshInventory: () => _refreshInventory(reloadWarehouses: true),
+      onShowMessage: _showSnackBar,
+    );
   }
 
   void _handleExportExcel() {
