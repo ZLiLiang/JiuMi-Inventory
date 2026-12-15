@@ -2,9 +2,20 @@ import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_exceptions.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 
-/// Maps typed [StorageBootstrapException] and [InventoryException] errors to
-/// localized UI strings sourced from ARB resources.
+/// Maps typed [StorageBootstrapException], [InventoryException], and
+/// [StorageMode] values to localized UI strings sourced from ARB resources.
 extension AppErrorLocalizer on AppLocalizations {
+  String localizeStorageMode(StorageMode mode) {
+    switch (mode) {
+      case StorageMode.windowsInstalled:
+        return storageModeInstalled;
+      case StorageMode.windowsPortable:
+        return storageModePortable;
+      case StorageMode.androidPrivate:
+        return storageModeAndroid;
+    }
+  }
+
   String localizeBootstrapError(Object error) {
     if (error is! StorageBootstrapException) {
       return error.toString();

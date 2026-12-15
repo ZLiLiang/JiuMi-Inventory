@@ -235,9 +235,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get styleActionsTooltip => '款式操作';
 
   @override
-  String get skuActionsTooltip => '规格操作';
-
-  @override
   String get warehouseSectionTitle => '仓库管理';
 
   @override

@@ -147,7 +147,6 @@
   "warehouseSwitcherTooltip": "切换当前仓库",
   "moreActionsTooltip": "更多操作",
   "styleActionsTooltip": "款式操作",
-  "skuActionsTooltip": "规格操作",
   "warehouseSectionTitle": "仓库管理",
   "backupRestoreSectionTitle": "备份与恢复",
   "backupRestoreSubtitle": "本地 .jmbak 备份与恢复",

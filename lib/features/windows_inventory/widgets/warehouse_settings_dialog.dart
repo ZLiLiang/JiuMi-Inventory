@@ -36,17 +36,6 @@ class _WarehouseSettingsDialogState extends State<WarehouseSettingsDialog> {
     _warehouses = List<Warehouse>.of(widget.initialWarehouses);
   }
 
-  String _storageModeLabel(AppLocalizations l10n) {
-    switch (widget.storageMode) {
-      case StorageMode.windowsInstalled:
-        return l10n.storageModeInstalled;
-      case StorageMode.windowsPortable:
-        return l10n.storageModePortable;
-      case StorageMode.androidPrivate:
-        return l10n.storageModeAndroid;
-    }
-  }
-
   Future<void> _reloadWarehouses() async {
     final updated = await widget.inventoryService.listWarehouses();
     if (!mounted) return;
@@ -169,7 +158,7 @@ class _WarehouseSettingsDialogState extends State<WarehouseSettingsDialog> {
               ),
             const Divider(height: 24),
             Text(
-              '${l10n.storageModeLabel}：${_storageModeLabel(l10n)}',
+              '${l10n.storageModeLabel}：${l10n.localizeStorageMode(widget.storageMode)}',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colorScheme.onSurfaceVariant,
               ),

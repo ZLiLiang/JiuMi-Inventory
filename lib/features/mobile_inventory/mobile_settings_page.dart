@@ -41,17 +41,6 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
     _warehouses = List<Warehouse>.of(widget.initialWarehouses);
   }
 
-  String _storageModeLabel(AppLocalizations l10n) {
-    switch (widget.storageMode) {
-      case StorageMode.windowsInstalled:
-        return l10n.storageModeInstalled;
-      case StorageMode.windowsPortable:
-        return l10n.storageModePortable;
-      case StorageMode.androidPrivate:
-        return l10n.storageModeAndroid;
-    }
-  }
-
   Future<void> _reloadWarehouses() async {
     final updated = await widget.inventoryService.listWarehouses();
     if (!mounted) return;
@@ -130,17 +119,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
             ],
             _SectionHeader(title: l10n.warehouseSectionTitle),
             const SizedBox(height: 8),
-            Card(
-              elevation: 0,
-              margin: EdgeInsets.zero,
-              color: colorScheme.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(
-                  color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-                ),
-              ),
-              clipBehavior: Clip.antiAlias,
+            _SettingsCard(
               child: Column(
                 children: [
                   for (var i = 0; i < _warehouses.length; i++) ...[
@@ -162,17 +141,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
               ),
             ),
             const SizedBox(height: 16),
-            Card(
-              elevation: 0,
-              margin: EdgeInsets.zero,
-              color: colorScheme.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(
-                  color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-                ),
-              ),
-              clipBehavior: Clip.antiAlias,
+            _SettingsCard(
               child: ListTile(
                 key: const Key('mobile_settings_backup_tile'),
                 leading: const Icon(Icons.backup_outlined),
@@ -186,17 +155,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
             const SizedBox(height: 20),
             _SectionHeader(title: l10n.aboutSectionTitle),
             const SizedBox(height: 8),
-            Card(
-              elevation: 0,
-              margin: EdgeInsets.zero,
-              color: colorScheme.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(
-                  color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-                ),
-              ),
-              clipBehavior: Clip.antiAlias,
+            _SettingsCard(
               child: InkWell(
                 key: const Key('mobile_settings_about_card'),
                 onTap: widget.onAbout,
@@ -223,7 +182,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        '${l10n.storageModeLabel}：${_storageModeLabel(l10n)}',
+                        '${l10n.storageModeLabel}：${l10n.localizeStorageMode(widget.storageMode)}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),
@@ -244,6 +203,30 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SettingsCard extends StatelessWidget {
+  const _SettingsCard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: child,
     );
   }
 }

@@ -255,11 +255,13 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
       _noteEditedManually = false;
       _noteAutoFilled = result.note != null && result.note!.isNotEmpty;
 
+      final feedbackMessage = result.wasSkuMerged
+          ? l10n.mergedQuantitySnack(result.onHandQuantity)
+          : l10n.savedContinueSnack;
+
       setState(() {
         _isSubmitting = false;
-        _statusBanner = result.wasSkuMerged
-            ? l10n.mergedQuantitySnack(result.onHandQuantity)
-            : l10n.savedContinueSnack;
+        _statusBanner = feedbackMessage;
       });
       await _loadAllSuggestions();
       if (mounted) {
@@ -297,6 +299,20 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
       ),
       body: Column(
         children: [
+          if (_statusBanner != null)
+            Container(
+              key: const Key('mobile_register_status_banner'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              color: colorScheme.primaryContainer,
+              child: Text(
+                _statusBanner!,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onPrimaryContainer,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -305,23 +321,6 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
                 children: [
                   if (_errorMessage != null) ...[
                     DialogErrorBanner(message: _errorMessage!),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_statusBanner != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        _statusBanner!,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onPrimaryContainer,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
                     const SizedBox(height: 12),
                   ],
                   Text(

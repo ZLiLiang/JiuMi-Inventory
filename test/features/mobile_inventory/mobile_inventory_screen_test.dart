@@ -715,5 +715,72 @@ void main() {
         expect(wB.isDefault, 1);
       },
     );
+
+    testWidgets(
+      'register stock page switches target warehouse, modifies auto-loaded note, and restores soft-deleted SKU',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        final seeded = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseB,
+          itemCode: '9001',
+          color: '米白',
+          size: 'S',
+          quantity: 4,
+          note: '旧档口备注',
+        );
+        await service.softDeleteSku(seeded.skuId);
+
+        await _pumpMobileScreen(tester, service: service);
+
+        // Open RegisterStockPage (defaults to Warehouse A) and switch to Warehouse B
+        await tester.tap(find.byKey(const Key('mobile_register_button')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const Key('mobile_register_warehouse_${WarehouseIds.warehouseB}')),
+        );
+        await tester.pumpAndSettle();
+
+        // Enter existing itemCode 9001 -> auto-loads old note, then edit note
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_item_code_field')),
+          '9001',
+        );
+        await tester.pumpAndSettle();
+        final noteFinder = find.byKey(const Key('mobile_register_note_field'));
+        expect(tester.widget<TextField>(noteFinder).controller?.text, '旧档口备注');
+
+        await tester.enterText(noteFinder, '新档口备注');
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_color_field')),
+          '米白',
+        );
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_size_field')),
+          'S',
+        );
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_qty_field')),
+          '9',
+        );
+
+        await tester.tap(find.byKey(const Key('mobile_register_save_return')));
+        await tester.pumpAndSettle();
+
+        // Main screen switched to Warehouse B, SKU restored with qty 9 and updated note
+        expect(find.text('仓库 B'), findsOneWidget);
+        expect(find.text('9001'), findsOneWidget);
+        expect(find.text('新档口备注'), findsOneWidget);
+        expect(find.text('米白 · S'), findsOneWidget);
+        expect(find.text('共 9 件'), findsOneWidget);
+      },
+    );
   });
 }

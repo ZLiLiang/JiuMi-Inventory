@@ -517,12 +517,6 @@ abstract class AppLocalizations {
   /// **'款式操作'**
   String get styleActionsTooltip;
 
-  /// No description provided for @skuActionsTooltip.
-  ///
-  /// In zh, this message translates to:
-  /// **'规格操作'**
-  String get skuActionsTooltip;
-
   /// No description provided for @warehouseSectionTitle.
   ///
   /// In zh, this message translates to:

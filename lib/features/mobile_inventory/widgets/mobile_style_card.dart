@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 enum _StyleCardAction { addToStyle, editStyle, deleteStyle }
 
+enum _SkuRowAction { edit, delete }
+
 class MobileStyleCard extends StatelessWidget {
   const MobileStyleCard({
     super.key,
@@ -343,7 +345,7 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
     final colorScheme = theme.colorScheme;
     final sku = widget.skuEntry.sku;
 
-    final action = await showModalBottomSheet<String>(
+    final action = await showModalBottomSheet<_SkuRowAction>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
@@ -367,7 +369,7 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
                 leading: const Icon(Icons.edit_outlined),
                 title: Text(l10n.editSkuTooltip),
                 minTileHeight: 52,
-                onTap: () => Navigator.of(context).pop('edit'),
+                onTap: () => Navigator.of(context).pop(_SkuRowAction.edit),
               ),
             if (widget.onDelete != null)
               ListTile(
@@ -378,7 +380,7 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
                   style: TextStyle(color: colorScheme.error),
                 ),
                 minTileHeight: 52,
-                onTap: () => Navigator.of(context).pop('delete'),
+                onTap: () => Navigator.of(context).pop(_SkuRowAction.delete),
               ),
             const SizedBox(height: 8),
           ],
@@ -387,10 +389,13 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
     );
 
     if (!mounted) return;
-    if (action == 'edit') {
-      widget.onEdit?.call(widget.skuEntry);
-    } else if (action == 'delete') {
-      widget.onDelete?.call(widget.skuEntry);
+    switch (action) {
+      case _SkuRowAction.edit:
+        widget.onEdit?.call(widget.skuEntry);
+      case _SkuRowAction.delete:
+        widget.onDelete?.call(widget.skuEntry);
+      case null:
+        break;
     }
   }
 
