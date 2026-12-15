@@ -130,12 +130,6 @@ extension AppErrorLocalizer on AppLocalizations {
         return exportErrorEncodeFailed;
       case ExportErrorCode.exportCacheDirUnavailable:
         return exportErrorCacheDirUnavailable;
-      case ExportErrorCode.openFileFailed:
-        return exportErrorOpenFileFailed;
-      case ExportErrorCode.openFolderFailed:
-        return exportErrorOpenFolderFailed;
-      case ExportErrorCode.shareFailed:
-        return exportErrorShareFailed;
     }
   }
 }

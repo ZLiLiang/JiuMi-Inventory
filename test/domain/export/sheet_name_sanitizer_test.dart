@@ -5,9 +5,9 @@ void main() {
   group('SheetNameSanitizer', () {
     test('strips forbidden Excel characters and trims whitespace', () {
       final result = SheetNameSanitizer.sanitizeAll([
-        r' 合伙A:主仓\1/2?*[测试] ',
+        r' 合伙A:仓库\1/2?*[测试] ',
       ]);
-      expect(result, ['合伙A主仓12测试']);
+      expect(result, ['合伙A仓库12测试']);
     });
 
     test('truncates names longer than 31 characters', () {

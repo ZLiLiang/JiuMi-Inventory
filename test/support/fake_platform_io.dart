@@ -126,9 +126,8 @@ class FakePlatformIO implements PlatformIO {
     required Uint8List bytes,
     String? initialDirectory,
     String? dialogTitle,
-    List<String> allowedExtensions = const ['xlsx'],
-    String mimeType =
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    List<String> allowedExtensions = const [],
+    String mimeType = 'application/octet-stream',
   }) async {
     saveDialogCalls.add(
       SaveDialogCall(

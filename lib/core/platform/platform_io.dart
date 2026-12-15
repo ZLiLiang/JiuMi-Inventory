@@ -44,9 +44,8 @@ abstract interface class PlatformIO {
     required Uint8List bytes,
     String? initialDirectory,
     String? dialogTitle,
-    List<String> allowedExtensions = const ['xlsx'],
-    String mimeType =
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    List<String> allowedExtensions = const [],
+    String mimeType = 'application/octet-stream',
   });
 
   /// Invokes the OS share sheet for [path] (used on Android).
@@ -97,12 +96,14 @@ class DartPlatformIO implements PlatformIO {
     return file.readAsString();
   }
 
-  @override
-  Future<void> writeTextFileAtomic(String path, String content) async {
+  Future<void> _writeFileAtomic(
+    String path,
+    Future<void> Function(File tempFile) writeTemp,
+  ) async {
     final targetFile = File(path);
     await targetFile.parent.create(recursive: true);
     final tempFile = File('$path.tmp');
-    await tempFile.writeAsString(content, flush: true);
+    await writeTemp(tempFile);
     if (await targetFile.exists()) {
       await targetFile.delete();
     }
@@ -110,16 +111,18 @@ class DartPlatformIO implements PlatformIO {
   }
 
   @override
-  Future<void> writeBytesFileAtomic(String path, Uint8List bytes) async {
-    final targetFile = File(path);
-    await targetFile.parent.create(recursive: true);
-    final tempFile = File('$path.tmp');
-    await tempFile.writeAsBytes(bytes, flush: true);
-    if (await targetFile.exists()) {
-      await targetFile.delete();
-    }
-    await tempFile.rename(path);
-  }
+  Future<void> writeTextFileAtomic(String path, String content) =>
+      _writeFileAtomic(
+        path,
+        (tempFile) => tempFile.writeAsString(content, flush: true),
+      );
+
+  @override
+  Future<void> writeBytesFileAtomic(String path, Uint8List bytes) =>
+      _writeFileAtomic(
+        path,
+        (tempFile) => tempFile.writeAsBytes(bytes, flush: true),
+      );
 
   @override
   Future<List<PlatformFileEntry>> listFiles(String dirPath) async {
@@ -154,9 +157,8 @@ class DartPlatformIO implements PlatformIO {
     required Uint8List bytes,
     String? initialDirectory,
     String? dialogTitle,
-    List<String> allowedExtensions = const ['xlsx'],
-    String mimeType =
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    List<String> allowedExtensions = const [],
+    String mimeType = 'application/octet-stream',
   }) async {
     final effectiveInitialDir =
         (initialDirectory != null && await Directory(initialDirectory).exists())
@@ -203,7 +205,7 @@ class DartPlatformIO implements PlatformIO {
       final normalized = p.normalize(filePath);
       final processResult = await Process.run(
         'explorer.exe',
-        ['/select,', normalized],
+        ['/select,$normalized'],
       );
       // explorer.exe often exits with 1 even when opening the folder succeeds.
       return processResult.exitCode == 0 || processResult.exitCode == 1;

@@ -14,8 +14,12 @@ Future<void> openExportExcelFlow({
   required void Function(String message) onShowMessage,
 }) async {
   final l10n = AppLocalizations.of(context)!;
-  if (exportService == null || currentWarehouseId == null) {
+  if (exportService == null) {
     onShowMessage(l10n.featureComingSoonExport);
+    return;
+  }
+  if (currentWarehouseId == null) {
+    onShowMessage(l10n.exportErrorWarehouseNotFound);
     return;
   }
 
@@ -37,6 +41,13 @@ Future<void> openExportExcelFlow({
     return;
   }
 
+  Future<void> openFileWithFeedback() async {
+    final opened = await exportService.openExportedFile(savedPath);
+    if (!opened && context.mounted) {
+      onShowMessage(l10n.exportErrorOpenFileFailed);
+    }
+  }
+
   final messenger = ScaffoldMessenger.of(context);
   messenger.hideCurrentSnackBar();
 
@@ -45,15 +56,14 @@ Future<void> openExportExcelFlow({
       SnackBar(
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 8),
-        content: Text(l10n.exportSuccessAndroidSnack(result.fileName)),
+        content: Text(
+          result.shared
+              ? l10n.exportSuccessAndroidSnack(result.fileName)
+              : l10n.exportErrorShareFailed,
+        ),
         action: SnackBarAction(
           label: l10n.exportOpenLocallyAction,
-          onPressed: () async {
-            final opened = await exportService.openExportedFile(savedPath);
-            if (!opened && context.mounted) {
-              onShowMessage(l10n.exportErrorOpenFileFailed);
-            }
-          },
+          onPressed: openFileWithFeedback,
         ),
       ),
     );
@@ -76,12 +86,7 @@ Future<void> openExportExcelFlow({
           ),
           const SizedBox(width: 8),
           TextButton(
-            onPressed: () async {
-              final opened = await exportService.openExportedFile(savedPath);
-              if (!opened && context.mounted) {
-                onShowMessage(l10n.exportErrorOpenFileFailed);
-              }
-            },
+            onPressed: openFileWithFeedback,
             child: Text(l10n.exportOpenFileAction),
           ),
           TextButton(

@@ -8,6 +8,12 @@ import 'package:jiumi_inventory/domain/export/export_models.dart';
 const List<String> exportHeaderColumns = ['货号', '颜色', '码数', '数量', '备注'];
 const String exportSummaryLabel = '合计';
 
+const int _colItemCode = 0;
+const int _colColor = 1;
+const int _colSize = 2;
+const int _colQuantity = 3;
+const int _colNote = 4;
+
 /// Builds a binary `.xlsx` workbook from immutable [sheets].
 ///
 /// Designed to run inside `Isolate.run` so Excel serialization never blocks the
@@ -57,7 +63,7 @@ Uint8List buildInventoryWorkbookBytes(List<ExportSheetData> sheets) {
         CellIndex.indexByColumnRow(columnIndex: col, rowIndex: 0),
       );
       cell.value = TextCellValue(exportHeaderColumns[col]);
-      cell.cellStyle = col == 3 ? headerNumericStyle : headerStyle;
+      cell.cellStyle = col == _colQuantity ? headerNumericStyle : headerStyle;
     }
 
     // Data rows (Row 1..N)
@@ -73,7 +79,7 @@ Uint8List buildInventoryWorkbookBytes(List<ExportSheetData> sheets) {
         row.note,
       ];
 
-      for (var col = 0; col < 5; col++) {
+      for (var col = 0; col < exportHeaderColumns.length; col++) {
         maxColWidths[col] = math.max(
           maxColWidths[col],
           _estimateDisplayWidth(textValues[col]),
@@ -81,44 +87,70 @@ Uint8List buildInventoryWorkbookBytes(List<ExportSheetData> sheets) {
       }
 
       sheet
-          .cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowIndex))
+          .cell(
+            CellIndex.indexByColumnRow(
+              columnIndex: _colItemCode,
+              rowIndex: rowIndex,
+            ),
+          )
           .value = TextCellValue(row.itemCode);
       sheet
-          .cell(CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: rowIndex))
+          .cell(
+            CellIndex.indexByColumnRow(
+              columnIndex: _colColor,
+              rowIndex: rowIndex,
+            ),
+          )
           .value = TextCellValue(row.color);
       sheet
-          .cell(CellIndex.indexByColumnRow(columnIndex: 2, rowIndex: rowIndex))
+          .cell(
+            CellIndex.indexByColumnRow(
+              columnIndex: _colSize,
+              rowIndex: rowIndex,
+            ),
+          )
           .value = TextCellValue(row.size);
 
       final qtyCell = sheet.cell(
-        CellIndex.indexByColumnRow(columnIndex: 3, rowIndex: rowIndex),
+        CellIndex.indexByColumnRow(
+          columnIndex: _colQuantity,
+          rowIndex: rowIndex,
+        ),
       );
       qtyCell.value = IntCellValue(row.quantity);
       qtyCell.cellStyle = numericDataStyle;
 
       sheet
-          .cell(CellIndex.indexByColumnRow(columnIndex: 4, rowIndex: rowIndex))
+          .cell(
+            CellIndex.indexByColumnRow(
+              columnIndex: _colNote,
+              rowIndex: rowIndex,
+            ),
+          )
           .value = TextCellValue(row.note);
     }
 
     // Final row: bold 合计 summary row
     final summaryRowIndex = sheetData.rows.length + 1;
-    maxColWidths[0] = math.max(
-      maxColWidths[0],
+    maxColWidths[_colItemCode] = math.max(
+      maxColWidths[_colItemCode],
       _estimateDisplayWidth(exportSummaryLabel),
     );
-    maxColWidths[3] = math.max(
-      maxColWidths[3],
+    maxColWidths[_colQuantity] = math.max(
+      maxColWidths[_colQuantity],
       _estimateDisplayWidth(sheetData.totalQuantity.toString()),
     );
 
     final summaryLabelCell = sheet.cell(
-      CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: summaryRowIndex),
+      CellIndex.indexByColumnRow(
+        columnIndex: _colItemCode,
+        rowIndex: summaryRowIndex,
+      ),
     );
     summaryLabelCell.value = TextCellValue(exportSummaryLabel);
     summaryLabelCell.cellStyle = summaryStyle;
 
-    for (final emptyCol in [1, 2, 4]) {
+    for (final emptyCol in [_colColor, _colSize, _colNote]) {
       final cell = sheet.cell(
         CellIndex.indexByColumnRow(
           columnIndex: emptyCol,
@@ -130,7 +162,10 @@ Uint8List buildInventoryWorkbookBytes(List<ExportSheetData> sheets) {
     }
 
     final summaryQtyCell = sheet.cell(
-      CellIndex.indexByColumnRow(columnIndex: 3, rowIndex: summaryRowIndex),
+      CellIndex.indexByColumnRow(
+        columnIndex: _colQuantity,
+        rowIndex: summaryRowIndex,
+      ),
     );
     summaryQtyCell.value = IntCellValue(sheetData.totalQuantity);
     summaryQtyCell.cellStyle = summaryNumericStyle;

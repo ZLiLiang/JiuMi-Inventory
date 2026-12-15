@@ -264,11 +264,11 @@ void main() {
       () async {
         await inventoryService.renameWarehouse(
           warehouseId: WarehouseIds.warehouseA,
-          name: r'合伙:A/主仓?[1]*超长名字测试超长名字测试超长名字测试超长名字测试超长名字测试A',
+          name: r'合伙:A/仓库?[1]*超长名字测试超长名字测试超长名字测试超长名字测试超长名字测试A',
         );
         await inventoryService.renameWarehouse(
           warehouseId: WarehouseIds.warehouseB,
-          name: r'合伙:A/主仓?[1]*超长名字测试超长名字测试超长名字测试超长名字测试超长名字测试B',
+          name: r'合伙:A/仓库?[1]*超长名字测试超长名字测试超长名字测试超长名字测试超长名字测试B',
         );
         await inventoryService.registerStock(
           warehouseId: WarehouseIds.warehouseA,
@@ -450,6 +450,18 @@ void main() {
 
         expect(await exportService.openExportedFile(result.savedPath!), isTrue);
         expect(platformIO.openedFiles, [result.savedPath]);
+
+        // When shareFile fails, cachedPath is still returned with shared: false
+        // so UI can offer the "open locally" fallback.
+        platformIO.throwOnShare = Exception('No share targets');
+        final fallbackResult = await exportService.exportToAndroidCacheAndShare(
+          scope: ExportScope.currentWarehouse,
+          currentWarehouseId: WarehouseIds.warehouseA,
+        );
+        expect(fallbackResult.cancelled, isFalse);
+        expect(fallbackResult.shared, isFalse);
+        expect(fallbackResult.savedPath, isNotNull);
+        expect(await File(fallbackResult.savedPath!).exists(), isTrue);
       },
     );
 

@@ -3,9 +3,6 @@ enum ExportErrorCode {
   warehouseNotFound,
   workbookEncodeFailed,
   exportCacheDirUnavailable,
-  openFileFailed,
-  openFolderFailed,
-  shareFailed,
 }
 
 class ExportException implements Exception {

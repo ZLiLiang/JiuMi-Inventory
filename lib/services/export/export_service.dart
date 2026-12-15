@@ -227,17 +227,17 @@ class ExportService {
     final cachedPath = p.join(cacheDir, workbook.fileName);
     await _platformIO.writeBytesFileAtomic(cachedPath, workbook.bytes);
 
+    var shared = false;
     try {
       await _platformIO.shareFile(
         path: cachedPath,
         mimeType: xlsxMimeType,
         subject: shareSubject ?? workbook.fileName,
       );
-    } catch (error) {
-      throw ExportException(
-        ExportErrorCode.shareFailed,
-        detail: error.toString(),
-      );
+      shared = true;
+    } catch (_) {
+      // Retain cachedPath so the caller can still offer "open locally" fallback.
+      shared = false;
     }
 
     return ExportDeliveryResult(
@@ -247,7 +247,7 @@ class ExportService {
       rowCount: workbook.totalRowCount,
       totalQuantity: workbook.totalQuantity,
       savedPath: cachedPath,
-      shared: true,
+      shared: shared,
     );
   }
 
