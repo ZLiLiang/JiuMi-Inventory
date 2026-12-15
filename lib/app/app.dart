@@ -1,12 +1,15 @@
 import 'package:flutter/foundation.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/platform/clock.dart';
+import 'package:jiumi_inventory/core/platform/platform_io.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
 import 'package:jiumi_inventory/features/windows_inventory/windows_inventory_screen.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
 import 'package:material_ui/material_ui.dart';
 
 class AppSession {
@@ -15,12 +18,18 @@ class AppSession {
     required this.storageMode,
     required this.deviceId,
     this.clock = const SystemClock(),
+    this.syncPeersJsonPath,
+    this.platformIO = const DartPlatformIO(),
+    this.lanSyncService,
   });
 
   final AppDatabase database;
   final StorageMode storageMode;
   final String deviceId;
   final Clock clock;
+  final String? syncPeersJsonPath;
+  final PlatformIO platformIO;
+  final LanSyncService? lanSyncService;
 }
 
 class JiuMiInventoryApp extends StatelessWidget {
@@ -122,12 +131,29 @@ class _BootstrapGate extends StatelessWidget {
           deviceId: session.deviceId,
           clock: session.clock,
         );
+        final isAndroid = targetPlatform == TargetPlatform.android;
+        final lanSyncService = session.lanSyncService ??
+            (session.syncPeersJsonPath != null
+                ? LanSyncService(
+                    db: session.database,
+                    deviceId: session.deviceId,
+                    deviceName: LanSyncService.resolveDefaultDeviceName(
+                      isAndroid: isAndroid,
+                    ),
+                    peerStore: SyncPeerStore(
+                      filePath: session.syncPeersJsonPath!,
+                      platformIO: session.platformIO,
+                    ),
+                    clock: session.clock,
+                  )
+                : null);
 
-        if (targetPlatform == TargetPlatform.android) {
+        if (isAndroid) {
           return MobileInventoryScreen(
             inventoryService: inventoryService,
             storageMode: session.storageMode,
             deviceId: session.deviceId,
+            lanSyncService: lanSyncService,
           );
         }
 
@@ -135,6 +161,7 @@ class _BootstrapGate extends StatelessWidget {
           inventoryService: inventoryService,
           storageMode: session.storageMode,
           deviceId: session.deviceId,
+          lanSyncService: lanSyncService,
         );
       },
     );

@@ -1,0 +1,257 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:jiumi_inventory/core/platform/clock.dart';
+import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_network_utils.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_merge_engine.dart';
+import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
+
+/// Local-network-only HTTP client for pairing and bidirectional sync with a
+/// peer running [LanSyncServer].
+class LanSyncClient {
+  LanSyncClient({
+    required this.db,
+    required this.deviceId,
+    required this.deviceName,
+    required this.peerStore,
+    Clock? clock,
+    this.connectionTimeout = const Duration(seconds: 5),
+    this.requestTimeout = const Duration(seconds: 15),
+  })  : _clock = clock ?? const SystemClock(),
+        _mergeEngine = LanSyncMergeEngine(
+          db: db,
+          deviceId: deviceId,
+          clock: clock,
+        );
+
+  static final RegExp _pairCodePattern = RegExp(r'^\d{6}$');
+
+  final AppDatabase db;
+  final String deviceId;
+  final String deviceName;
+  final SyncPeerStore peerStore;
+  final Clock _clock;
+  final Duration connectionTimeout;
+  final Duration requestTimeout;
+  final LanSyncMergeEngine _mergeEngine;
+
+  Future<LanSyncSummary> syncWithPairCode({
+    required String host,
+    required int port,
+    required String pairCode,
+  }) async {
+    final trimmedHost = _validateLanHost(host, port);
+    final trimmedCode = pairCode.trim();
+    if (!_pairCodePattern.hasMatch(trimmedCode)) {
+      throw const LanSyncException(LanSyncErrorCode.invalidPairCode);
+    }
+
+    return _performSync(
+      host: trimmedHost,
+      port: port,
+      handshakeBody: {
+        'peerDeviceId': deviceId,
+        'peerName': deviceName,
+        'pairCode': trimmedCode,
+      },
+    );
+  }
+
+  Future<LanSyncSummary> syncWithPeer(SyncPeerRecord peer) async {
+    final trimmedHost = _validateLanHost(peer.lastHost, peer.lastPort);
+    return _performSync(
+      host: trimmedHost,
+      port: peer.lastPort,
+      handshakeBody: {
+        'peerDeviceId': deviceId,
+        'peerName': deviceName,
+        'pairToken': peer.pairToken,
+      },
+    );
+  }
+
+  Future<LanSyncSummary> _performSync({
+    required String host,
+    required int port,
+    required Map<String, Object?> handshakeBody,
+  }) async {
+    final httpClient = HttpClient()..connectionTimeout = connectionTimeout;
+    try {
+      // 1. Handshake
+      final handshakeResp = await _postJson(
+        httpClient: httpClient,
+        host: host,
+        port: port,
+        path: '/sync/handshake',
+        body: handshakeBody,
+      );
+
+      final hostDeviceId = handshakeResp['hostDeviceId'] as String?;
+      final hostName = handshakeResp['hostName'] as String?;
+      final remoteSchemaVersion = handshakeResp['schemaVersion'] as int?;
+      final pairToken = handshakeResp['pairToken'] as String?;
+      final tokenExpiresAtUtc = handshakeResp['tokenExpiresAtUtc'] as int?;
+
+      if (hostDeviceId == null ||
+          hostName == null ||
+          remoteSchemaVersion == null ||
+          pairToken == null ||
+          tokenExpiresAtUtc == null) {
+        throw const LanSyncException(
+          LanSyncErrorCode.protocolError,
+          detail: 'Incomplete handshake response',
+        );
+      }
+
+      if (remoteSchemaVersion != db.schemaVersion) {
+        throw LanSyncException(
+          LanSyncErrorCode.schemaVersionMismatch,
+          localSchemaVersion: db.schemaVersion,
+          remoteSchemaVersion: remoteSchemaVersion,
+        );
+      }
+
+      // 2. Export local snapshot and exchange
+      final localSnapshot = await _mergeEngine.exportSnapshot();
+      final exchangeResp = await _postJson(
+        httpClient: httpClient,
+        host: host,
+        port: port,
+        path: '/sync/exchange',
+        bearerToken: pairToken,
+        body: localSnapshot.toJson(),
+      );
+
+      final hostReceivedCount = exchangeResp['receivedCount'] as int? ?? 0;
+      final payloadJson = exchangeResp['payload'];
+      if (payloadJson is! Map<String, dynamic>) {
+        throw const LanSyncException(
+          LanSyncErrorCode.protocolError,
+          detail: 'Missing payload in exchange response',
+        );
+      }
+
+      final hostPayload = SyncPayload.fromJson(payloadJson);
+      final localMerge = await _mergeEngine.mergeIncoming(hostPayload);
+
+      final now = _clock.nowUtcEpochMs();
+      await peerStore.upsertPeer(
+        SyncPeerRecord(
+          peerDeviceId: hostDeviceId,
+          displayName: hostName,
+          lastHost: host,
+          lastPort: port,
+          pairToken: pairToken,
+          tokenExpiresAtUtc: tokenExpiresAtUtc,
+          lastSyncedAtUtc: now,
+        ),
+      );
+
+      return LanSyncSummary(
+        peerDeviceId: hostDeviceId,
+        peerName: hostName,
+        sentCount: hostReceivedCount,
+        receivedCount: localMerge.receivedCount,
+        syncedAtUtc: now,
+      );
+    } finally {
+      httpClient.close(force: true);
+    }
+  }
+
+  Future<Map<String, dynamic>> _postJson({
+    required HttpClient httpClient,
+    required String host,
+    required int port,
+    required String path,
+    required Map<String, Object?> body,
+    String? bearerToken,
+  }) async {
+    try {
+      final uri = Uri(scheme: 'http', host: host, port: port, path: path);
+      final request = await httpClient.postUrl(uri).timeout(requestTimeout);
+      request.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'application/json; charset=utf-8',
+      );
+      if (bearerToken != null) {
+        request.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Bearer $bearerToken',
+        );
+      }
+      request.add(utf8.encode(jsonEncode(body)));
+      final response = await request.close().timeout(requestTimeout);
+      final rawBody =
+          await response.transform(utf8.decoder).join().timeout(requestTimeout);
+
+      Map<String, dynamic>? decoded;
+      try {
+        final parsed = jsonDecode(rawBody);
+        if (parsed is Map<String, dynamic>) {
+          decoded = parsed;
+        }
+      } on FormatException {
+        decoded = null;
+      }
+
+      if (response.statusCode == HttpStatus.ok) {
+        if (decoded == null) {
+          throw const LanSyncException(LanSyncErrorCode.protocolError);
+        }
+        return decoded;
+      }
+      if (response.statusCode == HttpStatus.unauthorized) {
+        throw const LanSyncException(LanSyncErrorCode.unauthorized);
+      }
+      if (response.statusCode == HttpStatus.forbidden) {
+        throw const LanSyncException(LanSyncErrorCode.nonPrivateNetwork);
+      }
+      if (response.statusCode == HttpStatus.conflict) {
+        throw LanSyncException(
+          LanSyncErrorCode.schemaVersionMismatch,
+          localSchemaVersion: db.schemaVersion,
+          remoteSchemaVersion: decoded?['hostSchemaVersion'] as int?,
+        );
+      }
+
+      throw LanSyncException(
+        LanSyncErrorCode.protocolError,
+        detail: 'HTTP ${response.statusCode}',
+      );
+    } on LanSyncException {
+      rethrow;
+    } on SocketException catch (e) {
+      throw LanSyncException(
+        LanSyncErrorCode.serverUnavailable,
+        detail: e.message,
+      );
+    } on TimeoutException {
+      throw const LanSyncException(LanSyncErrorCode.serverUnavailable);
+    } on HttpException catch (e) {
+      throw LanSyncException(
+        LanSyncErrorCode.serverUnavailable,
+        detail: e.message,
+      );
+    }
+  }
+
+  static String _validateLanHost(String host, int port) {
+    final trimmed = host.trim();
+    if (trimmed.isEmpty || port <= 0 || port > 65535) {
+      throw const LanSyncException(LanSyncErrorCode.invalidHostOrPort);
+    }
+    final parsed = InternetAddress.tryParse(trimmed);
+    if (parsed == null) {
+      throw const LanSyncException(LanSyncErrorCode.invalidHostOrPort);
+    }
+    if (!isPrivateOrLoopbackAddress(parsed)) {
+      throw const LanSyncException(LanSyncErrorCode.nonPrivateNetwork);
+    }
+    return trimmed;
+  }
+}

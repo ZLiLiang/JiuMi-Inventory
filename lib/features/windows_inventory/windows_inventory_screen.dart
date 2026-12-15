@@ -1,6 +1,8 @@
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
+import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/register_stock_dialog.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/style_group_card.dart';
@@ -8,6 +10,7 @@ import 'package:jiumi_inventory/features/windows_inventory/widgets/warehouse_set
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
 import 'package:material_ui/material_ui.dart';
 
 class WindowsInventoryScreen extends StatefulWidget {
@@ -16,11 +19,13 @@ class WindowsInventoryScreen extends StatefulWidget {
     required this.inventoryService,
     required this.storageMode,
     required this.deviceId,
+    this.lanSyncService,
   });
 
   final InventoryService inventoryService;
   final StorageMode storageMode;
   final String deviceId;
+  final LanSyncService? lanSyncService;
 
   @override
   State<WindowsInventoryScreen> createState() => _WindowsInventoryScreenState();
@@ -300,9 +305,35 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     _showSnackBar(l10n.featureComingSoonExport);
   }
 
-  void _handleLanSync() {
-    final l10n = AppLocalizations.of(context)!;
-    _showSnackBar(l10n.featureComingSoonLanSync);
+  Future<void> _handleLanSync() async {
+    final lanSyncService = widget.lanSyncService;
+    if (lanSyncService == null) {
+      final l10n = AppLocalizations.of(context)!;
+      _showSnackBar(l10n.featureComingSoonLanSync);
+      return;
+    }
+    LanSyncSummary? liveSummary;
+    final poppedSummary = await Navigator.of(context).push<LanSyncSummary>(
+      MaterialPageRoute(
+        builder: (context) => LanSyncPage(
+          lanSyncService: lanSyncService,
+          enableQrScanner: false,
+          onSyncCompleted: (summary) {
+            liveSummary = summary;
+          },
+        ),
+      ),
+    );
+    if (!mounted) return;
+    final summary = poppedSummary ?? liveSummary;
+    if (summary != null) {
+      await _refreshInventory(reloadWarehouses: true);
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
+      _showSnackBar(
+        l10n.lanSyncCompletedSnack(summary.sentCount, summary.receivedCount),
+      );
+    }
   }
 
   @override

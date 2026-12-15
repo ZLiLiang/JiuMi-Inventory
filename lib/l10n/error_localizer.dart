@@ -1,5 +1,6 @@
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_exceptions.dart';
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 
 /// Maps typed [StorageBootstrapException], [InventoryException], and
@@ -83,6 +84,35 @@ extension AppErrorLocalizer on AppLocalizations {
         );
       case InventoryErrorCode.warehouseNameConflict:
         return inventoryErrorWarehouseNameConflict(error.warehouseName ?? '');
+    }
+  }
+
+  String localizeLanSyncError(Object error) {
+    if (error is! LanSyncException) {
+      return error.toString();
+    }
+    switch (error.code) {
+      case LanSyncErrorCode.invalidQrPayload:
+        return lanSyncErrorInvalidQr;
+      case LanSyncErrorCode.invalidHostOrPort:
+        return lanSyncErrorInvalidHostOrPort;
+      case LanSyncErrorCode.invalidPairCode:
+        return lanSyncErrorInvalidPairCode;
+      case LanSyncErrorCode.nonPrivateNetwork:
+        return lanSyncErrorNonPrivateNetwork;
+      case LanSyncErrorCode.unauthorized:
+        return lanSyncErrorUnauthorized;
+      case LanSyncErrorCode.schemaVersionMismatch:
+        return lanSyncErrorSchemaMismatch(
+          error.localSchemaVersion ?? 0,
+          error.remoteSchemaVersion ?? 0,
+        );
+      case LanSyncErrorCode.serverUnavailable:
+        return lanSyncErrorServerUnavailable;
+      case LanSyncErrorCode.protocolError:
+        return lanSyncErrorProtocol;
+      case LanSyncErrorCode.localNetworkUnavailable:
+        return lanSyncErrorLocalNetworkUnavailable;
     }
   }
 }

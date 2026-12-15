@@ -330,4 +330,143 @@ class AppLocalizationsZh extends AppLocalizations {
   String inventoryErrorWarehouseNameConflict(String warehouseName) {
     return '已存在同名仓库「$warehouseName」';
   }
+
+  @override
+  String get lanSyncPageTitle => '局域网同步';
+
+  @override
+  String get lanSyncTabConnect => '连接另一端';
+
+  @override
+  String get lanSyncTabHost => '作为被连接端';
+
+  @override
+  String get lanSyncSubtitle => '同一 Wi-Fi 下手机与电脑免服务器双向同步，不经过任何公网。';
+
+  @override
+  String get lanSyncRememberedPeerTitle => '已配对设备';
+
+  @override
+  String lanSyncOneTapSyncButton(String deviceName) {
+    return '一键同步 $deviceName';
+  }
+
+  @override
+  String lanSyncLastAddressLabel(String host, int port) {
+    return '上次地址：$host:$port';
+  }
+
+  @override
+  String get lanSyncScanQrButton => '扫码同步';
+
+  @override
+  String get lanSyncManualSectionTitle => '手动输入连接信息';
+
+  @override
+  String get lanSyncHostLabel => '对方局域网 IP';
+
+  @override
+  String get lanSyncHostHint => '例如：192.168.1.10';
+
+  @override
+  String get lanSyncPortLabel => '端口';
+
+  @override
+  String get lanSyncPortHint => '例如：45890';
+
+  @override
+  String get lanSyncPairCodeLabel => '6 位配对码';
+
+  @override
+  String get lanSyncPairCodeHint => '输入对方屏幕显示的 6 位数字';
+
+  @override
+  String get lanSyncStartSyncButton => '开始同步';
+
+  @override
+  String get lanSyncSyncingLabel => '正在同步…';
+
+  @override
+  String get lanSyncReconnectFallbackHint =>
+      '对方可能未开启同步服务或 IP 已变更，请确认服务已开启，或改用扫码 / 手动输入重新配对。';
+
+  @override
+  String get lanSyncForgetPeerTooltip => '移除已记住设备';
+
+  @override
+  String get lanSyncHostIdleHint =>
+      '开启本地同步服务后，另一端可扫码或输入下方 IP、端口与 6 位配对码完成双向同步。';
+
+  @override
+  String get lanSyncStartHostButton => '开启本机同步服务';
+
+  @override
+  String get lanSyncStopHostButton => '停止服务';
+
+  @override
+  String get lanSyncRefreshPairCodeButton => '刷新配对码';
+
+  @override
+  String get lanSyncHostRunningBadge => '同步服务已开启（仅限局域网）';
+
+  @override
+  String get lanSyncQrCaption => '另一端扫码即可自动配对并同步';
+
+  @override
+  String get lanSyncManualFallbackTitle => '手动输入信息';
+
+  @override
+  String get lanSyncDeviceNameLabel => '本机名称';
+
+  @override
+  String get lanSyncWaitingForPeerHint => '等待另一端连接… 同步完成后将自动刷新库存。';
+
+  @override
+  String lanSyncCompletedSnack(int sentCount, int receivedCount) {
+    return '同步完成：发送 $sentCount 条，接收 $receivedCount 条';
+  }
+
+  @override
+  String get lanSyncQrScanTitle => '扫描同步二维码';
+
+  @override
+  String get lanSyncQrScanHint => '将另一端屏幕上的同步二维码置于框内';
+
+  @override
+  String get lanSyncQrScanCameraDenied => '无法打开相机（可能未授予相机权限），可返回使用手动输入配对。';
+
+  @override
+  String get lanSyncBackToManualButton => '改用手动输入';
+
+  @override
+  String get lanSyncErrorInvalidQr => '二维码内容无效，请扫描本应用生成的局域网同步二维码。';
+
+  @override
+  String get lanSyncErrorInvalidHostOrPort => '请输入有效的局域网 IP 地址与端口号（1–65535）。';
+
+  @override
+  String get lanSyncErrorInvalidPairCode => '请输入 6 位数字配对码。';
+
+  @override
+  String get lanSyncErrorNonPrivateNetwork =>
+      '安全限制：仅允许同一局域网（私网）或本机回环地址连接，已拒绝公网地址。';
+
+  @override
+  String get lanSyncErrorUnauthorized => '配对码错误或配对令牌已过期，请核对 6 位配对码或重新配对。';
+
+  @override
+  String lanSyncErrorSchemaMismatch(int localVersion, int remoteVersion) {
+    return '两端数据结构版本不一致（本地 v$localVersion，对方 v$remoteVersion），请先升级低版本端后再同步。';
+  }
+
+  @override
+  String get lanSyncErrorServerUnavailable =>
+      '无法连接到对方同步服务，请确认双方在同一 Wi-Fi 下且对方已开启「作为被连接端」。';
+
+  @override
+  String get lanSyncErrorProtocol => '同步通信异常，请重试或重新配对。';
+
+  @override
+  String get lanSyncErrorLocalNetworkUnavailable =>
+      '未检测到可用的局域网 IPv4 地址，请检查是否已连接 Wi-Fi 或局域网。';
 }
