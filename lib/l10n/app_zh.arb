@@ -48,5 +48,108 @@
         "type": "int"
       }
     }
-  }
+  },
+  "registerStockButton": "登记库存",
+  "registerFirstStockButton": "登记第一件库存",
+  "exportExcelButton": "导出 Excel",
+  "lanSyncButton": "局域网同步",
+  "settingsButton": "设置",
+  "searchHint": "搜索货号、颜色、码数或备注（空格分词）",
+  "clearSearchTooltip": "清空搜索",
+  "emptySearchTitle": "未找到匹配的库存记录",
+  "emptySearchSubtitle": "试试更换关键词，或清空搜索查看当前仓库全部库存。",
+  "clearSearchButton": "清空搜索",
+  "styleTotalQuantityLabel": "共 {count} 件",
+  "@styleTotalQuantityLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "warehouseSummaryLabel": "{styleCount} 个货号 · 共 {totalQuantity} 件",
+  "@warehouseSummaryLabel": {
+    "placeholders": {
+      "styleCount": {
+        "type": "int"
+      },
+      "totalQuantity": {
+        "type": "int"
+      }
+    }
+  },
+  "addToThisStyleButton": "记本款",
+  "editStyleTooltip": "编辑货号与备注",
+  "deleteStyleTooltip": "删除整款",
+  "editSkuTooltip": "编辑颜色与码数",
+  "deleteSkuTooltip": "删除规格",
+  "decrementQtyTooltip": "减少 1 件",
+  "incrementQtyTooltip": "增加 1 件",
+  "zeroStockBadge": "0 库存",
+  "registerDialogTitle": "登记库存",
+  "targetWarehouseLabel": "目标仓库",
+  "itemCodeLabel": "货号",
+  "itemCodeHint": "例如：6112",
+  "colorLabel": "颜色",
+  "colorHint": "例如：黑色",
+  "sizeLabel": "码数",
+  "sizeHint": "例如：M / XL / 均码",
+  "quantityLabel": "数量",
+  "quantityHint": "非负整数",
+  "noteLabel": "备注（可选，货号级）",
+  "noteHint": "例如：十三行三楼档口",
+  "historySuggestionsLabel": "历史记录",
+  "saveAndContinueButton": "保存并继续记本款",
+  "saveAndReturnButton": "保存并返回",
+  "cancelButton": "取消",
+  "confirmButton": "确定",
+  "saveButton": "保存",
+  "deleteButton": "删除",
+  "mergedQuantitySnack": "已合并累加至 {count} 件",
+  "@mergedQuantitySnack": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "savedContinueSnack": "已保存，可继续记本款",
+  "savedStockSnack": "已登记库存",
+  "editStyleDialogTitle": "编辑货号",
+  "editSkuDialogTitle": "编辑规格",
+  "deleteStyleDialogTitle": "确认删除整款？",
+  "deleteStyleDialogMessage": "将从当前仓库删除货号「{itemCode}」及其下全部规格，历史流水仍会保留以支持同步。",
+  "@deleteStyleDialogMessage": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteSkuDialogTitle": "确认删除规格？",
+  "deleteSkuDialogMessage": "将从货号「{itemCode}」下删除「{color} · {size}」，历史流水仍会保留以支持同步。",
+  "@deleteSkuDialogMessage": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      },
+      "color": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsDialogTitle": "仓库与本机设置",
+  "defaultWarehouseBadge": "默认",
+  "setAsDefaultButton": "设为默认",
+  "renameWarehouseTooltip": "重命名仓库",
+  "renameWarehouseDialogTitle": "重命名仓库",
+  "warehouseNameLabel": "仓库名称",
+  "deviceIdLabel": "本机设备 ID",
+  "storageModeLabel": "存储模式",
+  "featureComingSoonExport": "导出 Excel 功能将在后续版本接入。",
+  "featureComingSoonLanSync": "局域网同步功能将在后续版本接入。",
+  "invalidQuantityError": "请输入大于等于 0 的整数"
 }
