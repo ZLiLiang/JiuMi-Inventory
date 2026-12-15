@@ -178,14 +178,19 @@ class LanSyncMergeEngine {
   ) async {
     final localRows = await db.select(db.styles).get();
     final localIds = {for (final s in localRows) s.id};
+    final parkedLocalStyleIds = {
+      for (final s in localRows)
+        if (s.itemCodeNorm.startsWith(mergedParkingPrefix)) s.id,
+    };
     final byId = <String, SyncStyleDto>{
       for (final s in localRows)
-        if (!s.itemCodeNorm.startsWith(mergedParkingPrefix)) s.id: _toStyleDto(s),
+        if (!parkedLocalStyleIds.contains(s.id)) s.id: _toStyleDto(s),
     };
 
     var received = 0;
     for (final remote in incoming) {
       if (remote.itemCodeNorm.startsWith(mergedParkingPrefix)) continue;
+      if (parkedLocalStyleIds.contains(remote.id)) continue;
       final local = byId[remote.id];
       if (local == null) {
         byId[remote.id] = remote;
@@ -204,9 +209,9 @@ class LanSyncMergeEngine {
     }
 
     // Group by canonical key (warehouseId, itemCodeNorm) to resolve offline duplicates.
-    final byCanonicalKey = <String, List<SyncStyleDto>>{};
+    final byCanonicalKey = <(String, String), List<SyncStyleDto>>{};
     for (final style in byId.values) {
-      final key = '${style.warehouseId}\u0000${style.itemCodeNorm}';
+      final key = (style.warehouseId, style.itemCodeNorm);
       byCanonicalKey.putIfAbsent(key, () => <SyncStyleDto>[]).add(style);
     }
 
@@ -240,7 +245,7 @@ class LanSyncMergeEngine {
         warehouseId: idWinner.warehouseId,
         itemCode: metaWinner.itemCode,
         itemCodeNorm: idWinner.itemCodeNorm,
-        note: metaWinner.note ?? idWinner.note,
+        note: metaWinner.note,
         createdAt: idWinner.createdAt,
         updatedAt: metaWinner.updatedAt,
         updatedByDeviceId: metaWinner.updatedByDeviceId,
@@ -315,9 +320,13 @@ class LanSyncMergeEngine {
   ) async {
     final localRows = await db.select(db.skus).get();
     final localIds = {for (final k in localRows) k.id};
+    final parkedLocalSkuIds = {
+      for (final k in localRows)
+        if (k.colorNorm.startsWith(mergedParkingPrefix)) k.id,
+    };
     final byId = <String, SyncSkuDto>{};
     for (final k in localRows) {
-      if (k.colorNorm.startsWith(mergedParkingPrefix)) continue;
+      if (parkedLocalSkuIds.contains(k.id)) continue;
       final remappedStyleId = styleIdMap[k.styleId] ?? k.styleId;
       byId[k.id] = _toSkuDto(k, styleIdOverride: remappedStyleId);
     }
@@ -325,6 +334,7 @@ class LanSyncMergeEngine {
     var received = 0;
     for (final rawRemote in incoming) {
       if (rawRemote.colorNorm.startsWith(mergedParkingPrefix)) continue;
+      if (parkedLocalSkuIds.contains(rawRemote.id)) continue;
       final remappedStyleId =
           styleIdMap[rawRemote.styleId] ?? rawRemote.styleId;
       final remote = SyncSkuDto(
@@ -357,9 +367,9 @@ class LanSyncMergeEngine {
     }
 
     // Group by canonical key (styleId, colorNorm, sizeNorm).
-    final byCanonicalKey = <String, List<SyncSkuDto>>{};
+    final byCanonicalKey = <(String, String, String), List<SyncSkuDto>>{};
     for (final sku in byId.values) {
-      final key = '${sku.styleId}\u0000${sku.colorNorm}\u0000${sku.sizeNorm}';
+      final key = (sku.styleId, sku.colorNorm, sku.sizeNorm);
       byCanonicalKey.putIfAbsent(key, () => <SyncSkuDto>[]).add(sku);
     }
 
@@ -502,8 +512,17 @@ class LanSyncMergeEngine {
   ) async {
     final existingRows = await db.select(db.stockMovements).get();
     final existingIds = {for (final m in existingRows) m.id};
-    final validSkuRows = await db.select(db.skus).get();
-    final validSkuIds = {for (final k in validSkuRows) k.id};
+    // Load existing parked SKU IDs so movements targeting already-parked local
+    // loser SKUs are never re-inserted on top of already-offset rows.
+    final allSkus = await db.select(db.skus).get();
+    final parkedSkuIds = {
+      for (final k in allSkus)
+        if (k.colorNorm.startsWith(mergedParkingPrefix)) k.id,
+    };
+    final validSkuIds = {
+      for (final k in allSkus)
+        if (!parkedSkuIds.contains(k.id)) k.id,
+    };
 
     var received = 0;
     for (final m in incoming) {

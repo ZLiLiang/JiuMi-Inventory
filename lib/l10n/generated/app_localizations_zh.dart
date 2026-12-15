@@ -469,4 +469,10 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get lanSyncErrorLocalNetworkUnavailable =>
       '未检测到可用的局域网 IPv4 地址，请检查是否已连接 Wi-Fi 或局域网。';
+
+  @override
+  String get lanSyncDefaultAndroidDeviceName => 'Android 手机';
+
+  @override
+  String get lanSyncDefaultWindowsDeviceName => 'Windows 电脑';
 }

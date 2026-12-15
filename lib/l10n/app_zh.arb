@@ -319,5 +319,7 @@
   },
   "lanSyncErrorServerUnavailable": "无法连接到对方同步服务，请确认双方在同一 Wi-Fi 下且对方已开启「作为被连接端」。",
   "lanSyncErrorProtocol": "同步通信异常，请重试或重新配对。",
-  "lanSyncErrorLocalNetworkUnavailable": "未检测到可用的局域网 IPv4 地址，请检查是否已连接 Wi-Fi 或局域网。"
+  "lanSyncErrorLocalNetworkUnavailable": "未检测到可用的局域网 IPv4 地址，请检查是否已连接 Wi-Fi 或局域网。",
+  "lanSyncDefaultAndroidDeviceName": "Android 手机",
+  "lanSyncDefaultWindowsDeviceName": "Windows 电脑"
 }

@@ -198,7 +198,9 @@ void main() {
         );
         req.add(utf8.encode(jsonEncode(snapJson)));
         final resp = await req.close();
+        final respBody = await resp.transform(utf8.decoder).join();
         expect(resp.statusCode, 409);
+        expect(respBody, contains('升级'));
       } finally {
         httpClient.close(force: true);
       }

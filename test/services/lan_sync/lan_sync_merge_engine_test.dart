@@ -218,4 +218,38 @@ void main() {
     expect(whA.where((w) => w.isDefault == 1).single.id, WarehouseIds.warehouseB);
     expect(whB.where((w) => w.isDefault == 1).single.id, WarehouseIds.warehouseB);
   });
+
+  test(
+      're-merging a stale snapshot containing a parked local loser SKU does not corrupt stock quantity',
+      () async {
+    await serviceA.registerStock(
+      warehouseId: WarehouseIds.warehouseA,
+      itemCode: '6112',
+      color: '黑色',
+      size: 'M',
+      quantity: 5,
+    );
+    clockB.advance(const Duration(minutes: 1));
+    await serviceB.registerStock(
+      warehouseId: WarehouseIds.warehouseA,
+      itemCode: '6112',
+      color: '黑色',
+      size: 'M',
+      quantity: 3,
+    );
+
+    // Capture B's pre-merge snapshot (containing the loser SKU and its +3 movement).
+    final staleSnapshotFromB = await engineB.exportSnapshot();
+
+    // Sync A and B so B parks its local loser SKU and migrates +3 onto A's winner SKU.
+    await _syncPair(engineA, engineB);
+
+    // Now simulate a stale peer re-sending B's old loser SKU snapshot to B.
+    await engineB.mergeIncoming(staleSnapshotFromB);
+
+    final stylesB = await serviceB.listWarehouseInventory(
+      warehouseId: WarehouseIds.warehouseA,
+    );
+    expect(stylesB.single.skus.single.onHandQuantity, 8);
+  });
 }

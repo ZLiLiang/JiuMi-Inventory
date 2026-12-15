@@ -1,7 +1,6 @@
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
-import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/register_stock_dialog.dart';
@@ -306,34 +305,13 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   }
 
   Future<void> _handleLanSync() async {
-    final lanSyncService = widget.lanSyncService;
-    if (lanSyncService == null) {
-      final l10n = AppLocalizations.of(context)!;
-      _showSnackBar(l10n.featureComingSoonLanSync);
-      return;
-    }
-    LanSyncSummary? liveSummary;
-    final poppedSummary = await Navigator.of(context).push<LanSyncSummary>(
-      MaterialPageRoute(
-        builder: (context) => LanSyncPage(
-          lanSyncService: lanSyncService,
-          enableQrScanner: false,
-          onSyncCompleted: (summary) {
-            liveSummary = summary;
-          },
-        ),
-      ),
+    await openLanSyncPage(
+      context: context,
+      lanSyncService: widget.lanSyncService,
+      enableQrScanner: false,
+      onRefreshInventory: () => _refreshInventory(reloadWarehouses: true),
+      onShowMessage: _showSnackBar,
     );
-    if (!mounted) return;
-    final summary = poppedSummary ?? liveSummary;
-    if (summary != null) {
-      await _refreshInventory(reloadWarehouses: true);
-      if (!mounted) return;
-      final l10n = AppLocalizations.of(context)!;
-      _showSnackBar(
-        l10n.lanSyncCompletedSnack(summary.sentCount, summary.receivedCount),
-      );
-    }
   }
 
   @override

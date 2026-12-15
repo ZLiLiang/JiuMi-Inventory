@@ -81,7 +81,7 @@ class JiuMiInventoryApp extends StatelessWidget {
   }
 }
 
-class _BootstrapGate extends StatelessWidget {
+class _BootstrapGate extends StatefulWidget {
   const _BootstrapGate({
     required this.sessionFuture,
     required this.targetPlatform,
@@ -91,11 +91,55 @@ class _BootstrapGate extends StatelessWidget {
   final TargetPlatform targetPlatform;
 
   @override
+  State<_BootstrapGate> createState() => _BootstrapGateState();
+}
+
+class _BootstrapGateState extends State<_BootstrapGate> {
+  AppSession? _boundSession;
+  InventoryService? _inventoryService;
+  LanSyncService? _ownedLanSyncService;
+
+  @override
+  void dispose() {
+    _ownedLanSyncService?.dispose();
+    super.dispose();
+  }
+
+  void _ensureServices(AppSession session, AppLocalizations l10n) {
+    if (identical(_boundSession, session)) return;
+    _ownedLanSyncService?.dispose();
+    _ownedLanSyncService = null;
+    _boundSession = session;
+    _inventoryService = InventoryService(
+      db: session.database,
+      deviceId: session.deviceId,
+      clock: session.clock,
+    );
+    if (session.lanSyncService == null && session.syncPeersJsonPath != null) {
+      final isAndroid = widget.targetPlatform == TargetPlatform.android;
+      _ownedLanSyncService = LanSyncService(
+        db: session.database,
+        deviceId: session.deviceId,
+        deviceName: LanSyncService.resolveDefaultDeviceName(
+          fallbackName: isAndroid
+              ? l10n.lanSyncDefaultAndroidDeviceName
+              : l10n.lanSyncDefaultWindowsDeviceName,
+        ),
+        peerStore: SyncPeerStore(
+          filePath: session.syncPeersJsonPath!,
+          platformIO: session.platformIO,
+        ),
+        clock: session.clock,
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
     return FutureBuilder<AppSession>(
-      future: sessionFuture,
+      future: widget.sessionFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return Scaffold(
@@ -126,31 +170,12 @@ class _BootstrapGate extends StatelessWidget {
         }
 
         final session = snapshot.requireData;
-        final inventoryService = InventoryService(
-          db: session.database,
-          deviceId: session.deviceId,
-          clock: session.clock,
-        );
-        final isAndroid = targetPlatform == TargetPlatform.android;
-        final lanSyncService = session.lanSyncService ??
-            (session.syncPeersJsonPath != null
-                ? LanSyncService(
-                    db: session.database,
-                    deviceId: session.deviceId,
-                    deviceName: LanSyncService.resolveDefaultDeviceName(
-                      isAndroid: isAndroid,
-                    ),
-                    peerStore: SyncPeerStore(
-                      filePath: session.syncPeersJsonPath!,
-                      platformIO: session.platformIO,
-                    ),
-                    clock: session.clock,
-                  )
-                : null);
+        _ensureServices(session, l10n);
+        final lanSyncService = session.lanSyncService ?? _ownedLanSyncService;
 
-        if (isAndroid) {
+        if (widget.targetPlatform == TargetPlatform.android) {
           return MobileInventoryScreen(
-            inventoryService: inventoryService,
+            inventoryService: _inventoryService!,
             storageMode: session.storageMode,
             deviceId: session.deviceId,
             lanSyncService: lanSyncService,
@@ -158,7 +183,7 @@ class _BootstrapGate extends StatelessWidget {
         }
 
         return WindowsInventoryScreen(
-          inventoryService: inventoryService,
+          inventoryService: _inventoryService!,
           storageMode: session.storageMode,
           deviceId: session.deviceId,
           lanSyncService: lanSyncService,

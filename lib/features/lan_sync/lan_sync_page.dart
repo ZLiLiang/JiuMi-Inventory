@@ -13,6 +13,46 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 enum _LanSyncMode { connect, host }
 
+/// Shared navigation helper used by both Android and Windows main screens to
+/// open [LanSyncPage], refresh inventory upon sync completion, and display the
+/// localized completion summary.
+Future<LanSyncSummary?> openLanSyncPage({
+  required BuildContext context,
+  required LanSyncService? lanSyncService,
+  required bool enableQrScanner,
+  required Future<void> Function() onRefreshInventory,
+  required ValueChanged<String> onShowMessage,
+}) async {
+  final l10n = AppLocalizations.of(context)!;
+  if (lanSyncService == null) {
+    onShowMessage(l10n.featureComingSoonLanSync);
+    return null;
+  }
+
+  LanSyncSummary? liveSummary;
+  final poppedSummary = await Navigator.of(context).push<LanSyncSummary>(
+    MaterialPageRoute(
+      builder: (context) => LanSyncPage(
+        lanSyncService: lanSyncService,
+        enableQrScanner: enableQrScanner,
+        onSyncCompleted: (summary) {
+          liveSummary = summary;
+        },
+      ),
+    ),
+  );
+  if (!context.mounted) return null;
+  final summary = poppedSummary ?? liveSummary;
+  if (summary != null) {
+    await onRefreshInventory();
+    if (!context.mounted) return summary;
+    onShowMessage(
+      l10n.lanSyncCompletedSnack(summary.sentCount, summary.receivedCount),
+    );
+  }
+  return summary;
+}
+
 class LanSyncPage extends StatefulWidget {
   const LanSyncPage({
     super.key,
@@ -90,7 +130,10 @@ class _LanSyncPageState extends State<LanSyncPage> {
     }
   }
 
-  Future<void> _syncWithRememberedPeer(SyncPeerRecord peer) async {
+  Future<void> _runSync(
+    Future<LanSyncSummary> Function() action, {
+    bool showReconnectFallbackOnError = false,
+  }) async {
     if (_isSyncing) return;
     setState(() {
       _isSyncing = true;
@@ -98,7 +141,7 @@ class _LanSyncPageState extends State<LanSyncPage> {
       _showReconnectFallbackHint = false;
     });
     try {
-      final summary = await widget.lanSyncService.syncWithPeer(peer);
+      final summary = await action();
       if (!mounted) return;
       setState(() {
         _isSyncing = false;
@@ -114,9 +157,16 @@ class _LanSyncPageState extends State<LanSyncPage> {
       setState(() {
         _isSyncing = false;
         _errorMessage = l10n.localizeLanSyncError(error);
-        _showReconnectFallbackHint = true;
+        _showReconnectFallbackHint = showReconnectFallbackOnError;
       });
     }
+  }
+
+  Future<void> _syncWithRememberedPeer(SyncPeerRecord peer) {
+    return _runSync(
+      () => widget.lanSyncService.syncWithPeer(peer),
+      showReconnectFallbackOnError: true,
+    );
   }
 
   Future<void> _forgetPeer(SyncPeerRecord peer) async {
@@ -133,30 +183,7 @@ class _LanSyncPageState extends State<LanSyncPage> {
           );
     if (!mounted || scanned == null || scanned.trim().isEmpty) return;
 
-    setState(() {
-      _isSyncing = true;
-      _errorMessage = null;
-      _showReconnectFallbackHint = false;
-    });
-    try {
-      final summary = await widget.lanSyncService.syncWithQrPayload(scanned);
-      if (!mounted) return;
-      setState(() {
-        _isSyncing = false;
-        _lastSummary = summary;
-      });
-      widget.onSyncCompleted?.call(summary);
-      await _loadPeers();
-      if (!mounted) return;
-      Navigator.of(context).pop(summary);
-    } catch (error) {
-      if (!mounted) return;
-      final l10n = AppLocalizations.of(context)!;
-      setState(() {
-        _isSyncing = false;
-        _errorMessage = l10n.localizeLanSyncError(error);
-      });
-    }
+    await _runSync(() => widget.lanSyncService.syncWithQrPayload(scanned));
   }
 
   Future<void> _syncManual() async {
@@ -174,34 +201,13 @@ class _LanSyncPageState extends State<LanSyncPage> {
       return;
     }
 
-    setState(() {
-      _isSyncing = true;
-      _errorMessage = null;
-      _showReconnectFallbackHint = false;
-    });
-
-    try {
-      final summary = await widget.lanSyncService.syncWithPairCode(
+    await _runSync(
+      () => widget.lanSyncService.syncWithPairCode(
         host: host,
         port: port,
         pairCode: pairCode,
-      );
-      if (!mounted) return;
-      setState(() {
-        _isSyncing = false;
-        _lastSummary = summary;
-      });
-      widget.onSyncCompleted?.call(summary);
-      await _loadPeers();
-      if (!mounted) return;
-      Navigator.of(context).pop(summary);
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _isSyncing = false;
-        _errorMessage = l10n.localizeLanSyncError(error);
-      });
-    }
+      ),
+    );
   }
 
   Future<void> _startHost() async {

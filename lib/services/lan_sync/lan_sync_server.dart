@@ -266,6 +266,7 @@ class LanSyncServer {
     if (incoming.schemaVersion != db.schemaVersion) {
       return _jsonResponse(HttpStatus.conflict, {
         'error': 'schema_version_mismatch',
+        'message': '两端数据结构版本不一致，请先升级低版本端后再同步。',
         'hostSchemaVersion': db.schemaVersion,
         'clientSchemaVersion': incoming.schemaVersion,
       });
@@ -274,10 +275,11 @@ class LanSyncServer {
     final mergeResult = await _mergeEngine.mergeIncoming(incoming);
     final mergedSnapshot = await _mergeEngine.exportSnapshot();
 
-    final sentCount = _estimateRecordsToSend(
+    final deltaPayload = _buildPeerDeltaPayload(
       mergedSnapshot: mergedSnapshot,
       clientSnapshot: incoming,
     );
+    final sentCount = deltaPayload.totalRecords;
 
     final peerName =
         await peerStore.findPeerDisplayName(peerDeviceId) ?? incoming.deviceId;
@@ -296,58 +298,66 @@ class LanSyncServer {
     return _jsonResponse(HttpStatus.ok, {
       'sentCount': sentCount,
       'receivedCount': mergeResult.receivedCount,
-      'payload': mergedSnapshot.toJson(),
+      'payload': deltaPayload.toJson(),
     });
   }
 
-  static int _estimateRecordsToSend({
+  static SyncPayload _buildPeerDeltaPayload({
     required SyncPayload mergedSnapshot,
     required SyncPayload clientSnapshot,
   }) {
-    var count = 0;
-
     final clientWh = {for (final w in clientSnapshot.warehouses) w.id: w};
+    final missingWarehouses = <SyncWarehouseDto>[];
     for (final w in mergedSnapshot.warehouses) {
       final c = clientWh[w.id];
       if (c == null ||
           c.updatedAt != w.updatedAt ||
           c.updatedByDeviceId != w.updatedByDeviceId ||
           c.isDefault != w.isDefault) {
-        count++;
+        missingWarehouses.add(w);
       }
     }
 
     final clientStyles = {for (final s in clientSnapshot.styles) s.id: s};
+    final missingStyles = <SyncStyleDto>[];
     for (final s in mergedSnapshot.styles) {
       final c = clientStyles[s.id];
       if (c == null ||
           c.updatedAt != s.updatedAt ||
-          c.updatedByDeviceId != s.updatedByDeviceId) {
-        count++;
+          c.updatedByDeviceId != s.updatedByDeviceId ||
+          c.deletedAt != s.deletedAt) {
+        missingStyles.add(s);
       }
     }
 
     final clientSkus = {for (final k in clientSnapshot.skus) k.id: k};
+    final missingSkus = <SyncSkuDto>[];
     for (final k in mergedSnapshot.skus) {
       final c = clientSkus[k.id];
       if (c == null ||
           c.updatedAt != k.updatedAt ||
           c.updatedByDeviceId != k.updatedByDeviceId ||
-          c.styleId != k.styleId) {
-        count++;
+          c.styleId != k.styleId ||
+          c.deletedAt != k.deletedAt) {
+        missingSkus.add(k);
       }
     }
 
     final clientMovementIds = {
       for (final m in clientSnapshot.stockMovements) m.id,
     };
-    for (final m in mergedSnapshot.stockMovements) {
-      if (!clientMovementIds.contains(m.id)) {
-        count++;
-      }
-    }
+    final missingMovements = mergedSnapshot.stockMovements
+        .where((m) => !clientMovementIds.contains(m.id))
+        .toList(growable: false);
 
-    return count;
+    return SyncPayload(
+      schemaVersion: mergedSnapshot.schemaVersion,
+      deviceId: mergedSnapshot.deviceId,
+      warehouses: missingWarehouses,
+      styles: missingStyles,
+      skus: missingSkus,
+      stockMovements: missingMovements,
+    );
   }
 
   static InternetAddress? _defaultRemoteAddress(Request request) {

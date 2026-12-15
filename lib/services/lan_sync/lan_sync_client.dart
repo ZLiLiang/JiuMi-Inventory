@@ -28,8 +28,6 @@ class LanSyncClient {
           clock: clock,
         );
 
-  static final RegExp _pairCodePattern = RegExp(r'^\d{6}$');
-
   final AppDatabase db;
   final String deviceId;
   final String deviceName;
@@ -46,7 +44,7 @@ class LanSyncClient {
   }) async {
     final trimmedHost = _validateLanHost(host, port);
     final trimmedCode = pairCode.trim();
-    if (!_pairCodePattern.hasMatch(trimmedCode)) {
+    if (!LanSyncProtocol.pairCodePattern.hasMatch(trimmedCode)) {
       throw const LanSyncException(LanSyncErrorCode.invalidPairCode);
     }
 

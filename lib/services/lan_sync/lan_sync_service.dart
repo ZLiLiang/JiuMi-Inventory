@@ -90,15 +90,15 @@ class LanSyncService {
 
   Future<void> dispose() => _server.dispose();
 
-  static String resolveDefaultDeviceName({required bool isAndroid}) {
+  static String resolveDefaultDeviceName({required String fallbackName}) {
     try {
       final host = Platform.localHostname.trim();
       if (host.isNotEmpty && host.toLowerCase() != 'localhost') {
         return host;
       }
     } catch (_) {
-      // Fall back to localized friendly name below.
+      // Fall back to localized name provided by caller.
     }
-    return isAndroid ? 'Android 手机' : 'Windows 电脑';
+    return fallbackName;
   }
 }

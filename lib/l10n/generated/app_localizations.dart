@@ -924,6 +924,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'未检测到可用的局域网 IPv4 地址，请检查是否已连接 Wi-Fi 或局域网。'**
   String get lanSyncErrorLocalNetworkUnavailable;
+
+  /// No description provided for @lanSyncDefaultAndroidDeviceName.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 手机'**
+  String get lanSyncDefaultAndroidDeviceName;
+
+  /// No description provided for @lanSyncDefaultWindowsDeviceName.
+  ///
+  /// In zh, this message translates to:
+  /// **'Windows 电脑'**
+  String get lanSyncDefaultWindowsDeviceName;
 }
 
 class _AppLocalizationsDelegate

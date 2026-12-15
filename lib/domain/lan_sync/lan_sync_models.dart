@@ -7,6 +7,7 @@ class LanSyncProtocol {
 
   static const int protocolVersion = 1;
   static const Duration defaultTokenTtl = Duration(days: 30);
+  static final RegExp pairCodePattern = RegExp(r'^\d{6}$');
 }
 
 class LanSyncQrPayload {
@@ -17,8 +18,6 @@ class LanSyncQrPayload {
     required this.pairCode,
     required this.deviceName,
   });
-
-  static final RegExp _pairCodePattern = RegExp(r'^\d{6}$');
 
   final int protocolVersion;
   final String host;
@@ -56,7 +55,7 @@ class LanSyncQrPayload {
           port <= 0 ||
           port > 65535 ||
           code is! String ||
-          !_pairCodePattern.hasMatch(code.trim()) ||
+          !LanSyncProtocol.pairCodePattern.hasMatch(code.trim()) ||
           name is! String ||
           name.trim().isEmpty) {
         throw const LanSyncException(LanSyncErrorCode.invalidQrPayload);
