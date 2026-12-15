@@ -1,0 +1,719 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
+import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
+import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
+import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../support/fake_clock.dart';
+import '../../support/test_database.dart';
+
+void _setPhoneSurface(WidgetTester tester, Size surfaceSize) {
+  tester.view.physicalSize = surfaceSize;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+}
+
+Future<void> _pumpMobileScreen(
+  WidgetTester tester, {
+  required InventoryService service,
+  Size surfaceSize = const Size(390, 844),
+  Brightness brightness = Brightness.light,
+  VoidCallback? onLanSync,
+  VoidCallback? onExportExcel,
+  VoidCallback? onBackupRestore,
+  VoidCallback? onAbout,
+}) async {
+  _setPhoneSurface(tester, surfaceSize);
+
+  await tester.pumpWidget(
+    MaterialApp(
+      locale: const Locale('zh'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ],
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF1F6F5F),
+          brightness: brightness,
+        ),
+        useMaterial3: true,
+      ),
+      home: MobileInventoryScreen(
+        inventoryService: service,
+        storageMode: StorageMode.androidPrivate,
+        deviceId: kTestDeviceId,
+        onLanSync: onLanSync,
+        onExportExcel: onExportExcel,
+        onBackupRestore: onBackupRestore,
+        onAbout: onAbout,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  group('MobileInventoryScreen', () {
+    testWidgets(
+      'renders lightweight top bar, empty warehouse state, fixed bottom CTA, and no FAB',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        var lanSyncTapped = false;
+        var exportTapped = false;
+
+        await _pumpMobileScreen(
+          tester,
+          service: service,
+          onLanSync: () => lanSyncTapped = true,
+          onExportExcel: () => exportTapped = true,
+        );
+
+        expect(find.byKey(const Key('mobile_warehouse_switcher')), findsOneWidget);
+        expect(find.text('仓库 A'), findsOneWidget);
+        expect(find.text('当前仓库暂无库存记录'), findsOneWidget);
+        expect(find.text('登记第一件库存'), findsOneWidget);
+        expect(find.byKey(const Key('mobile_register_button')), findsOneWidget);
+        expect(find.byType(FloatingActionButton), findsNothing);
+
+        // LAN sync hook
+        await tester.tap(find.byKey(const Key('mobile_lan_sync_button')));
+        await tester.pumpAndSettle();
+        expect(lanSyncTapped, isTrue);
+
+        // More menu -> Export Excel hook
+        await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('导出 Excel'));
+        await tester.pumpAndSettle();
+        expect(exportTapped, isTrue);
+      },
+    );
+
+    testWidgets(
+      'switches between Warehouse A and Warehouse B via bottom sheet with full data isolation',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A100',
+          color: '黑色',
+          size: 'M',
+          quantity: 12,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseB,
+          itemCode: 'B200',
+          color: '白色',
+          size: 'L',
+          quantity: 5,
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        // Initially Warehouse A
+        expect(find.text('A100'), findsOneWidget);
+        expect(find.text('B200'), findsNothing);
+        expect(find.text('共 12 件'), findsOneWidget);
+
+        // Open bottom sheet and switch to Warehouse B
+        await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('切换仓库'), findsOneWidget);
+        expect(
+          find.byKey(const Key('warehouse_sheet_selected_${WarehouseIds.warehouseA}')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const Key('warehouse_sheet_item_${WarehouseIds.warehouseB}')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('仓库 B'), findsOneWidget);
+        expect(find.text('B200'), findsOneWidget);
+        expect(find.text('A100'), findsNothing);
+        expect(find.text('共 5 件'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'orders cards by total quantity desc (ties by natural itemCode), orders SKUs by color & SizeSorter, and keeps 0-qty SKU muted',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        final low10 = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'S10',
+          color: '黑色',
+          size: 'M',
+          quantity: 5,
+        );
+        final low2 = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'S2',
+          color: '黑色',
+          size: 'M',
+          quantity: 5,
+        );
+        final high = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'HIGH',
+          color: '黑色',
+          size: 'XL',
+          quantity: 10,
+          note: '十三行三楼',
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'HIGH',
+          color: '黑色',
+          size: 'M',
+          quantity: 0,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'HIGH',
+          color: '黑色',
+          size: 'S',
+          quantity: 3,
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        // Card vertical order: HIGH (13) > S2 (5) > S10 (5)
+        final highY =
+            tester.getTopLeft(find.byKey(Key('mobile_style_card_${high.styleId}'))).dy;
+        final s2Y =
+            tester.getTopLeft(find.byKey(Key('mobile_style_card_${low2.styleId}'))).dy;
+        final s10Y =
+            tester.getTopLeft(find.byKey(Key('mobile_style_card_${low10.styleId}'))).dy;
+        expect(highY, lessThan(s2Y));
+        expect(s2Y, lessThan(s10Y));
+
+        // Note displayed
+        expect(find.text('十三行三楼'), findsOneWidget);
+
+        // SKU order inside HIGH: S -> M (0 qty retained) -> XL
+        final highCard = find.byKey(Key('mobile_style_card_${high.styleId}'));
+        final sY = tester
+            .getTopLeft(find.descendant(of: highCard, matching: find.text('黑色 · S')))
+            .dy;
+        final mY = tester
+            .getTopLeft(find.descendant(of: highCard, matching: find.text('黑色 · M')))
+            .dy;
+        final xlY = tester
+            .getTopLeft(find.descendant(of: highCard, matching: find.text('黑色 · XL')))
+            .dy;
+        expect(sY, lessThan(mY));
+        expect(mY, lessThan(xlY));
+
+        // Zero stock badge retained
+        expect(find.text('0 库存'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'inline stepper has >= 48x48dp touch targets, auto-saves + / - / direct input, floors at 0, and reverts invalid input on blur',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        final reg = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'M',
+          quantity: 1,
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        final decFinder = find.byKey(Key('mobile_sku_dec_${reg.skuId}'));
+        final inputFinder = find.byKey(Key('mobile_sku_qty_input_${reg.skuId}'));
+        final incFinder = find.byKey(Key('mobile_sku_inc_${reg.skuId}'));
+
+        // Verify >= 48x48dp touch targets
+        for (final finder in [decFinder, inputFinder, incFinder]) {
+          final size = tester.getSize(finder);
+          expect(size.width, greaterThanOrEqualTo(48));
+          expect(size.height, greaterThanOrEqualTo(48));
+        }
+
+        // Tap + => 2
+        await tester.tap(incFinder);
+        await tester.pumpAndSettle();
+        expect(find.text('共 2 件'), findsOneWidget);
+        var styles = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(styles.single.skus.single.onHandQuantity, 2);
+
+        // Tap - twice => 1 -> 0
+        await tester.tap(decFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(decFinder);
+        await tester.pumpAndSettle();
+        expect(find.text('共 0 件'), findsOneWidget);
+        expect(find.text('0 库存'), findsOneWidget);
+
+        // Tap - at 0 => stays 0, no negative, no extra movement
+        final movementsBefore = await db.select(db.stockMovements).get();
+        await tester.tap(decFinder, warnIfMissed: false);
+        await tester.pumpAndSettle();
+        final movementsAfter = await db.select(db.stockMovements).get();
+        expect(movementsAfter.length, movementsBefore.length);
+        styles = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(styles.single.skus.single.onHandQuantity, 0);
+
+        // Direct input submit => 15
+        await tester.tap(inputFinder);
+        await tester.enterText(inputFinder, '15');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(find.text('共 15 件'), findsOneWidget);
+        styles = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(styles.single.skus.single.onHandQuantity, 15);
+
+        // Empty input on blur reverts to 15 without crashing
+        await tester.tap(inputFinder);
+        await tester.enterText(inputFinder, '');
+        // Blur by tapping search field
+        await tester.tap(find.byKey(const Key('mobile_search_field')));
+        await tester.pumpAndSettle();
+
+        final textField = tester.widget<TextField>(inputFinder);
+        expect(textField.controller?.text, '15');
+        styles = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(styles.single.skus.single.onHandQuantity, 15);
+      },
+    );
+
+    testWidgets(
+      'supports space-tokenized cross-field search, clear button, and empty search state',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'M',
+          quantity: 8,
+          note: '十三行三楼',
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '7200',
+          color: '米白',
+          size: 'L',
+          quantity: 4,
+          note: '沙河档口',
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        final searchFinder = find.byKey(const Key('mobile_search_field'));
+        await tester.enterText(searchFinder, '6112 十三行');
+        await tester.pumpAndSettle();
+
+        expect(find.text('6112'), findsOneWidget);
+        expect(find.text('7200'), findsNothing);
+
+        // No match -> empty search state
+        await tester.enterText(searchFinder, '不存在的关键词');
+        await tester.pumpAndSettle();
+        expect(find.text('未找到匹配的库存记录'), findsOneWidget);
+
+        // Clear search
+        await tester.tap(find.byKey(const Key('mobile_search_clear_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('6112'), findsOneWidget);
+        expect(find.text('7200'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'register stock page validates input, supports save-and-continue preserving style/color/note, and shows merge toast on duplicate SKU',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        await tester.tap(find.byKey(const Key('mobile_register_button')));
+        await tester.pumpAndSettle();
+
+        // Validation: empty itemCode
+        await tester.tap(find.byKey(const Key('mobile_register_save_return')));
+        await tester.pumpAndSettle();
+        expect(find.text('货号不能为空'), findsOneWidget);
+
+        // Fill all 5 fields and save & continue
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_item_code_field')),
+          '6112',
+        );
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_color_field')),
+          '黑色',
+        );
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_size_field')),
+          'M',
+        );
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_qty_field')),
+          '4',
+        );
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_note_field')),
+          '十三行档口',
+        );
+
+        await tester.tap(find.byKey(const Key('mobile_register_save_continue')));
+        await tester.pumpAndSettle();
+
+        // Preserves itemCode, color, note; clears size and qty; moves focus to size
+        final itemCodeField = tester.widget<TextField>(
+          find.byKey(const Key('mobile_register_item_code_field')),
+        );
+        final colorField = tester.widget<TextField>(
+          find.byKey(const Key('mobile_register_color_field')),
+        );
+        final sizeField = tester.widget<TextField>(
+          find.byKey(const Key('mobile_register_size_field')),
+        );
+        final qtyField = tester.widget<TextField>(
+          find.byKey(const Key('mobile_register_qty_field')),
+        );
+        final noteField = tester.widget<TextField>(
+          find.byKey(const Key('mobile_register_note_field')),
+        );
+
+        expect(itemCodeField.controller?.text, '6112');
+        expect(colorField.controller?.text, '黑色');
+        expect(noteField.controller?.text, '十三行档口');
+        expect(sizeField.controller?.text, isEmpty);
+        expect(qtyField.controller?.text, isEmpty);
+        expect(sizeField.focusNode?.hasFocus, isTrue);
+
+        // Register duplicate SKU (6112 / 黑色 / M) + 3 => merged to 7
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_size_field')),
+          'M',
+        );
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_qty_field')),
+          '3',
+        );
+        await tester.tap(find.byKey(const Key('mobile_register_save_return')));
+        await tester.pumpAndSettle();
+
+        // Returned to main screen with merged toast and updated card
+        expect(find.text('已合并累加至 7 件'), findsOneWidget);
+        expect(find.text('6112'), findsOneWidget);
+        expect(find.text('共 7 件'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'register stock page fills history suggestions and auto-loads existing style note',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '8801',
+          color: '卡其',
+          size: 'L',
+          quantity: 6,
+          note: '万佳三楼',
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        await tester.tap(find.byKey(const Key('mobile_register_button')));
+        await tester.pumpAndSettle();
+
+        // Tap itemCode suggestion chip -> fills itemCode and auto-loads note
+        await tester.tap(find.byKey(const Key('suggest_item_code_8801')));
+        await tester.pumpAndSettle();
+
+        final noteField = tester.widget<TextField>(
+          find.byKey(const Key('mobile_register_note_field')),
+        );
+        expect(noteField.controller?.text, '万佳三楼');
+
+        // Tap color suggestion chip & enter new size XL
+        await tester.tap(find.byKey(const Key('suggest_color_卡其')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_size_field')),
+          'XL',
+        );
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_qty_field')),
+          '2',
+        );
+        await tester.tap(find.byKey(const Key('mobile_register_save_return')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('共 8 件'), findsOneWidget);
+        expect(find.text('卡其 · XL'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'supports editing style and SKU with normalized conflict interception, plus confirmed soft delete',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        final s1 = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A100',
+          color: '黑色',
+          size: 'M',
+          quantity: 5,
+        );
+        final s1L = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A100',
+          color: '黑色',
+          size: 'L',
+          quantity: 3,
+        );
+        final s2 = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'B200',
+          color: '白色',
+          size: 'S',
+          quantity: 2,
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        // 1. Edit style A100 -> conflict with B200 (case/whitespace normalized)
+        await tester.tap(find.byKey(Key('mobile_style_menu_${s1.styleId}')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key('mobile_style_edit_${s1.styleId}')));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('edit_style_item_code_field')),
+          ' b200 ',
+        );
+        await tester.tap(find.byKey(const Key('edit_style_save_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('当前仓库已存在货号'), findsOneWidget);
+
+        // Now rename to A101 + note
+        await tester.enterText(
+          find.byKey(const Key('edit_style_item_code_field')),
+          'A101',
+        );
+        await tester.enterText(
+          find.byKey(const Key('edit_style_note_field')),
+          '新备注',
+        );
+        await tester.tap(find.byKey(const Key('edit_style_save_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('A101'), findsOneWidget);
+        expect(find.text('新备注'), findsOneWidget);
+
+        // 2. Edit SKU (黑色 · L) -> conflict with (黑色 · M)
+        await tester.tap(find.byKey(Key('mobile_sku_label_${s1L.skuId}')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key('mobile_sku_edit_${s1L.skuId}')));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('edit_sku_size_field')),
+          'm',
+        );
+        await tester.tap(find.byKey(const Key('edit_sku_save_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('已存在'), findsOneWidget);
+
+        // Rename to XL
+        await tester.enterText(
+          find.byKey(const Key('edit_sku_size_field')),
+          'XL',
+        );
+        await tester.tap(find.byKey(const Key('edit_sku_save_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('黑色 · XL'), findsOneWidget);
+
+        // 3. Soft delete single SKU with confirmation dialog
+        await tester.tap(find.byKey(Key('mobile_sku_label_${s1L.skuId}')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key('mobile_sku_delete_${s1L.skuId}')));
+        await tester.pumpAndSettle();
+        expect(find.text('确认删除规格？'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('confirm_delete_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('黑色 · XL'), findsNothing);
+        expect(find.text('共 5 件'), findsOneWidget);
+
+        // 4. Soft delete entire style B200 with confirmation dialog
+        await tester.tap(find.byKey(Key('mobile_style_menu_${s2.styleId}')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key('mobile_style_delete_${s2.styleId}')));
+        await tester.pumpAndSettle();
+        expect(find.text('确认删除整款？'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('confirm_delete_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('B200'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'mobile settings page renames warehouses (blocking empty/duplicate), switches default warehouse, and exposes reserved sections',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        var backupTapped = false;
+
+        await _pumpMobileScreen(
+          tester,
+          service: service,
+          brightness: Brightness.dark,
+          onBackupRestore: () => backupTapped = true,
+        );
+
+        // Open Settings via More menu
+        await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('mobile_menu_settings')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('仓库管理'), findsOneWidget);
+        expect(find.text('备份与恢复'), findsOneWidget);
+        expect(find.text('关于'), findsOneWidget);
+
+        // Reserved backup & restore hook
+        await tester.tap(find.byKey(const Key('mobile_settings_backup_tile')));
+        await tester.pumpAndSettle();
+        expect(backupTapped, isTrue);
+
+        // Rename Warehouse A -> empty blocked, duplicate blocked, valid succeeds
+        await tester.tap(
+          find.byKey(const Key('mobile_settings_rename_${WarehouseIds.warehouseA}')),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('rename_warehouse_field')),
+          '   ',
+        );
+        await tester.tap(find.byKey(const Key('rename_warehouse_save_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('仓库名称不能为空'), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const Key('rename_warehouse_field')),
+          '仓库 B',
+        );
+        await tester.tap(find.byKey(const Key('rename_warehouse_save_button')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('已存在同名仓库'), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const Key('rename_warehouse_field')),
+          '合伙一仓',
+        );
+        await tester.tap(find.byKey(const Key('rename_warehouse_save_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('合伙一仓'), findsOneWidget);
+
+        // Set Warehouse B as default
+        await tester.tap(
+          find.byKey(const Key('mobile_settings_set_default_${WarehouseIds.warehouseB}')),
+        );
+        await tester.pumpAndSettle();
+
+        // Pop back to main screen -> renamed warehouse reflects immediately
+        await tester.tap(find.byKey(const Key('mobile_settings_back_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('合伙一仓'), findsOneWidget);
+
+        final warehouses = await service.listWarehouses();
+        final wB = warehouses.firstWhere((w) => w.id == WarehouseIds.warehouseB);
+        expect(wB.isDefault, 1);
+      },
+    );
+  });
+}

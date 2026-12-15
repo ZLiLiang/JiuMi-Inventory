@@ -487,6 +487,66 @@ abstract class AppLocalizations {
   /// **'局域网同步功能将在后续版本接入。'**
   String get featureComingSoonLanSync;
 
+  /// No description provided for @featureComingSoonBackupRestore.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份与恢复功能将在后续版本接入。'**
+  String get featureComingSoonBackupRestore;
+
+  /// No description provided for @switchWarehouseTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换仓库'**
+  String get switchWarehouseTitle;
+
+  /// No description provided for @warehouseSwitcherTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换当前仓库'**
+  String get warehouseSwitcherTooltip;
+
+  /// No description provided for @moreActionsTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'更多操作'**
+  String get moreActionsTooltip;
+
+  /// No description provided for @styleActionsTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'款式操作'**
+  String get styleActionsTooltip;
+
+  /// No description provided for @skuActionsTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'规格操作'**
+  String get skuActionsTooltip;
+
+  /// No description provided for @warehouseSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'仓库管理'**
+  String get warehouseSectionTitle;
+
+  /// No description provided for @backupRestoreSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份与恢复'**
+  String get backupRestoreSectionTitle;
+
+  /// No description provided for @backupRestoreSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地 .jmbak 备份与恢复'**
+  String get backupRestoreSubtitle;
+
+  /// No description provided for @aboutSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'关于'**
+  String get aboutSectionTitle;
+
   /// No description provided for @invalidQuantityError.
   ///
   /// In zh, this message translates to:

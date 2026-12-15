@@ -220,6 +220,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get featureComingSoonLanSync => '局域网同步功能将在后续版本接入。';
 
   @override
+  String get featureComingSoonBackupRestore => '备份与恢复功能将在后续版本接入。';
+
+  @override
+  String get switchWarehouseTitle => '切换仓库';
+
+  @override
+  String get warehouseSwitcherTooltip => '切换当前仓库';
+
+  @override
+  String get moreActionsTooltip => '更多操作';
+
+  @override
+  String get styleActionsTooltip => '款式操作';
+
+  @override
+  String get skuActionsTooltip => '规格操作';
+
+  @override
+  String get warehouseSectionTitle => '仓库管理';
+
+  @override
+  String get backupRestoreSectionTitle => '备份与恢复';
+
+  @override
+  String get backupRestoreSubtitle => '本地 .jmbak 备份与恢复';
+
+  @override
+  String get aboutSectionTitle => '关于';
+
+  @override
   String get invalidQuantityError => '请输入大于等于 0 的整数';
 
   @override

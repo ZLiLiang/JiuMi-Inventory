@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/app/app.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
+import 'package:jiumi_inventory/features/windows_inventory/windows_inventory_screen.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'support/test_database.dart';
 
@@ -15,6 +18,7 @@ void main() {
 
       await tester.pumpWidget(
         JiuMiInventoryApp(
+          targetPlatformOverride: TargetPlatform.windows,
           sessionFuture: Future.value(
             AppSession(
               database: db,
@@ -56,6 +60,60 @@ void main() {
         find.textContaining('便携模式数据目录不可写（D:\\portable\\data）'),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'dispatches to MobileInventoryScreen when targetPlatformOverride is android',
+    (tester) async {
+      final db = createInMemoryTestDatabase();
+      addTearDown(db.close);
+
+      await tester.pumpWidget(
+        JiuMiInventoryApp(
+          targetPlatformOverride: TargetPlatform.android,
+          sessionFuture: Future.value(
+            AppSession(
+              database: db,
+              storageMode: StorageMode.androidPrivate,
+              deviceId: kTestDeviceId,
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MobileInventoryScreen), findsOneWidget);
+      expect(find.byType(WindowsInventoryScreen), findsNothing);
+      final materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      expect(materialApp.darkTheme, isNotNull);
+    },
+  );
+
+  testWidgets(
+    'dispatches to WindowsInventoryScreen when targetPlatformOverride is windows',
+    (tester) async {
+      final db = createInMemoryTestDatabase();
+      addTearDown(db.close);
+
+      await tester.pumpWidget(
+        JiuMiInventoryApp(
+          targetPlatformOverride: TargetPlatform.windows,
+          sessionFuture: Future.value(
+            AppSession(
+              database: db,
+              storageMode: StorageMode.windowsInstalled,
+              deviceId: kTestDeviceId,
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.byType(WindowsInventoryScreen), findsOneWidget);
+      expect(find.byType(MobileInventoryScreen), findsNothing);
     },
   );
 }

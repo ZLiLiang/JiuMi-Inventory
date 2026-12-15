@@ -1,0 +1,707 @@
+import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/features/mobile_inventory/mobile_settings_page.dart';
+import 'package:jiumi_inventory/features/mobile_inventory/register_stock_page.dart';
+import 'package:jiumi_inventory/features/mobile_inventory/widgets/mobile_style_card.dart';
+import 'package:jiumi_inventory/features/mobile_inventory/widgets/warehouse_switcher_sheet.dart';
+import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.dart';
+import 'package:jiumi_inventory/l10n/error_localizer.dart';
+import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
+import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:material_ui/material_ui.dart';
+
+enum _MobileMoreAction { exportExcel, settings }
+
+class MobileInventoryScreen extends StatefulWidget {
+  const MobileInventoryScreen({
+    super.key,
+    required this.inventoryService,
+    required this.storageMode,
+    required this.deviceId,
+    this.onLanSync,
+    this.onExportExcel,
+    this.onBackupRestore,
+    this.onAbout,
+  });
+
+  final InventoryService inventoryService;
+  final StorageMode storageMode;
+  final String deviceId;
+  final VoidCallback? onLanSync;
+  final VoidCallback? onExportExcel;
+  final VoidCallback? onBackupRestore;
+  final VoidCallback? onAbout;
+
+  @override
+  State<MobileInventoryScreen> createState() => _MobileInventoryScreenState();
+}
+
+class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
+  final TextEditingController _searchController = TextEditingController();
+
+  List<Warehouse> _warehouses = const [];
+  String? _activeWarehouseId;
+  List<StyleDetail> _styles = const [];
+  bool _isLoading = true;
+  Object? _loadError;
+  int _refreshRequestSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInitial();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Warehouse? get _activeWarehouse {
+    for (final w in _warehouses) {
+      if (w.id == _activeWarehouseId) return w;
+    }
+    return _warehouses.isNotEmpty ? _warehouses.first : null;
+  }
+
+  Future<void> _loadInitial() async {
+    final seq = ++_refreshRequestSeq;
+    try {
+      final warehouses = await widget.inventoryService.listWarehouses();
+      final defaultWarehouse = warehouses.firstWhere(
+        (w) => w.isDefault == 1,
+        orElse: () => warehouses.first,
+      );
+      final styles = await widget.inventoryService.listWarehouseInventory(
+        warehouseId: defaultWarehouse.id,
+        query: _searchController.text,
+      );
+      if (!mounted || seq != _refreshRequestSeq) return;
+      setState(() {
+        _warehouses = warehouses;
+        _activeWarehouseId = defaultWarehouse.id;
+        _styles = styles;
+        _isLoading = false;
+        _loadError = null;
+      });
+    } catch (error) {
+      if (!mounted || seq != _refreshRequestSeq) return;
+      setState(() {
+        _isLoading = false;
+        _loadError = error;
+      });
+    }
+  }
+
+  Future<void> _refreshInventory({bool reloadWarehouses = false}) async {
+    final activeId = _activeWarehouseId;
+    if (activeId == null) return;
+    final seq = ++_refreshRequestSeq;
+    final query = _searchController.text;
+
+    try {
+      final warehouses = reloadWarehouses
+          ? await widget.inventoryService.listWarehouses()
+          : _warehouses;
+      final styles = await widget.inventoryService.listWarehouseInventory(
+        warehouseId: activeId,
+        query: query,
+      );
+      if (!mounted || seq != _refreshRequestSeq) return;
+      setState(() {
+        _warehouses = warehouses;
+        _styles = styles;
+        _loadError = null;
+      });
+    } catch (error) {
+      if (!mounted || seq != _refreshRequestSeq) return;
+      _showErrorSnackBar(error);
+    }
+  }
+
+  Future<void> _openWarehouseSwitcher() async {
+    if (_warehouses.isEmpty) return;
+    final selectedId = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => WarehouseSwitcherSheet(
+        warehouses: _warehouses,
+        activeWarehouseId: _activeWarehouseId,
+      ),
+    );
+    if (!mounted || selectedId == null || selectedId == _activeWarehouseId) {
+      return;
+    }
+    setState(() {
+      _activeWarehouseId = selectedId;
+    });
+    await _refreshInventory();
+  }
+
+  void _onSearchChanged(String _) {
+    setState(() {});
+    _refreshInventory();
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() {});
+    _refreshInventory();
+  }
+
+  void _showSnackBar(String message) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  void _showErrorSnackBar(Object error) {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    _showSnackBar(l10n.localizeInventoryError(error));
+  }
+
+  Future<void> _stepSkuQuantity(SkuWithQuantity skuEntry, int step) async {
+    try {
+      await widget.inventoryService.stepSkuQuantity(
+        skuId: skuEntry.sku.id,
+        step: step,
+      );
+      await _refreshInventory();
+    } catch (error) {
+      _showErrorSnackBar(error);
+    }
+  }
+
+  Future<void> _setSkuQuantity(
+    SkuWithQuantity skuEntry,
+    int targetQuantity,
+  ) async {
+    try {
+      await widget.inventoryService.setSkuQuantity(
+        skuId: skuEntry.sku.id,
+        targetQuantity: targetQuantity,
+      );
+      await _refreshInventory();
+    } catch (error) {
+      _showErrorSnackBar(error);
+    }
+  }
+
+  Future<void> _editStyle(Style style) async {
+    final updated = await showDialog<bool>(
+      context: context,
+      builder: (context) => EditStyleDialog(
+        inventoryService: widget.inventoryService,
+        style: style,
+      ),
+    );
+    if (updated == true) {
+      await _refreshInventory();
+    }
+  }
+
+  Future<void> _deleteStyle(Style style) async {
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => ConfirmDeleteDialog(
+        title: l10n.deleteStyleDialogTitle,
+        message: l10n.deleteStyleDialogMessage(style.itemCode),
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await widget.inventoryService.softDeleteStyle(style.id);
+      await _refreshInventory();
+    } catch (error) {
+      _showErrorSnackBar(error);
+    }
+  }
+
+  Future<void> _editSku(SkuWithQuantity skuEntry) async {
+    final updated = await showDialog<bool>(
+      context: context,
+      builder: (context) => EditSkuDialog(
+        inventoryService: widget.inventoryService,
+        sku: skuEntry.sku,
+      ),
+    );
+    if (updated == true) {
+      await _refreshInventory();
+    }
+  }
+
+  Future<void> _deleteSku(Style style, SkuWithQuantity skuEntry) async {
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => ConfirmDeleteDialog(
+        title: l10n.deleteSkuDialogTitle,
+        message: l10n.deleteSkuDialogMessage(
+          style.itemCode,
+          skuEntry.sku.color,
+          skuEntry.sku.size,
+        ),
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await widget.inventoryService.softDeleteSku(skuEntry.sku.id);
+      await _refreshInventory();
+    } catch (error) {
+      _showErrorSnackBar(error);
+    }
+  }
+
+  void _handleLanSync() {
+    if (widget.onLanSync != null) {
+      widget.onLanSync!();
+      return;
+    }
+    final l10n = AppLocalizations.of(context)!;
+    _showSnackBar(l10n.featureComingSoonLanSync);
+  }
+
+  void _handleExportExcel() {
+    if (widget.onExportExcel != null) {
+      widget.onExportExcel!();
+      return;
+    }
+    final l10n = AppLocalizations.of(context)!;
+    _showSnackBar(l10n.featureComingSoonExport);
+  }
+
+  Future<void> _openRegisterPage({
+    String? initialItemCode,
+    String? initialNote,
+  }) async {
+    final activeId = _activeWarehouseId;
+    if (activeId == null || _warehouses.isEmpty) return;
+
+    RegisterStockResult? lastSaved;
+    final outcome = await Navigator.of(context).push<RegisterStockPageResult>(
+      MaterialPageRoute(
+        builder: (context) => RegisterStockPage(
+          inventoryService: widget.inventoryService,
+          warehouses: _warehouses,
+          initialWarehouseId: activeId,
+          initialItemCode: initialItemCode,
+          initialNote: initialNote,
+          onStockSaved: (result) {
+            lastSaved = result;
+          },
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+    final anySaved = (outcome?.anySaved ?? false) || lastSaved != null;
+    if (!anySaved) return;
+
+    final last = outcome?.lastResult ?? lastSaved;
+    if (last != null && last.warehouseId != _activeWarehouseId) {
+      setState(() {
+        _activeWarehouseId = last.warehouseId;
+      });
+    }
+    await _refreshInventory();
+
+    if (!mounted || last == null || outcome == null || !outcome.savedOnClose) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context)!;
+    _showSnackBar(
+      last.wasSkuMerged
+          ? l10n.mergedQuantitySnack(last.onHandQuantity)
+          : l10n.savedStockSnack,
+    );
+  }
+
+  Future<void> _openSettingsPage() async {
+    if (_warehouses.isEmpty) return;
+    var changed = false;
+    final poppedChanged = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (context) => MobileSettingsPage(
+          inventoryService: widget.inventoryService,
+          initialWarehouses: _warehouses,
+          storageMode: widget.storageMode,
+          deviceId: widget.deviceId,
+          onWarehousesChanged: () {
+            changed = true;
+          },
+          onBackupRestore: widget.onBackupRestore,
+          onAbout: widget.onAbout,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (changed || poppedChanged == true) {
+      await _refreshInventory(reloadWarehouses: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Scaffold(
+      backgroundColor: colorScheme.surfaceContainerLowest,
+      body: Column(
+        children: [
+          _buildTopHeader(context, l10n, theme, colorScheme),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _loadError != null
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            l10n.localizeInventoryError(_loadError!),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      )
+                    : _buildBody(context, l10n, theme, colorScheme),
+          ),
+          _buildBottomPrimaryBar(l10n, colorScheme),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTopHeader(
+    BuildContext context,
+    AppLocalizations l10n,
+    ThemeData theme,
+    ColorScheme colorScheme,
+  ) {
+    final activeWarehouse = _activeWarehouse;
+
+    return Material(
+      color: colorScheme.surface,
+      elevation: 0,
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: colorScheme.outlineVariant.withValues(alpha: 0.6),
+            ),
+          ),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 8, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Tooltip(
+                        message: l10n.warehouseSwitcherTooltip,
+                        child: Material(
+                          color: colorScheme.primaryContainer,
+                          borderRadius: BorderRadius.circular(999),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: const Key('mobile_warehouse_switcher'),
+                            onTap: _openWarehouseSwitcher,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.warehouse_outlined,
+                                      size: 18,
+                                      color: colorScheme.onPrimaryContainer,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        activeWarehouse?.name ?? l10n.appTitle,
+                                        style:
+                                            theme.textTheme.titleSmall?.copyWith(
+                                          color: colorScheme.onPrimaryContainer,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.keyboard_arrow_down,
+                                      size: 20,
+                                      color: colorScheme.onPrimaryContainer,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      key: const Key('mobile_lan_sync_button'),
+                      onPressed: _handleLanSync,
+                      tooltip: l10n.lanSyncButton,
+                      icon: const Icon(Icons.sync_outlined),
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                    ),
+                    PopupMenuButton<_MobileMoreAction>(
+                      key: const Key('mobile_more_menu_button'),
+                      tooltip: l10n.moreActionsTooltip,
+                      icon: const Icon(Icons.more_vert),
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      onSelected: (action) {
+                        switch (action) {
+                          case _MobileMoreAction.exportExcel:
+                            _handleExportExcel();
+                          case _MobileMoreAction.settings:
+                            _openSettingsPage();
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          key: const Key('mobile_menu_export'),
+                          value: _MobileMoreAction.exportExcel,
+                          child: Row(
+                            children: [
+                              const Icon(Icons.table_view_outlined, size: 18),
+                              const SizedBox(width: 10),
+                              Text(l10n.exportExcelButton),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          key: const Key('mobile_menu_settings'),
+                          value: _MobileMoreAction.settings,
+                          child: Row(
+                            children: [
+                              const Icon(Icons.settings_outlined, size: 18),
+                              const SizedBox(width: 10),
+                              Text(l10n.settingsButton),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: TextField(
+                    key: const Key('mobile_search_field'),
+                    controller: _searchController,
+                    onChanged: _onSearchChanged,
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      hintText: l10n.searchHint,
+                      prefixIcon: const Icon(Icons.search, size: 20),
+                      suffixIcon: _searchController.text.isEmpty
+                          ? null
+                          : IconButton(
+                              key: const Key('mobile_search_clear_button'),
+                              onPressed: _clearSearch,
+                              tooltip: l10n.clearSearchTooltip,
+                              icon: const Icon(Icons.close, size: 20),
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
+                            ),
+                      filled: true,
+                      fillColor: colorScheme.surfaceContainerLow,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(
+                          color: colorScheme.outlineVariant,
+                        ),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(
+                          color:
+                              colorScheme.outlineVariant.withValues(alpha: 0.7),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(
+    BuildContext context,
+    AppLocalizations l10n,
+    ThemeData theme,
+    ColorScheme colorScheme,
+  ) {
+    final hasQuery = _searchController.text.trim().isNotEmpty;
+
+    if (_styles.isEmpty) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                hasQuery ? Icons.search_off_outlined : Icons.inventory_2_outlined,
+                size: 48,
+                color: colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(height: 14),
+              Text(
+                hasQuery ? l10n.emptySearchTitle : l10n.emptyInventoryTitle,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                hasQuery
+                    ? l10n.emptySearchSubtitle
+                    : l10n.emptyInventorySubtitle,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 18),
+              if (hasQuery)
+                OutlinedButton.icon(
+                  key: const Key('mobile_empty_clear_search_button'),
+                  onPressed: _clearSearch,
+                  icon: const Icon(Icons.close, size: 18),
+                  label: Text(l10n.clearSearchButton),
+                )
+              else
+                FilledButton.tonalIcon(
+                  key: const Key('mobile_empty_register_cta'),
+                  onPressed: _openRegisterPage,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text(l10n.registerFirstStockButton),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final totalQuantity = _styles.fold<int>(
+      0,
+      (sum, detail) => sum + detail.totalQuantity,
+    );
+
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+      itemCount: _styles.length + 1,
+      separatorBuilder: (_, index) => SizedBox(height: index == 0 ? 10 : 12),
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              l10n.warehouseSummaryLabel(_styles.length, totalQuantity),
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          );
+        }
+
+        final detail = _styles[index - 1];
+        return MobileStyleCard(
+          detail: detail,
+          onAddToStyle: () => _openRegisterPage(
+            initialItemCode: detail.style.itemCode,
+            initialNote: detail.style.note,
+          ),
+          onEditStyle: () => _editStyle(detail.style),
+          onDeleteStyle: () => _deleteStyle(detail.style),
+          onStepSkuQuantity: _stepSkuQuantity,
+          onSetSkuQuantity: _setSkuQuantity,
+          onEditSku: _editSku,
+          onDeleteSku: (skuEntry) => _deleteSku(detail.style, skuEntry),
+        );
+      },
+    );
+  }
+
+  Widget _buildBottomPrimaryBar(
+    AppLocalizations l10n,
+    ColorScheme colorScheme,
+  ) {
+    return Material(
+      color: colorScheme.surface,
+      elevation: 0,
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: colorScheme.outlineVariant.withValues(alpha: 0.6),
+            ),
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const Key('mobile_register_button'),
+                onPressed: _openRegisterPage,
+                icon: const Icon(Icons.add),
+                label: Text(l10n.registerStockButton),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
