@@ -475,4 +475,85 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lanSyncDefaultWindowsDeviceName => 'Windows 电脑';
+
+  @override
+  String get exportDialogTitle => '导出 Excel 库存明细表';
+
+  @override
+  String get exportDialogSubtitle => '导出为标准 .xlsx 表格，第 1 行为纯表头，可直接筛选排序。';
+
+  @override
+  String exportScopeCurrentWarehouse(String warehouseName) {
+    return '当前仓库（$warehouseName）';
+  }
+
+  @override
+  String exportScopeCurrentWarehouseSubtitle(int skuCount) {
+    return '生成 1 个 Sheet · 共 $skuCount 条规格';
+  }
+
+  @override
+  String exportScopeAllWarehouses(int warehouseCount) {
+    return '全部 $warehouseCount 个仓库';
+  }
+
+  @override
+  String exportScopeAllWarehousesSubtitle(int skuCount) {
+    return '按仓库拆分为独立 Sheet，不混仓合计 · 共 $skuCount 条规格';
+  }
+
+  @override
+  String get exportNoDataHint => '当前条件下无可导出数据';
+
+  @override
+  String get exportConfirmButton => '确认导出';
+
+  @override
+  String get exportingLabel => '正在导出…';
+
+  @override
+  String get exportSaveDialogTitle => '导出库存明细表（.xlsx）';
+
+  @override
+  String get exportShareSubject => '久米库存明细表';
+
+  @override
+  String exportSuccessWindowsSnack(String fileName) {
+    return '已保存：$fileName';
+  }
+
+  @override
+  String exportSuccessAndroidSnack(String fileName) {
+    return '已生成导出文件：$fileName';
+  }
+
+  @override
+  String get exportOpenFileAction => '打开文件';
+
+  @override
+  String get exportOpenFolderAction => '打开所在文件夹';
+
+  @override
+  String get exportOpenLocallyAction => '用本机应用打开';
+
+  @override
+  String get exportErrorNoData => '当前条件下无可导出数据';
+
+  @override
+  String get exportErrorWarehouseNotFound => '未找到目标仓库，请刷新后重试。';
+
+  @override
+  String get exportErrorEncodeFailed => '生成 Excel 文件失败，请重试。';
+
+  @override
+  String get exportErrorCacheDirUnavailable => '无法访问应用导出缓存目录。';
+
+  @override
+  String get exportErrorOpenFileFailed => '无法使用本机应用打开该文件，请确认已安装表格查看软件。';
+
+  @override
+  String get exportErrorOpenFolderFailed => '无法打开文件所在文件夹。';
+
+  @override
+  String get exportErrorShareFailed => '调起系统分享失败，您仍可尝试用本机应用打开。';
 }

@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
-import 'package:jiumi_inventory/core/platform/platform_io.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
@@ -16,9 +15,10 @@ import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/fake_clock.dart';
+import '../../support/fake_platform_io.dart';
 import '../../support/test_database.dart';
 
-class _MemoryPlatformIO implements PlatformIO {
+class _MemoryPlatformIO extends FakePlatformIO {
   final Map<String, String> _files = {};
 
   @override

@@ -50,6 +50,8 @@ class StorageLayout {
     required this.databasePath,
     required this.deviceJsonPath,
     required this.syncPeersJsonPath,
+    required this.exportPrefsJsonPath,
+    required this.exportCacheDir,
     required this.backupsDir,
     required this.autoBackupsDir,
     required this.preRestoreBackupsDir,
@@ -70,6 +72,8 @@ class StorageLayout {
       databasePath: p.join(dataDir, 'inventory.sqlite'),
       deviceJsonPath: p.join(rootDir, 'device.json'),
       syncPeersJsonPath: p.join(rootDir, 'sync_peers.json'),
+      exportPrefsJsonPath: p.join(rootDir, 'export_prefs.json'),
+      exportCacheDir: p.join(rootDir, 'export_cache'),
       backupsDir: backupsDir,
       autoBackupsDir: p.join(backupsDir, 'auto'),
       preRestoreBackupsDir: p.join(backupsDir, 'pre-restore'),
@@ -83,6 +87,8 @@ class StorageLayout {
   final String databasePath;
   final String deviceJsonPath;
   final String syncPeersJsonPath;
+  final String exportPrefsJsonPath;
+  final String exportCacheDir;
   final String backupsDir;
   final String autoBackupsDir;
   final String preRestoreBackupsDir;
@@ -202,6 +208,7 @@ class StorageBootstrap {
     final dirs = [
       layout.rootDir,
       layout.dataDir,
+      layout.exportCacheDir,
       layout.backupsDir,
       layout.autoBackupsDir,
       layout.preRestoreBackupsDir,
