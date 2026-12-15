@@ -1,6 +1,7 @@
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/features/export/export_excel_dialog.dart';
 import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_settings_page.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/register_stock_page.dart';
@@ -9,6 +10,7 @@ import 'package:jiumi_inventory/features/mobile_inventory/widgets/warehouse_swit
 import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
+import 'package:jiumi_inventory/services/export/export_service.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,6 +24,7 @@ class MobileInventoryScreen extends StatefulWidget {
     required this.storageMode,
     required this.deviceId,
     this.lanSyncService,
+    this.exportService,
     this.onLanSync,
     this.onExportExcel,
     this.onBackupRestore,
@@ -32,6 +35,7 @@ class MobileInventoryScreen extends StatefulWidget {
   final StorageMode storageMode;
   final String deviceId;
   final LanSyncService? lanSyncService;
+  final ExportService? exportService;
   final VoidCallback? onLanSync;
   final VoidCallback? onExportExcel;
   final VoidCallback? onBackupRestore;
@@ -279,13 +283,18 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
     );
   }
 
-  void _handleExportExcel() {
+  Future<void> _handleExportExcel() async {
     if (widget.onExportExcel != null) {
       widget.onExportExcel!();
       return;
     }
-    final l10n = AppLocalizations.of(context)!;
-    _showSnackBar(l10n.featureComingSoonExport);
+    await openExportExcelFlow(
+      context: context,
+      exportService: widget.exportService,
+      currentWarehouseId: _activeWarehouseId,
+      isAndroid: true,
+      onShowMessage: _showSnackBar,
+    );
   }
 
   Future<void> _openRegisterPage({

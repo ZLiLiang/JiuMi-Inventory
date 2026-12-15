@@ -321,5 +321,70 @@
   "lanSyncErrorProtocol": "同步通信异常，请重试或重新配对。",
   "lanSyncErrorLocalNetworkUnavailable": "未检测到可用的局域网 IPv4 地址，请检查是否已连接 Wi-Fi 或局域网。",
   "lanSyncDefaultAndroidDeviceName": "Android 手机",
-  "lanSyncDefaultWindowsDeviceName": "Windows 电脑"
+  "lanSyncDefaultWindowsDeviceName": "Windows 电脑",
+  "exportDialogTitle": "导出 Excel 库存明细表",
+  "exportDialogSubtitle": "导出为标准 .xlsx 表格，第 1 行为纯表头，可直接筛选排序。",
+  "exportScopeCurrentWarehouse": "当前仓库（{warehouseName}）",
+  "@exportScopeCurrentWarehouse": {
+    "placeholders": {
+      "warehouseName": {
+        "type": "String"
+      }
+    }
+  },
+  "exportScopeCurrentWarehouseSubtitle": "生成 1 个 Sheet · 共 {skuCount} 条规格",
+  "@exportScopeCurrentWarehouseSubtitle": {
+    "placeholders": {
+      "skuCount": {
+        "type": "int"
+      }
+    }
+  },
+  "exportScopeAllWarehouses": "全部 {warehouseCount} 个仓库",
+  "@exportScopeAllWarehouses": {
+    "placeholders": {
+      "warehouseCount": {
+        "type": "int"
+      }
+    }
+  },
+  "exportScopeAllWarehousesSubtitle": "按仓库拆分为独立 Sheet，不混仓合计 · 共 {skuCount} 条规格",
+  "@exportScopeAllWarehousesSubtitle": {
+    "placeholders": {
+      "skuCount": {
+        "type": "int"
+      }
+    }
+  },
+  "exportNoDataHint": "当前条件下无可导出数据",
+  "exportConfirmButton": "确认导出",
+  "exportingLabel": "正在导出…",
+  "exportSaveDialogTitle": "导出库存明细表（.xlsx）",
+  "exportShareSubject": "久米库存明细表",
+  "exportSuccessWindowsSnack": "已保存：{fileName}",
+  "@exportSuccessWindowsSnack": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "exportSuccessAndroidSnack": "已生成导出文件：{fileName}",
+  "@exportSuccessAndroidSnack": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "exportOpenFileAction": "打开文件",
+  "exportOpenFolderAction": "打开所在文件夹",
+  "exportOpenLocallyAction": "用本机应用打开",
+  "exportErrorNoData": "当前条件下无可导出数据",
+  "exportErrorWarehouseNotFound": "未找到目标仓库，请刷新后重试。",
+  "exportErrorEncodeFailed": "生成 Excel 文件失败，请重试。",
+  "exportErrorCacheDirUnavailable": "无法访问应用导出缓存目录。",
+  "exportErrorOpenFileFailed": "无法使用本机应用打开该文件，请确认已安装表格查看软件。",
+  "exportErrorOpenFolderFailed": "无法打开文件所在文件夹。",
+  "exportErrorShareFailed": "调起系统分享失败，您仍可尝试用本机应用打开。"
 }

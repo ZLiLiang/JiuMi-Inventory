@@ -28,6 +28,8 @@ Future<AppSession> _bootstrapSession() async {
     storageMode: result.layout.mode,
     deviceId: result.deviceId,
     syncPeersJsonPath: result.layout.syncPeersJsonPath,
+    exportPrefsJsonPath: result.layout.exportPrefsJsonPath,
+    exportCacheDir: result.layout.exportCacheDir,
   );
 }
 

@@ -936,6 +936,144 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'Windows 电脑'**
   String get lanSyncDefaultWindowsDeviceName;
+
+  /// No description provided for @exportDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出 Excel 库存明细表'**
+  String get exportDialogTitle;
+
+  /// No description provided for @exportDialogSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出为标准 .xlsx 表格，第 1 行为纯表头，可直接筛选排序。'**
+  String get exportDialogSubtitle;
+
+  /// No description provided for @exportScopeCurrentWarehouse.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前仓库（{warehouseName}）'**
+  String exportScopeCurrentWarehouse(String warehouseName);
+
+  /// No description provided for @exportScopeCurrentWarehouseSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成 1 个 Sheet · 共 {skuCount} 条规格'**
+  String exportScopeCurrentWarehouseSubtitle(int skuCount);
+
+  /// No description provided for @exportScopeAllWarehouses.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部 {warehouseCount} 个仓库'**
+  String exportScopeAllWarehouses(int warehouseCount);
+
+  /// No description provided for @exportScopeAllWarehousesSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'按仓库拆分为独立 Sheet，不混仓合计 · 共 {skuCount} 条规格'**
+  String exportScopeAllWarehousesSubtitle(int skuCount);
+
+  /// No description provided for @exportNoDataHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前条件下无可导出数据'**
+  String get exportNoDataHint;
+
+  /// No description provided for @exportConfirmButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认导出'**
+  String get exportConfirmButton;
+
+  /// No description provided for @exportingLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在导出…'**
+  String get exportingLabel;
+
+  /// No description provided for @exportSaveDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出库存明细表（.xlsx）'**
+  String get exportSaveDialogTitle;
+
+  /// No description provided for @exportShareSubject.
+  ///
+  /// In zh, this message translates to:
+  /// **'久米库存明细表'**
+  String get exportShareSubject;
+
+  /// No description provided for @exportSuccessWindowsSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存：{fileName}'**
+  String exportSuccessWindowsSnack(String fileName);
+
+  /// No description provided for @exportSuccessAndroidSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已生成导出文件：{fileName}'**
+  String exportSuccessAndroidSnack(String fileName);
+
+  /// No description provided for @exportOpenFileAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开文件'**
+  String get exportOpenFileAction;
+
+  /// No description provided for @exportOpenFolderAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开所在文件夹'**
+  String get exportOpenFolderAction;
+
+  /// No description provided for @exportOpenLocallyAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'用本机应用打开'**
+  String get exportOpenLocallyAction;
+
+  /// No description provided for @exportErrorNoData.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前条件下无可导出数据'**
+  String get exportErrorNoData;
+
+  /// No description provided for @exportErrorWarehouseNotFound.
+  ///
+  /// In zh, this message translates to:
+  /// **'未找到目标仓库，请刷新后重试。'**
+  String get exportErrorWarehouseNotFound;
+
+  /// No description provided for @exportErrorEncodeFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成 Excel 文件失败，请重试。'**
+  String get exportErrorEncodeFailed;
+
+  /// No description provided for @exportErrorCacheDirUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法访问应用导出缓存目录。'**
+  String get exportErrorCacheDirUnavailable;
+
+  /// No description provided for @exportErrorOpenFileFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法使用本机应用打开该文件，请确认已安装表格查看软件。'**
+  String get exportErrorOpenFileFailed;
+
+  /// No description provided for @exportErrorOpenFolderFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法打开文件所在文件夹。'**
+  String get exportErrorOpenFolderFailed;
+
+  /// No description provided for @exportErrorShareFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'调起系统分享失败，您仍可尝试用本机应用打开。'**
+  String get exportErrorShareFailed;
 }
 
 class _AppLocalizationsDelegate

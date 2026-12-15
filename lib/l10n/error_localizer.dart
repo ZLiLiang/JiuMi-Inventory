@@ -1,4 +1,5 @@
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/domain/export/export_exceptions.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_exceptions.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
@@ -113,6 +114,28 @@ extension AppErrorLocalizer on AppLocalizations {
         return lanSyncErrorProtocol;
       case LanSyncErrorCode.localNetworkUnavailable:
         return lanSyncErrorLocalNetworkUnavailable;
+    }
+  }
+
+  String localizeExportError(Object error) {
+    if (error is! ExportException) {
+      return error.toString();
+    }
+    switch (error.code) {
+      case ExportErrorCode.noDataToExport:
+        return exportErrorNoData;
+      case ExportErrorCode.warehouseNotFound:
+        return exportErrorWarehouseNotFound;
+      case ExportErrorCode.workbookEncodeFailed:
+        return exportErrorEncodeFailed;
+      case ExportErrorCode.exportCacheDirUnavailable:
+        return exportErrorCacheDirUnavailable;
+      case ExportErrorCode.openFileFailed:
+        return exportErrorOpenFileFailed;
+      case ExportErrorCode.openFolderFailed:
+        return exportErrorOpenFolderFailed;
+      case ExportErrorCode.shareFailed:
+        return exportErrorShareFailed;
     }
   }
 }

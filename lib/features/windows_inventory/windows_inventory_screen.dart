@@ -1,6 +1,7 @@
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/features/export/export_excel_dialog.dart';
 import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/register_stock_dialog.dart';
@@ -8,6 +9,7 @@ import 'package:jiumi_inventory/features/windows_inventory/widgets/style_group_c
 import 'package:jiumi_inventory/features/windows_inventory/widgets/warehouse_settings_dialog.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
+import 'package:jiumi_inventory/services/export/export_service.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,12 +21,14 @@ class WindowsInventoryScreen extends StatefulWidget {
     required this.storageMode,
     required this.deviceId,
     this.lanSyncService,
+    this.exportService,
   });
 
   final InventoryService inventoryService;
   final StorageMode storageMode;
   final String deviceId;
   final LanSyncService? lanSyncService;
+  final ExportService? exportService;
 
   @override
   State<WindowsInventoryScreen> createState() => _WindowsInventoryScreenState();
@@ -299,9 +303,14 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     }
   }
 
-  void _handleExportExcel() {
-    final l10n = AppLocalizations.of(context)!;
-    _showSnackBar(l10n.featureComingSoonExport);
+  Future<void> _handleExportExcel() async {
+    await openExportExcelFlow(
+      context: context,
+      exportService: widget.exportService,
+      currentWarehouseId: _activeWarehouseId,
+      isAndroid: false,
+      onShowMessage: _showSnackBar,
+    );
   }
 
   Future<void> _handleLanSync() async {
