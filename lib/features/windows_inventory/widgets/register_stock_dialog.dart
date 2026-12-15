@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_exceptions.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,6 +25,7 @@ class RegisterStockDialog extends StatefulWidget {
     required this.initialWarehouseId,
     this.initialItemCode,
     this.initialNote,
+    this.onStockSaved,
   });
 
   final InventoryService inventoryService;
@@ -31,6 +33,7 @@ class RegisterStockDialog extends StatefulWidget {
   final String initialWarehouseId;
   final String? initialItemCode;
   final String? initialNote;
+  final void Function(RegisterStockResult result)? onStockSaved;
 
   @override
   State<RegisterStockDialog> createState() => _RegisterStockDialogState();
@@ -52,6 +55,7 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
   bool _isSubmitting = false;
   bool _anySaved = false;
   bool _noteEditedManually = false;
+  bool _noteAutoFilled = false;
   RegisterStockResult? _lastResult;
   String? _errorMessage;
   String? _statusBanner;
@@ -67,6 +71,8 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
     _sizeController = TextEditingController();
     _qtyController = TextEditingController(text: '1');
     _noteController = TextEditingController(text: widget.initialNote ?? '');
+    _noteAutoFilled =
+        widget.initialNote != null && widget.initialNote!.isNotEmpty;
     _loadAllSuggestions();
   }
 
@@ -108,6 +114,26 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
     });
   }
 
+  Future<void> _syncNoteForItemCode(String warehouseId, String itemCode) async {
+    final exactStyle = await widget.inventoryService.findStyleByItemCode(
+      warehouseId: warehouseId,
+      itemCode: itemCode,
+    );
+    if (!mounted ||
+        _selectedWarehouseId != warehouseId ||
+        _itemCodeController.text != itemCode) {
+      return;
+    }
+    if (_noteEditedManually) return;
+    if (exactStyle != null) {
+      _noteController.text = exactStyle.note ?? '';
+      _noteAutoFilled = true;
+    } else if (_noteAutoFilled) {
+      _noteController.clear();
+      _noteAutoFilled = false;
+    }
+  }
+
   Future<void> _onItemCodeChanged(String value) async {
     final warehouseId = _selectedWarehouseId;
     final suggestions = await widget.inventoryService.suggestItemCodes(
@@ -115,17 +141,11 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
       query: value,
       limit: 8,
     );
-    final exactStyle = await widget.inventoryService.findStyleByItemCode(
-      warehouseId: warehouseId,
-      itemCode: value,
-    );
     if (!mounted || _selectedWarehouseId != warehouseId) return;
     setState(() {
       _itemCodeSuggestions = suggestions;
-      if (!_noteEditedManually && exactStyle != null) {
-        _noteController.text = exactStyle.note ?? '';
-      }
     });
+    await _syncNoteForItemCode(warehouseId, value);
   }
 
   Future<void> _onColorChanged(String value) async {
@@ -162,20 +182,19 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
     if (!_noteEditedManually || _noteController.text.trim().isEmpty) {
       _noteController.text = suggestion.note ?? '';
       _noteEditedManually = false;
+      _noteAutoFilled = true;
     }
     _onItemCodeChanged(suggestion.itemCode);
   }
 
-  void _selectColorSuggestion(String color) {
-    _colorController.text = color;
-    _colorController.selection = TextSelection.collapsed(offset: color.length);
-    _onColorChanged(color);
-  }
-
-  void _selectSizeSuggestion(String size) {
-    _sizeController.text = size;
-    _sizeController.selection = TextSelection.collapsed(offset: size.length);
-    _onSizeChanged(size);
+  void _selectDimensionSuggestion(
+    TextEditingController controller,
+    String value,
+    Future<void> Function(String) onChanged,
+  ) {
+    controller.text = value;
+    controller.selection = TextSelection.collapsed(offset: value.length);
+    onChanged(value);
   }
 
   Future<void> _submit({required bool continueSameStyle}) async {
@@ -209,6 +228,7 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
 
       _anySaved = true;
       _lastResult = result;
+      widget.onStockSaved?.call(result);
 
       if (!continueSameStyle) {
         Navigator.of(context).pop(
@@ -227,6 +247,7 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
       _sizeController.clear();
       _qtyController.clear();
       _noteEditedManually = false;
+      _noteAutoFilled = result.note != null && result.note!.isNotEmpty;
 
       setState(() {
         _isSubmitting = false;
@@ -275,19 +296,7 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (_errorMessage != null) ...[
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: colorScheme.errorContainer,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    _errorMessage!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onErrorContainer,
-                    ),
-                  ),
-                ),
+                DialogErrorBanner(message: _errorMessage!),
                 const SizedBox(height: 12),
               ],
               if (_statusBanner != null) ...[
@@ -328,6 +337,7 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                               _noteEditedManually = false;
                             });
                             _loadAllSuggestions();
+                            _syncNoteForItemCode(w.id, _itemCodeController.text);
                           },
                         ),
                     ],
@@ -346,22 +356,12 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                   isDense: true,
                 ),
               ),
-              if (_itemCodeSuggestions.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final s in _itemCodeSuggestions)
-                      ActionChip(
-                        key: Key('suggest_item_code_${s.itemCode}'),
-                        label: Text(s.itemCode),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => _selectItemCodeSuggestion(s),
-                      ),
-                  ],
-                ),
-              ],
+              SuggestionChipStrip<StyleSuggestion>(
+                items: _itemCodeSuggestions,
+                labelBuilder: (s) => s.itemCode,
+                keyPrefix: 'suggest_item_code_',
+                onSelected: _selectItemCodeSuggestion,
+              ),
               const SizedBox(height: 14),
               TextField(
                 key: const Key('register_color_field'),
@@ -374,22 +374,16 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                   isDense: true,
                 ),
               ),
-              if (_colorSuggestions.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final c in _colorSuggestions)
-                      ActionChip(
-                        key: Key('suggest_color_$c'),
-                        label: Text(c),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => _selectColorSuggestion(c),
-                      ),
-                  ],
+              SuggestionChipStrip<String>(
+                items: _colorSuggestions,
+                labelBuilder: (c) => c,
+                keyPrefix: 'suggest_color_',
+                onSelected: (c) => _selectDimensionSuggestion(
+                  _colorController,
+                  c,
+                  _onColorChanged,
                 ),
-              ],
+              ),
               const SizedBox(height: 14),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -427,27 +421,24 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                   ),
                 ],
               ),
-              if (_sizeSuggestions.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final s in _sizeSuggestions)
-                      ActionChip(
-                        key: Key('suggest_size_$s'),
-                        label: Text(s),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => _selectSizeSuggestion(s),
-                      ),
-                  ],
+              SuggestionChipStrip<String>(
+                items: _sizeSuggestions,
+                labelBuilder: (s) => s,
+                keyPrefix: 'suggest_size_',
+                onSelected: (s) => _selectDimensionSuggestion(
+                  _sizeController,
+                  s,
+                  _onSizeChanged,
                 ),
-              ],
+              ),
               const SizedBox(height: 14),
               TextField(
                 key: const Key('register_note_field'),
                 controller: _noteController,
-                onChanged: (_) => _noteEditedManually = true,
+                onChanged: (_) {
+                  _noteEditedManually = true;
+                  _noteAutoFilled = false;
+                },
                 decoration: InputDecoration(
                   labelText: l10n.noteLabel,
                   hintText: l10n.noteHint,

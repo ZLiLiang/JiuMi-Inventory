@@ -349,12 +349,6 @@ abstract class AppLocalizations {
   /// **'例如：十三行三楼档口'**
   String get noteHint;
 
-  /// No description provided for @historySuggestionsLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'历史记录'**
-  String get historySuggestionsLabel;
-
   /// No description provided for @saveAndContinueButton.
   ///
   /// In zh, this message translates to:

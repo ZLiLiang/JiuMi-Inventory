@@ -405,5 +405,111 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'syncs auto-filled note across item codes/warehouses, refreshes on barrier dismiss, and avoids blur+step race',
+      (tester) async {
+        final clock = FakeClock(DateTime.utc(2026, 5, 1, 10, 0));
+        final db = createInMemoryTestDatabase(clock: clock);
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: clock,
+        );
+
+        final seeded = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'M',
+          quantity: 4,
+          note: 'A仓档口',
+        );
+
+        await _pumpDesktopApp(
+          tester,
+          session: AppSession(
+            database: db,
+            storageMode: StorageMode.windowsInstalled,
+            deviceId: kTestDeviceId,
+            clock: clock,
+          ),
+        );
+
+        // Typing into inline qty input and immediately tapping + commits 10 then steps to 11.
+        final qtyInput = find.byKey(Key('sku_qty_input_${seeded.skuId}'));
+        await tester.enterText(qtyInput, '10');
+        await tester.tap(find.byKey(Key('sku_inc_${seeded.skuId}')));
+        await tester.pumpAndSettle();
+        expect(find.text('共 11 件'), findsOneWidget);
+        expect(
+          (await service.getStyleDetail(seeded.styleId))!.totalQuantity,
+          11,
+        );
+
+        // Open register dialog: typing 6112 auto-fills 'A仓档口'; changing to 9999 clears it.
+        await tester.tap(find.byKey(const Key('top_register_button')));
+        await tester.pumpAndSettle();
+
+        final noteFieldFinder = find.byKey(const Key('register_note_field'));
+        await tester.enterText(
+          find.byKey(const Key('register_item_code_field')),
+          '6112',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextField>(noteFieldFinder).controller!.text,
+          'A仓档口',
+        );
+
+        // Switching to Warehouse B clears A's auto-filled note.
+        await tester.tap(
+          find.byKey(const Key('register_warehouse_${WarehouseIds.warehouseB}')),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(noteFieldFinder).controller!.text, '');
+
+        // Switch back to Warehouse A -> auto-fills again; then change to new itemCode '9999' -> clears.
+        await tester.tap(
+          find.byKey(const Key('register_warehouse_${WarehouseIds.warehouseA}')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextField>(noteFieldFinder).controller!.text,
+          'A仓档口',
+        );
+
+        await tester.enterText(
+          find.byKey(const Key('register_item_code_field')),
+          '9999',
+        );
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(noteFieldFinder).controller!.text, '');
+
+        // Save 9999 via "保存并继续记本款", then dismiss via barrier tap -> main list refreshes.
+        await tester.enterText(
+          find.byKey(const Key('register_color_field')),
+          '米白',
+        );
+        await tester.enterText(
+          find.byKey(const Key('register_size_field')),
+          'S',
+        );
+        await tester.enterText(
+          find.byKey(const Key('register_qty_field')),
+          '3',
+        );
+        await tester.tap(find.byKey(const Key('register_save_continue_button')));
+        await tester.pumpAndSettle();
+
+        // Dismiss dialog by tapping top-left barrier outside AlertDialog.
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+
+        expect(find.text('9999'), findsOneWidget);
+        expect(find.text('米白 · S'), findsOneWidget);
+      },
+    );
   });
 }

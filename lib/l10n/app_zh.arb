@@ -98,7 +98,6 @@
   "quantityHint": "非负整数",
   "noteLabel": "备注（可选，货号级）",
   "noteHint": "例如：十三行三楼档口",
-  "historySuggestionsLabel": "历史记录",
   "saveAndContinueButton": "保存并继续记本款",
   "saveAndReturnButton": "保存并返回",
   "cancelButton": "取消",

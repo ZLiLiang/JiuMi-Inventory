@@ -145,9 +145,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get noteHint => '例如：十三行三楼档口';
 
   @override
-  String get historySuggestionsLabel => '历史记录';
-
-  @override
   String get saveAndContinueButton => '保存并继续记本款';
 
   @override

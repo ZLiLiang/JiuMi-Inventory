@@ -4,6 +4,7 @@ import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/register_stock_dialog.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/style_group_card.dart';
+import 'package:jiumi_inventory/features/windows_inventory/widgets/warehouse_settings_dialog.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,15 +15,11 @@ class WindowsInventoryScreen extends StatefulWidget {
     required this.inventoryService,
     required this.storageMode,
     required this.deviceId,
-    this.onExportExcel,
-    this.onLanSync,
   });
 
   final InventoryService inventoryService;
   final StorageMode storageMode;
   final String deviceId;
-  final VoidCallback? onExportExcel;
-  final VoidCallback? onLanSync;
 
   @override
   State<WindowsInventoryScreen> createState() => _WindowsInventoryScreenState();
@@ -167,6 +164,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     final activeId = _activeWarehouseId;
     if (activeId == null || _warehouses.isEmpty) return;
 
+    RegisterStockResult? lastSaved;
     final outcome = await showDialog<RegisterStockDialogResult>(
       context: context,
       builder: (context) => RegisterStockDialog(
@@ -175,12 +173,17 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
         initialWarehouseId: activeId,
         initialItemCode: initialItemCode,
         initialNote: initialNote,
+        onStockSaved: (result) {
+          lastSaved = result;
+        },
       ),
     );
 
-    if (!mounted || outcome == null || !outcome.anySaved) return;
+    if (!mounted) return;
+    final anySaved = (outcome?.anySaved ?? false) || lastSaved != null;
+    if (!anySaved) return;
 
-    final last = outcome.lastResult;
+    final last = outcome?.lastResult ?? lastSaved;
     if (last != null && last.warehouseId != _activeWarehouseId) {
       setState(() {
         _activeWarehouseId = last.warehouseId;
@@ -188,7 +191,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     }
     await _refreshInventory();
 
-    if (!mounted || last == null) return;
+    if (!mounted || last == null || outcome == null) return;
     final l10n = AppLocalizations.of(context)!;
     _showSnackBar(
       last.wasSkuMerged
@@ -280,19 +283,11 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   }
 
   void _handleExportExcel() {
-    if (widget.onExportExcel != null) {
-      widget.onExportExcel!();
-      return;
-    }
     final l10n = AppLocalizations.of(context)!;
     _showSnackBar(l10n.featureComingSoonExport);
   }
 
   void _handleLanSync() {
-    if (widget.onLanSync != null) {
-      widget.onLanSync!();
-      return;
-    }
     final l10n = AppLocalizations.of(context)!;
     _showSnackBar(l10n.featureComingSoonLanSync);
   }

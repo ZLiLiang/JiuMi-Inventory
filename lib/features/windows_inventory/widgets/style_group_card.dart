@@ -207,6 +207,7 @@ class _SkuRowState extends State<_SkuRow> {
   late final TextEditingController _controller;
   late final FocusNode _focusNode;
   bool _isSaving = false;
+  bool _suppressNextBlurCommit = false;
 
   @override
   void initState() {
@@ -243,6 +244,10 @@ class _SkuRowState extends State<_SkuRow> {
 
   void _handleFocusChange() {
     if (!_focusNode.hasFocus) {
+      if (_suppressNextBlurCommit) {
+        _suppressNextBlurCommit = false;
+        return;
+      }
       _commitTypedQuantity();
     }
   }
@@ -283,7 +288,10 @@ class _SkuRowState extends State<_SkuRow> {
     if (onStep == null) return;
 
     if (_focusNode.hasFocus) {
+      _suppressNextBlurCommit = true;
       _focusNode.unfocus();
+      await _commitTypedQuantity();
+      if (!mounted) return;
     }
     setState(() => _isSaving = true);
     try {
