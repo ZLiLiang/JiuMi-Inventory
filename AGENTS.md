@@ -22,3 +22,9 @@ Default five canonical triage labels (`needs-triage`, `needs-info`, `ready-for-a
 ### Domain docs
 
 Single-context layout (`GLOSSARY.md` and `docs/adr/` at repo root). See `docs/agents/domain.md`.
+
+## Development Environment & Toolchain
+
+- See [README.md](README.md#development-environment--toolchain) for the verified local toolchain and exact versions (`Flutter 3.50.3` / `Dart 3.14.3`, `Visual Studio 2022 17.14.25` with C++ desktop workload, `Temurin JDK 17.0.21.1+2`, CLI-only `Android SDK 36.0.0`, `Inno Setup 7.1.1`).
+- Keep `PUB_CACHE` and `GRADLE_USER_HOME` pointed outside `C:` (`D:\Tools\cache\...`) when running `flutter`, `dart`, or Gradle commands.
+
