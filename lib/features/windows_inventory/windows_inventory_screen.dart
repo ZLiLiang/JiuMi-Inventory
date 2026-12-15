@@ -5,6 +5,7 @@ import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.
 import 'package:jiumi_inventory/features/windows_inventory/widgets/register_stock_dialog.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/style_group_card.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/warehouse_settings_dialog.dart';
+import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:material_ui/material_ui.dart';
@@ -32,7 +33,8 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   String? _activeWarehouseId;
   List<StyleDetail> _styles = const [];
   bool _isLoading = true;
-  String? _loadError;
+  Object? _loadError;
+  int _refreshRequestSeq = 0;
 
   @override
   void initState() {
@@ -47,6 +49,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   }
 
   Future<void> _loadInitial() async {
+    final seq = ++_refreshRequestSeq;
     try {
       final warehouses = await widget.inventoryService.listWarehouses();
       final defaultWarehouse = warehouses.firstWhere(
@@ -57,7 +60,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
         warehouseId: defaultWarehouse.id,
         query: _searchController.text,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _refreshRequestSeq) return;
       setState(() {
         _warehouses = warehouses;
         _activeWarehouseId = defaultWarehouse.id;
@@ -66,10 +69,10 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
         _loadError = null;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || seq != _refreshRequestSeq) return;
       setState(() {
         _isLoading = false;
-        _loadError = error.toString();
+        _loadError = error;
       });
     }
   }
@@ -77,6 +80,8 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   Future<void> _refreshInventory({bool reloadWarehouses = false}) async {
     final activeId = _activeWarehouseId;
     if (activeId == null) return;
+    final seq = ++_refreshRequestSeq;
+    final query = _searchController.text;
 
     try {
       final warehouses = reloadWarehouses
@@ -84,17 +89,17 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
           : _warehouses;
       final styles = await widget.inventoryService.listWarehouseInventory(
         warehouseId: activeId,
-        query: _searchController.text,
+        query: query,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _refreshRequestSeq) return;
       setState(() {
         _warehouses = warehouses;
         _styles = styles;
         _loadError = null;
       });
     } catch (error) {
-      if (!mounted) return;
-      _showSnackBar(error.toString());
+      if (!mounted || seq != _refreshRequestSeq) return;
+      _showErrorSnackBar(error);
     }
   }
 
@@ -130,6 +135,12 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     );
   }
 
+  void _showErrorSnackBar(Object error) {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    _showSnackBar(l10n.localizeInventoryError(error));
+  }
+
   Future<void> _stepSkuQuantity(SkuWithQuantity skuEntry, int step) async {
     try {
       await widget.inventoryService.stepSkuQuantity(
@@ -138,7 +149,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
       );
       await _refreshInventory();
     } catch (error) {
-      _showSnackBar(error.toString());
+      _showErrorSnackBar(error);
     }
   }
 
@@ -153,7 +164,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
       );
       await _refreshInventory();
     } catch (error) {
-      _showSnackBar(error.toString());
+      _showErrorSnackBar(error);
     }
   }
 
@@ -191,7 +202,9 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     }
     await _refreshInventory();
 
-    if (!mounted || last == null || outcome == null) return;
+    if (!mounted || last == null || outcome == null || !outcome.savedOnClose) {
+      return;
+    }
     final l10n = AppLocalizations.of(context)!;
     _showSnackBar(
       last.wasSkuMerged
@@ -227,7 +240,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
       await widget.inventoryService.softDeleteStyle(style.id);
       await _refreshInventory();
     } catch (error) {
-      _showSnackBar(error.toString());
+      _showErrorSnackBar(error);
     }
   }
 
@@ -262,7 +275,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
       await widget.inventoryService.softDeleteSku(skuEntry.sku.id);
       await _refreshInventory();
     } catch (error) {
-      _showSnackBar(error.toString());
+      _showErrorSnackBar(error);
     }
   }
 
@@ -307,7 +320,9 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
                 : _loadError != null
-                    ? Center(child: Text(_loadError!))
+                    ? Center(
+                        child: Text(l10n.localizeInventoryError(_loadError!)),
+                      )
                     : _buildBody(context, l10n, theme, colorScheme),
           ),
         ],
@@ -501,10 +516,10 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
 
     if (_styles.isEmpty) {
       return Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

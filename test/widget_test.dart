@@ -43,13 +43,19 @@ void main() {
         JiuMiInventoryApp(sessionFuture: completer.future),
       );
       completer.completeError(
-        const StorageBootstrapException('便携模式数据目录不可写'),
+        const StorageBootstrapException(
+          StorageBootstrapErrorCode.portableDirNotWritable,
+          path: r'D:\portable\data',
+        ),
       );
 
       await tester.pumpAndSettle();
 
       expect(find.text('启动失败'), findsOneWidget);
-      expect(find.text('便携模式数据目录不可写'), findsOneWidget);
+      expect(
+        find.textContaining('便携模式数据目录不可写（D:\\portable\\data）'),
+        findsOneWidget,
+      );
     },
   );
 }

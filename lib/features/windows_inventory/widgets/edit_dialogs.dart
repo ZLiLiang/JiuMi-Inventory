@@ -1,6 +1,6 @@
 import 'package:jiumi_inventory/data/database/app_database.dart';
-import 'package:jiumi_inventory/domain/inventory/inventory_exceptions.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
+import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:material_ui/material_ui.dart';
@@ -216,17 +216,12 @@ class _InventoryFormDialogState extends State<_InventoryFormDialog> {
       await widget.onSubmit();
       if (!mounted) return;
       Navigator.of(context).pop(true);
-    } on InventoryException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _isSaving = false;
-        _errorMessage = error.message;
-      });
     } catch (error) {
       if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
       setState(() {
         _isSaving = false;
-        _errorMessage = error.toString();
+        _errorMessage = l10n.localizeInventoryError(error);
       });
     }
   }

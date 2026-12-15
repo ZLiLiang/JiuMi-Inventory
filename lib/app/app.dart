@@ -2,6 +2,7 @@ import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/features/windows_inventory/windows_inventory_screen.dart';
+import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:material_ui/material_ui.dart';
@@ -75,10 +76,7 @@ class _BootstrapGate extends StatelessWidget {
         }
 
         if (snapshot.hasError) {
-          final error = snapshot.error;
-          final message = error is StorageBootstrapException
-              ? error.message
-              : error.toString();
+          final message = l10n.localizeBootstrapError(snapshot.error!);
           return Scaffold(
             appBar: AppBar(title: Text(l10n.bootstrapFailedTitle)),
             body: Center(

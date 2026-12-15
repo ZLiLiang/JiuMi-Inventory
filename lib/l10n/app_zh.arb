@@ -4,14 +4,6 @@
   "@appTitle": {
     "description": "Application display name"
   },
-  "defaultWarehouseAName": "仓库 A",
-  "@defaultWarehouseAName": {
-    "description": "Default seeded Warehouse A display name"
-  },
-  "defaultWarehouseBName": "仓库 B",
-  "@defaultWarehouseBName": {
-    "description": "Default seeded Warehouse B display name"
-  },
   "bootstrapInitializing": "正在初始化本地库存库…",
   "@bootstrapInitializing": {
     "description": "Loading text shown while initializing storage and database"
@@ -150,5 +142,94 @@
   "storageModeLabel": "存储模式",
   "featureComingSoonExport": "导出 Excel 功能将在后续版本接入。",
   "featureComingSoonLanSync": "局域网同步功能将在后续版本接入。",
-  "invalidQuantityError": "请输入大于等于 0 的整数"
+  "invalidQuantityError": "请输入大于等于 0 的整数",
+  "bootstrapErrorUnsupportedPlatform": "当前操作系统不受支持，仅支持 Windows 与 Android。",
+  "bootstrapErrorPortableDirCreateFailed": "便携模式数据目录无法创建（{path}）：{detail}。请检查目录写入权限。",
+  "@bootstrapErrorPortableDirCreateFailed": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "bootstrapErrorPortableDirNotWritable": "便携模式数据目录不可写（{path}）。请将程序放到有写入权限的目录后重试。",
+  "@bootstrapErrorPortableDirNotWritable": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "bootstrapErrorLocalAppDataUnavailable": "无法获取 Windows 本地应用数据目录（%LOCALAPPDATA%）。",
+  "bootstrapErrorAndroidStorageUnavailable": "无法获取 Android 应用私有存储目录。",
+  "bootstrapErrorLayoutDirInitFailed": "无法初始化数据目录（{path}）：{detail}",
+  "@bootstrapErrorLayoutDirInitFailed": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "inventoryErrorItemCodeRequired": "货号不能为空",
+  "inventoryErrorColorRequired": "颜色不能为空",
+  "inventoryErrorSizeRequired": "码数不能为空",
+  "inventoryErrorNegativeQuantity": "数量不能小于 0",
+  "inventoryErrorWarehouseNameRequired": "仓库名称不能为空",
+  "inventoryErrorWarehouseNotFound": "指定的仓库不存在",
+  "inventoryErrorDefaultWarehouseNotFound": "未找到默认仓库",
+  "inventoryErrorStyleNotFound": "指定的货号不存在或已删除",
+  "inventoryErrorSkuNotFound": "指定的规格不存在或已删除",
+  "inventoryErrorSkuParentStyleNotFound": "该规格所属的货号不存在或已删除",
+  "inventoryErrorStyleDeletedConflict": "当前仓库曾删除过货号「{itemCode}」，无法直接改名冲突，请更换货号或重新登记恢复",
+  "@inventoryErrorStyleDeletedConflict": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      }
+    }
+  },
+  "inventoryErrorStyleAlreadyExists": "当前仓库已存在货号「{itemCode}」，无法重复命名",
+  "@inventoryErrorStyleAlreadyExists": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      }
+    }
+  },
+  "inventoryErrorSkuDeletedConflict": "该货号下曾删除过「{color} / {size}」规格，无法直接改名冲突，请更换名称或重新登记恢复",
+  "@inventoryErrorSkuDeletedConflict": {
+    "placeholders": {
+      "color": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "inventoryErrorSkuAlreadyExists": "该货号下已存在「{color} / {size}」规格，无法重复命名",
+  "@inventoryErrorSkuAlreadyExists": {
+    "placeholders": {
+      "color": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "inventoryErrorWarehouseNameConflict": "已存在同名仓库「{warehouseName}」",
+  "@inventoryErrorWarehouseNameConflict": {
+    "placeholders": {
+      "warehouseName": {
+        "type": "String"
+      }
+    }
+  }
 }

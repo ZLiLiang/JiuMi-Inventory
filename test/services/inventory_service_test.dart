@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' show OrderingTerm;
+import 'package:drift/drift.dart' show OrderingTerm, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
@@ -164,6 +164,35 @@ void main() {
         expect(detail.skus.first.onHandQuantity, 10);
       });
 
+      test('merging an existing active SKU with quantity 0 writes no zero-delta movement', () async {
+        final first = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'M',
+          quantity: 5,
+        );
+
+        clock.advance(const Duration(seconds: 5));
+        final zeroMerge = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'm',
+          quantity: 0,
+        );
+
+        expect(zeroMerge.skuId, first.skuId);
+        expect(zeroMerge.wasSkuMerged, isTrue);
+        expect(zeroMerge.delta, 0);
+        expect(zeroMerge.onHandQuantity, 5);
+
+        final movements = await (db.select(db.stockMovements)
+              ..where((t) => t.skuId.equals(first.skuId)))
+            .get();
+        expect(movements.map((m) => m.delta).toList(), [5]);
+      });
+
       test('keeps Warehouse A and Warehouse B completely isolated for identical item codes', () async {
         final inA = await service.registerStock(
           warehouseId: WarehouseIds.warehouseA,
@@ -198,7 +227,7 @@ void main() {
         expect(stylesB.first.skus.single.onHandQuantity, 2);
       });
 
-      test('rejects blank fields, negative quantity, and unknown warehouse with Chinese errors', () async {
+      test('rejects blank fields, negative quantity, and unknown warehouse with typed error codes', () async {
         await expectLater(
           service.registerStock(
             warehouseId: WarehouseIds.warehouseA,
@@ -207,7 +236,13 @@ void main() {
             size: 'M',
             quantity: 1,
           ),
-          throwsA(isA<InventoryValidationException>()),
+          throwsA(
+            isA<InventoryValidationException>().having(
+              (e) => e.code,
+              'code',
+              InventoryErrorCode.itemCodeRequired,
+            ),
+          ),
         );
 
         await expectLater(
@@ -218,7 +253,13 @@ void main() {
             size: 'M',
             quantity: 1,
           ),
-          throwsA(isA<InventoryValidationException>()),
+          throwsA(
+            isA<InventoryValidationException>().having(
+              (e) => e.code,
+              'code',
+              InventoryErrorCode.colorRequired,
+            ),
+          ),
         );
 
         await expectLater(
@@ -229,7 +270,13 @@ void main() {
             size: '',
             quantity: 1,
           ),
-          throwsA(isA<InventoryValidationException>()),
+          throwsA(
+            isA<InventoryValidationException>().having(
+              (e) => e.code,
+              'code',
+              InventoryErrorCode.sizeRequired,
+            ),
+          ),
         );
 
         await expectLater(
@@ -240,7 +287,13 @@ void main() {
             size: 'M',
             quantity: -1,
           ),
-          throwsA(isA<InventoryValidationException>()),
+          throwsA(
+            isA<InventoryValidationException>().having(
+              (e) => e.code,
+              'code',
+              InventoryErrorCode.negativeQuantity,
+            ),
+          ),
         );
 
         await expectLater(
@@ -251,7 +304,13 @@ void main() {
             size: 'M',
             quantity: 1,
           ),
-          throwsA(isA<InventoryNotFoundException>()),
+          throwsA(
+            isA<InventoryNotFoundException>().having(
+              (e) => e.code,
+              'code',
+              InventoryErrorCode.warehouseNotFound,
+            ),
+          ),
         );
       });
     });
@@ -354,15 +413,17 @@ void main() {
           quantity: 1,
         );
 
-        // Renaming s1 to s2's item code (even in fullwidth) must fail with Chinese conflict error.
+        // Renaming s1 to s2's item code (even in fullwidth) must fail with typed conflict error.
         await expectLater(
           service.updateStyle(styleId: s1.styleId, itemCode: '　６１１３ '),
           throwsA(
-            isA<InventoryConflictException>().having(
-              (e) => e.message,
-              'message',
-              contains('6113'),
-            ),
+            isA<InventoryConflictException>()
+                .having(
+                  (e) => e.code,
+                  'code',
+                  InventoryErrorCode.styleAlreadyExists,
+                )
+                .having((e) => e.itemCode, 'itemCode', '6113'),
           ),
         );
 
@@ -405,11 +466,14 @@ void main() {
         await expectLater(
           service.updateSku(skuId: sku2.skuId, size: ' m '),
           throwsA(
-            isA<InventoryConflictException>().having(
-              (e) => e.message,
-              'message',
-              contains('已存在'),
-            ),
+            isA<InventoryConflictException>()
+                .having(
+                  (e) => e.code,
+                  'code',
+                  InventoryErrorCode.skuAlreadyExists,
+                )
+                .having((e) => e.color, 'color', '黑色')
+                .having((e) => e.size, 'size', 'M'),
           ),
         );
 
@@ -426,6 +490,60 @@ void main() {
         expect(
           detail!.skus.firstWhere((s) => s.sku.id == sku2.skuId).onHandQuantity,
           6,
+        );
+      });
+
+      test('blocks renaming Style or SKU onto a soft-deleted tombstone key', () async {
+        final activeStyle = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'M',
+          quantity: 3,
+        );
+        final deletedStyle = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6113',
+          color: '黑色',
+          size: 'M',
+          quantity: 2,
+        );
+        final deletedSku = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'L',
+          quantity: 1,
+        );
+
+        await service.softDeleteStyle(deletedStyle.styleId);
+        await service.softDeleteSku(deletedSku.skuId);
+
+        await expectLater(
+          service.updateStyle(styleId: activeStyle.styleId, itemCode: '6113'),
+          throwsA(
+            isA<InventoryConflictException>()
+                .having(
+                  (e) => e.code,
+                  'code',
+                  InventoryErrorCode.styleDeletedConflict,
+                )
+                .having((e) => e.itemCode, 'itemCode', '6113'),
+          ),
+        );
+
+        await expectLater(
+          service.updateSku(skuId: activeStyle.skuId, size: 'L'),
+          throwsA(
+            isA<InventoryConflictException>()
+                .having(
+                  (e) => e.code,
+                  'code',
+                  InventoryErrorCode.skuDeletedConflict,
+                )
+                .having((e) => e.color, 'color', '黑色')
+                .having((e) => e.size, 'size', 'L'),
+          ),
         );
       });
     });
@@ -554,6 +672,49 @@ void main() {
 
         final all = await service.listWarehouses();
         expect(all.where((w) => w.isDefault == 1), hasLength(1));
+      });
+
+      test('rejects blank warehouse name and unknown warehouse id for rename and setDefault', () async {
+        const unknownId = '01900000-0000-7000-8000-999999999999';
+
+        await expectLater(
+          service.renameWarehouse(
+            warehouseId: WarehouseIds.warehouseA,
+            name: '   ',
+          ),
+          throwsA(
+            isA<InventoryValidationException>().having(
+              (e) => e.code,
+              'code',
+              InventoryErrorCode.warehouseNameRequired,
+            ),
+          ),
+        );
+
+        await expectLater(
+          service.renameWarehouse(
+            warehouseId: unknownId,
+            name: '新仓库',
+          ),
+          throwsA(
+            isA<InventoryNotFoundException>().having(
+              (e) => e.code,
+              'code',
+              InventoryErrorCode.warehouseNotFound,
+            ),
+          ),
+        );
+
+        await expectLater(
+          service.setDefaultWarehouse(unknownId),
+          throwsA(
+            isA<InventoryNotFoundException>().having(
+              (e) => e.code,
+              'code',
+              InventoryErrorCode.warehouseNotFound,
+            ),
+          ),
+        );
       });
     });
 
@@ -753,6 +914,46 @@ void main() {
         expect(recovered.onHandQuantity, 5);
         expect(recovered.delta, 7);
         expect(recovered.movementRecorded, isTrue);
+      });
+
+      test('rejects quantity updates when parent Style is soft-deleted even if SKU row is active', () async {
+        final reg = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'M',
+          quantity: 5,
+        );
+
+        // Simulate an orphaned active SKU under a soft-deleted parent Style.
+        await (db.update(db.styles)..where((t) => t.id.equals(reg.styleId)))
+            .write(
+          StylesCompanion(
+            deletedAt: Value(clock.nowUtcEpochMs()),
+          ),
+        );
+
+        await expectLater(
+          service.setSkuQuantity(skuId: reg.skuId, targetQuantity: 10),
+          throwsA(
+            isA<InventoryNotFoundException>().having(
+              (e) => e.code,
+              'code',
+              InventoryErrorCode.skuParentStyleNotFound,
+            ),
+          ),
+        );
+
+        await expectLater(
+          service.stepSkuQuantity(skuId: reg.skuId, step: 1),
+          throwsA(
+            isA<InventoryNotFoundException>().having(
+              (e) => e.code,
+              'code',
+              InventoryErrorCode.skuParentStyleNotFound,
+            ),
+          ),
+        );
       });
     });
 

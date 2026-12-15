@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
-import 'package:jiumi_inventory/domain/inventory/inventory_exceptions.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
+import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,10 +11,12 @@ class RegisterStockDialogResult {
   const RegisterStockDialogResult({
     required this.lastResult,
     required this.anySaved,
+    this.savedOnClose = false,
   });
 
   final RegisterStockResult? lastResult;
   final bool anySaved;
+  final bool savedOnClose;
 }
 
 class RegisterStockDialog extends StatefulWidget {
@@ -216,13 +218,17 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
     });
 
     try {
+      final noteToSubmit =
+          !_noteEditedManually && _noteController.text.trim().isEmpty
+              ? null
+              : _noteController.text;
       final result = await widget.inventoryService.registerStock(
         warehouseId: _selectedWarehouseId,
         itemCode: _itemCodeController.text,
         color: _colorController.text,
         size: _sizeController.text,
         quantity: quantity,
-        note: _noteController.text,
+        note: noteToSubmit,
       );
       if (!mounted) return;
 
@@ -235,6 +241,7 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
           RegisterStockDialogResult(
             lastResult: result,
             anySaved: true,
+            savedOnClose: true,
           ),
         );
         return;
@@ -259,17 +266,11 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
       if (mounted) {
         _sizeFocusNode.requestFocus();
       }
-    } on InventoryException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _isSubmitting = false;
-        _errorMessage = error.message;
-      });
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
-        _errorMessage = error.toString();
+        _errorMessage = l10n.localizeInventoryError(error);
       });
     }
   }
