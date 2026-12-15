@@ -4,6 +4,7 @@ import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/dimension_normalizer.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_exceptions.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/domain/inventory/natural_sorter.dart';
 import 'package:jiumi_inventory/domain/inventory/size_sorter.dart';
 import 'package:uuid/data.dart';
 import 'package:uuid/uuid.dart';
@@ -233,6 +234,118 @@ class InventoryService {
     });
   }
 
+  /// Sets an active SKU's On-Hand Quantity directly to [targetQuantity] (>= 0).
+  ///
+  /// Computes `delta = targetQuantity - currentQty` and appends a single
+  /// immutable `stock_movements` row only when `delta != 0`. Setting quantity
+  /// to `0` keeps the SKU active under its Style.
+  Future<SkuQuantityChangeResult> setSkuQuantity({
+    required String skuId,
+    required int targetQuantity,
+  }) async {
+    if (targetQuantity < 0) {
+      throw const InventoryValidationException('数量不能小于 0');
+    }
+
+    final now = _clock.nowUtcEpochMs();
+
+    return _db.transaction(() async {
+      await _requireActiveSkuWithActiveStyle(skuId);
+      final currentQty = await _getSkuOnHandQuantity(skuId);
+      final delta = targetQuantity - currentQty;
+
+      if (delta != 0) {
+        await _db.into(_db.stockMovements).insert(
+              StockMovementsCompanion.insert(
+                id: _nextUuidV7(now),
+                skuId: skuId,
+                delta: delta,
+                deviceId: _deviceId,
+                createdAt: now,
+              ),
+            );
+      }
+
+      return SkuQuantityChangeResult(
+        skuId: skuId,
+        previousQuantity: currentQty,
+        onHandQuantity: targetQuantity,
+        delta: delta,
+        movementRecorded: delta != 0,
+      );
+    });
+  }
+
+  /// Adjusts an active SKU's On-Hand Quantity by [step] (typically `+1` or `-1`).
+  ///
+  /// Decrements floor at `0` so inline `−` clicks never drive quantity negative;
+  /// if the SKU is already `<= 0` (e.g. `0` or negative after offline sync),
+  /// negative steps are a no-op and write no `stock_movements` row.
+  Future<SkuQuantityChangeResult> stepSkuQuantity({
+    required String skuId,
+    required int step,
+  }) async {
+    final now = _clock.nowUtcEpochMs();
+
+    return _db.transaction(() async {
+      await _requireActiveSkuWithActiveStyle(skuId);
+      final currentQty = await _getSkuOnHandQuantity(skuId);
+
+      late final int targetQuantity;
+      if (step < 0) {
+        if (currentQty <= 0) {
+          targetQuantity = currentQty;
+        } else {
+          final candidate = currentQty + step;
+          targetQuantity = candidate < 0 ? 0 : candidate;
+        }
+      } else {
+        targetQuantity = currentQty + step;
+      }
+
+      final delta = targetQuantity - currentQty;
+      if (delta != 0) {
+        await _db.into(_db.stockMovements).insert(
+              StockMovementsCompanion.insert(
+                id: _nextUuidV7(now),
+                skuId: skuId,
+                delta: delta,
+                deviceId: _deviceId,
+                createdAt: now,
+              ),
+            );
+      }
+
+      return SkuQuantityChangeResult(
+        skuId: skuId,
+        previousQuantity: currentQty,
+        onHandQuantity: targetQuantity,
+        delta: delta,
+        movementRecorded: delta != 0,
+      );
+    });
+  }
+
+  Future<SkusData> _requireActiveSkuWithActiveStyle(String skuId) async {
+    final existing = await (_db.select(_db.skus)
+          ..where((t) => t.id.equals(skuId) & t.deletedAt.isNull()))
+        .getSingleOrNull();
+    if (existing == null) {
+      throw const InventoryNotFoundException('指定的规格不存在或已删除');
+    }
+
+    final parentStyle = await (_db.select(_db.styles)
+          ..where(
+            (t) => t.id.equals(existing.styleId) & t.deletedAt.isNull(),
+          ))
+        .getSingleOrNull();
+    if (parentStyle == null) {
+      throw const InventoryNotFoundException('该规格所属的货号不存在或已删除');
+    }
+
+    return existing;
+  }
+
   /// Returns an active Style and its sorted active SKUs with On-Hand Quantities,
   /// or `null` if not found or soft-deleted.
   Future<StyleDetail?> getStyleDetail(String styleId) async {
@@ -246,22 +359,114 @@ class InventoryService {
     return StyleDetail(style: style, skus: skus, totalQuantity: total);
   }
 
-  /// Lists all active Styles in [warehouseId] with their sorted active SKUs.
-  Future<List<StyleDetail>> listActiveStyles(String warehouseId) async {
+  /// Lists active Styles and SKUs in [warehouseId] aggregated with On-Hand
+  /// Quantities, ordered by total quantity descending (ties broken by Item Code
+  /// natural order) and SKUs ordered by Color natural order then Size natural
+  /// order.
+  ///
+  /// When [query] is provided, performs space-tokenized cross-field AND search
+  /// across Style `itemCode`, Style `note`, SKU `color`, and SKU `size`.
+  Future<List<StyleDetail>> listWarehouseInventory({
+    required String warehouseId,
+    String query = '',
+  }) async {
     final styles = await (_db.select(_db.styles)
           ..where(
             (t) => t.warehouseId.equals(warehouseId) & t.deletedAt.isNull(),
-          )
-          ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)]))
+          ))
         .get();
+    if (styles.isEmpty) return const [];
+
+    final skuRows = await _db.customSelect(
+      '''
+      SELECT
+        s.id,
+        s.style_id,
+        s.color,
+        s.color_norm,
+        s.size,
+        s.size_norm,
+        s.created_at,
+        s.updated_at,
+        s.updated_by_device_id,
+        s.deleted_at,
+        COALESCE(SUM(m.delta), 0) AS qty
+      FROM skus s
+      INNER JOIN styles st ON st.id = s.style_id
+      LEFT JOIN stock_movements m ON m.sku_id = s.id
+      WHERE st.warehouse_id = ? AND st.deleted_at IS NULL AND s.deleted_at IS NULL
+      GROUP BY s.id
+      ''',
+      variables: [Variable.withString(warehouseId)],
+      readsFrom: {_db.styles, _db.skus, _db.stockMovements},
+    ).get();
+
+    final skusByStyle = <String, List<SkuWithQuantity>>{};
+    for (final row in skuRows) {
+      final item = _mapSkuWithQuantityRow(row);
+      skusByStyle.putIfAbsent(item.sku.styleId, () => []).add(item);
+    }
+
+    final normalizedQuery = DimensionNormalizer.normalizeQueryToken(query);
+    final tokens = normalizedQuery.isEmpty
+        ? const <String>[]
+        : normalizedQuery.split(' ');
 
     final details = <StyleDetail>[];
     for (final style in styles) {
-      final skus = await _loadActiveSkusWithQuantities(style.id);
-      final total = skus.fold<int>(0, (sum, item) => sum + item.onHandQuantity);
-      details.add(StyleDetail(style: style, skus: skus, totalQuantity: total));
+      final allSkus = skusByStyle[style.id] ?? <SkuWithQuantity>[];
+      late final List<SkuWithQuantity> matchedSkus;
+
+      if (tokens.isEmpty) {
+        matchedSkus = List<SkuWithQuantity>.of(allSkus);
+      } else {
+        final noteNorm = style.note == null
+            ? ''
+            : DimensionNormalizer.normalizeQueryToken(style.note!);
+        final remainingTokens = tokens
+            .where(
+              (token) =>
+                  !style.itemCodeNorm.contains(token) &&
+                  !noteNorm.contains(token),
+            )
+            .toList();
+
+        if (remainingTokens.isEmpty) {
+          matchedSkus = List<SkuWithQuantity>.of(allSkus);
+        } else {
+          matchedSkus = allSkus.where((item) {
+            return remainingTokens.every(
+              (token) =>
+                  item.sku.colorNorm.contains(token) ||
+                  item.sku.sizeNorm.contains(token),
+            );
+          }).toList();
+          if (matchedSkus.isEmpty) continue;
+        }
+      }
+
+      _sortSkusNaturally(matchedSkus);
+      final total = matchedSkus.fold<int>(
+        0,
+        (sum, item) => sum + item.onHandQuantity,
+      );
+      details.add(
+        StyleDetail(style: style, skus: matchedSkus, totalQuantity: total),
+      );
     }
+
+    details.sort((a, b) {
+      final qtyCmp = b.totalQuantity.compareTo(a.totalQuantity);
+      if (qtyCmp != 0) return qtyCmp;
+      return NaturalSorter.compare(a.style.itemCodeNorm, b.style.itemCodeNorm);
+    });
+
     return details;
+  }
+
+  /// Lists all active Styles in [warehouseId] with their sorted active SKUs.
+  Future<List<StyleDetail>> listActiveStyles(String warehouseId) {
+    return listWarehouseInventory(warehouseId: warehouseId);
   }
 
   /// Finds an active Style in [warehouseId] matching the normalized [itemCode].
@@ -725,32 +930,36 @@ class InventoryService {
       readsFrom: {_db.skus, _db.stockMovements},
     ).get();
 
-    final items = rows.map((row) {
-      final sku = SkusData(
-        id: row.read<String>('id'),
-        styleId: row.read<String>('style_id'),
-        color: row.read<String>('color'),
-        colorNorm: row.read<String>('color_norm'),
-        size: row.read<String>('size'),
-        sizeNorm: row.read<String>('size_norm'),
-        createdAt: row.read<int>('created_at'),
-        updatedAt: row.read<int>('updated_at'),
-        updatedByDeviceId: row.read<String>('updated_by_device_id'),
-        deletedAt: row.readNullable<int>('deleted_at'),
-      );
-      return SkuWithQuantity(
-        sku: sku,
-        onHandQuantity: row.read<int>('qty'),
-      );
-    }).toList();
+    final items = rows.map(_mapSkuWithQuantityRow).toList();
+    _sortSkusNaturally(items);
+    return items;
+  }
 
+  SkuWithQuantity _mapSkuWithQuantityRow(QueryRow row) {
+    final sku = SkusData(
+      id: row.read<String>('id'),
+      styleId: row.read<String>('style_id'),
+      color: row.read<String>('color'),
+      colorNorm: row.read<String>('color_norm'),
+      size: row.read<String>('size'),
+      sizeNorm: row.read<String>('size_norm'),
+      createdAt: row.read<int>('created_at'),
+      updatedAt: row.read<int>('updated_at'),
+      updatedByDeviceId: row.read<String>('updated_by_device_id'),
+      deletedAt: row.readNullable<int>('deleted_at'),
+    );
+    return SkuWithQuantity(
+      sku: sku,
+      onHandQuantity: row.read<int>('qty'),
+    );
+  }
+
+  void _sortSkusNaturally(List<SkuWithQuantity> items) {
     items.sort((a, b) {
-      final colorCmp = a.sku.colorNorm.compareTo(b.sku.colorNorm);
+      final colorCmp = NaturalSorter.compare(a.sku.colorNorm, b.sku.colorNorm);
       if (colorCmp != 0) return colorCmp;
       return SizeSorter.compare(a.sku.size, b.sku.size);
     });
-
-    return items;
   }
 }
 
