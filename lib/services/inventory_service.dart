@@ -51,21 +51,29 @@ class InventoryService {
   }) async {
     final normItemCode = DimensionNormalizer.normalizeItemCode(itemCode);
     if (normItemCode.isEmpty) {
-      throw const InventoryValidationException('货号不能为空');
+      throw const InventoryValidationException(
+        InventoryErrorCode.itemCodeRequired,
+      );
     }
 
     final normColor = DimensionNormalizer.normalizeColor(color);
     if (normColor.isEmpty) {
-      throw const InventoryValidationException('颜色不能为空');
+      throw const InventoryValidationException(
+        InventoryErrorCode.colorRequired,
+      );
     }
 
     final normSize = DimensionNormalizer.normalizeSize(size);
     if (normSize.isEmpty) {
-      throw const InventoryValidationException('码数不能为空');
+      throw const InventoryValidationException(
+        InventoryErrorCode.sizeRequired,
+      );
     }
 
     if (quantity < 0) {
-      throw const InventoryValidationException('数量不能小于 0');
+      throw const InventoryValidationException(
+        InventoryErrorCode.negativeQuantity,
+      );
     }
 
     final now = _clock.nowUtcEpochMs();
@@ -75,7 +83,9 @@ class InventoryService {
             ..where((t) => t.id.equals(warehouseId)))
           .getSingleOrNull();
       if (warehouse == null) {
-        throw const InventoryNotFoundException('指定的仓库不存在');
+        throw const InventoryNotFoundException(
+          InventoryErrorCode.warehouseNotFound,
+        );
       }
 
       // 1. Find or create/restore Style in this warehouse.
@@ -244,7 +254,9 @@ class InventoryService {
     required int targetQuantity,
   }) async {
     if (targetQuantity < 0) {
-      throw const InventoryValidationException('数量不能小于 0');
+      throw const InventoryValidationException(
+        InventoryErrorCode.negativeQuantity,
+      );
     }
 
     return _updateSkuQuantity(skuId, (_) => targetQuantity);
@@ -310,7 +322,7 @@ class InventoryService {
           ..where((t) => t.id.equals(skuId) & t.deletedAt.isNull()))
         .getSingleOrNull();
     if (existing == null) {
-      throw const InventoryNotFoundException('指定的规格不存在或已删除');
+      throw const InventoryNotFoundException(InventoryErrorCode.skuNotFound);
     }
 
     final parentStyle = await (_db.select(_db.styles)
@@ -319,7 +331,9 @@ class InventoryService {
           ))
         .getSingleOrNull();
     if (parentStyle == null) {
-      throw const InventoryNotFoundException('该规格所属的货号不存在或已删除');
+      throw const InventoryNotFoundException(
+        InventoryErrorCode.skuParentStyleNotFound,
+      );
     }
 
     return existing;
@@ -576,7 +590,9 @@ class InventoryService {
             ..where((t) => t.id.equals(styleId) & t.deletedAt.isNull()))
           .getSingleOrNull();
       if (existing == null) {
-        throw const InventoryNotFoundException('指定的货号不存在或已删除');
+        throw const InventoryNotFoundException(
+          InventoryErrorCode.styleNotFound,
+        );
       }
 
       var newItemCode = existing.itemCode;
@@ -585,7 +601,9 @@ class InventoryService {
       if (itemCode != null) {
         final norm = DimensionNormalizer.normalizeItemCode(itemCode);
         if (norm.isEmpty) {
-          throw const InventoryValidationException('货号不能为空');
+          throw const InventoryValidationException(
+            InventoryErrorCode.itemCodeRequired,
+          );
         }
         final conflict = await (_db.select(_db.styles)
               ..where(
@@ -598,11 +616,13 @@ class InventoryService {
         if (conflict != null) {
           if (conflict.deletedAt != null) {
             throw InventoryConflictException(
-              '当前仓库曾删除过货号「${norm.display}」，无法直接改名冲突，请更换货号或重新登记恢复',
+              InventoryErrorCode.styleDeletedConflict,
+              itemCode: norm.display,
             );
           }
           throw InventoryConflictException(
-            '当前仓库已存在货号「${norm.display}」，无法重复命名',
+            InventoryErrorCode.styleAlreadyExists,
+            itemCode: norm.display,
           );
         }
         newItemCode = norm.display;
@@ -644,7 +664,9 @@ class InventoryService {
       if (color != null) {
         final normColor = DimensionNormalizer.normalizeColor(color);
         if (normColor.isEmpty) {
-          throw const InventoryValidationException('颜色不能为空');
+          throw const InventoryValidationException(
+            InventoryErrorCode.colorRequired,
+          );
         }
         newColor = normColor.display;
         newColorNorm = normColor.norm;
@@ -655,7 +677,9 @@ class InventoryService {
       if (size != null) {
         final normSize = DimensionNormalizer.normalizeSize(size);
         if (normSize.isEmpty) {
-          throw const InventoryValidationException('码数不能为空');
+          throw const InventoryValidationException(
+            InventoryErrorCode.sizeRequired,
+          );
         }
         newSize = normSize.display;
         newSizeNorm = normSize.norm;
@@ -673,11 +697,15 @@ class InventoryService {
       if (conflict != null) {
         if (conflict.deletedAt != null) {
           throw InventoryConflictException(
-            '该货号下曾删除过「$newColor / $newSize」规格，无法直接改名冲突，请更换名称或重新登记恢复',
+            InventoryErrorCode.skuDeletedConflict,
+            color: newColor,
+            size: newSize,
           );
         }
         throw InventoryConflictException(
-          '该货号下已存在「$newColor / $newSize」规格，无法重复命名',
+          InventoryErrorCode.skuAlreadyExists,
+          color: newColor,
+          size: newSize,
         );
       }
 
@@ -707,7 +735,7 @@ class InventoryService {
             ..where((t) => t.id.equals(skuId)))
           .getSingleOrNull();
       if (existing == null) {
-        throw const InventoryNotFoundException('指定的规格不存在');
+        throw const InventoryNotFoundException(InventoryErrorCode.skuNotFound);
       }
       if (existing.deletedAt != null) return;
 
@@ -730,7 +758,9 @@ class InventoryService {
             ..where((t) => t.id.equals(styleId)))
           .getSingleOrNull();
       if (existing == null) {
-        throw const InventoryNotFoundException('指定的货号不存在');
+        throw const InventoryNotFoundException(
+          InventoryErrorCode.styleNotFound,
+        );
       }
 
       if (existing.deletedAt == null) {
@@ -769,7 +799,9 @@ class InventoryService {
           ..where((t) => t.isDefault.equals(1)))
         .getSingleOrNull();
     if (warehouse == null) {
-      throw const InventoryNotFoundException('未找到默认仓库');
+      throw const InventoryNotFoundException(
+        InventoryErrorCode.defaultWarehouseNotFound,
+      );
     }
     return warehouse;
   }
@@ -781,7 +813,9 @@ class InventoryService {
   }) async {
     final norm = DimensionNormalizer.normalizeWarehouseName(name);
     if (norm.isEmpty) {
-      throw const InventoryValidationException('仓库名称不能为空');
+      throw const InventoryValidationException(
+        InventoryErrorCode.warehouseNameRequired,
+      );
     }
 
     final now = _clock.nowUtcEpochMs();
@@ -790,7 +824,9 @@ class InventoryService {
       final all = await _db.listWarehouses();
       final target = all.where((w) => w.id == warehouseId).firstOrNull;
       if (target == null) {
-        throw const InventoryNotFoundException('指定的仓库不存在');
+        throw const InventoryNotFoundException(
+          InventoryErrorCode.warehouseNotFound,
+        );
       }
 
       final duplicate = all.any(
@@ -800,7 +836,10 @@ class InventoryService {
                 norm.norm,
       );
       if (duplicate) {
-        throw InventoryConflictException('已存在同名仓库「${norm.display}」');
+        throw InventoryConflictException(
+          InventoryErrorCode.warehouseNameConflict,
+          warehouseName: norm.display,
+        );
       }
 
       await (_db.update(_db.warehouses)
@@ -828,7 +867,9 @@ class InventoryService {
             ..where((t) => t.id.equals(warehouseId)))
           .getSingleOrNull();
       if (target == null) {
-        throw const InventoryNotFoundException('指定的仓库不存在');
+        throw const InventoryNotFoundException(
+          InventoryErrorCode.warehouseNotFound,
+        );
       }
       if (target.isDefault == 1) {
         return target;

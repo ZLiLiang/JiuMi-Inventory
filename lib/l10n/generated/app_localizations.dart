@@ -97,18 +97,6 @@ abstract class AppLocalizations {
   /// **'久米库存本'**
   String get appTitle;
 
-  /// Default seeded Warehouse A display name
-  ///
-  /// In zh, this message translates to:
-  /// **'仓库 A'**
-  String get defaultWarehouseAName;
-
-  /// Default seeded Warehouse B display name
-  ///
-  /// In zh, this message translates to:
-  /// **'仓库 B'**
-  String get defaultWarehouseBName;
-
   /// Loading text shown while initializing storage and database
   ///
   /// In zh, this message translates to:
@@ -504,6 +492,132 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'请输入大于等于 0 的整数'**
   String get invalidQuantityError;
+
+  /// No description provided for @bootstrapErrorUnsupportedPlatform.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前操作系统不受支持，仅支持 Windows 与 Android。'**
+  String get bootstrapErrorUnsupportedPlatform;
+
+  /// No description provided for @bootstrapErrorPortableDirCreateFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'便携模式数据目录无法创建（{path}）：{detail}。请检查目录写入权限。'**
+  String bootstrapErrorPortableDirCreateFailed(String path, String detail);
+
+  /// No description provided for @bootstrapErrorPortableDirNotWritable.
+  ///
+  /// In zh, this message translates to:
+  /// **'便携模式数据目录不可写（{path}）。请将程序放到有写入权限的目录后重试。'**
+  String bootstrapErrorPortableDirNotWritable(String path);
+
+  /// No description provided for @bootstrapErrorLocalAppDataUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法获取 Windows 本地应用数据目录（%LOCALAPPDATA%）。'**
+  String get bootstrapErrorLocalAppDataUnavailable;
+
+  /// No description provided for @bootstrapErrorAndroidStorageUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法获取 Android 应用私有存储目录。'**
+  String get bootstrapErrorAndroidStorageUnavailable;
+
+  /// No description provided for @bootstrapErrorLayoutDirInitFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法初始化数据目录（{path}）：{detail}'**
+  String bootstrapErrorLayoutDirInitFailed(String path, String detail);
+
+  /// No description provided for @inventoryErrorItemCodeRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'货号不能为空'**
+  String get inventoryErrorItemCodeRequired;
+
+  /// No description provided for @inventoryErrorColorRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'颜色不能为空'**
+  String get inventoryErrorColorRequired;
+
+  /// No description provided for @inventoryErrorSizeRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'码数不能为空'**
+  String get inventoryErrorSizeRequired;
+
+  /// No description provided for @inventoryErrorNegativeQuantity.
+  ///
+  /// In zh, this message translates to:
+  /// **'数量不能小于 0'**
+  String get inventoryErrorNegativeQuantity;
+
+  /// No description provided for @inventoryErrorWarehouseNameRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'仓库名称不能为空'**
+  String get inventoryErrorWarehouseNameRequired;
+
+  /// No description provided for @inventoryErrorWarehouseNotFound.
+  ///
+  /// In zh, this message translates to:
+  /// **'指定的仓库不存在'**
+  String get inventoryErrorWarehouseNotFound;
+
+  /// No description provided for @inventoryErrorDefaultWarehouseNotFound.
+  ///
+  /// In zh, this message translates to:
+  /// **'未找到默认仓库'**
+  String get inventoryErrorDefaultWarehouseNotFound;
+
+  /// No description provided for @inventoryErrorStyleNotFound.
+  ///
+  /// In zh, this message translates to:
+  /// **'指定的货号不存在或已删除'**
+  String get inventoryErrorStyleNotFound;
+
+  /// No description provided for @inventoryErrorSkuNotFound.
+  ///
+  /// In zh, this message translates to:
+  /// **'指定的规格不存在或已删除'**
+  String get inventoryErrorSkuNotFound;
+
+  /// No description provided for @inventoryErrorSkuParentStyleNotFound.
+  ///
+  /// In zh, this message translates to:
+  /// **'该规格所属的货号不存在或已删除'**
+  String get inventoryErrorSkuParentStyleNotFound;
+
+  /// No description provided for @inventoryErrorStyleDeletedConflict.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前仓库曾删除过货号「{itemCode}」，无法直接改名冲突，请更换货号或重新登记恢复'**
+  String inventoryErrorStyleDeletedConflict(String itemCode);
+
+  /// No description provided for @inventoryErrorStyleAlreadyExists.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前仓库已存在货号「{itemCode}」，无法重复命名'**
+  String inventoryErrorStyleAlreadyExists(String itemCode);
+
+  /// No description provided for @inventoryErrorSkuDeletedConflict.
+  ///
+  /// In zh, this message translates to:
+  /// **'该货号下曾删除过「{color} / {size}」规格，无法直接改名冲突，请更换名称或重新登记恢复'**
+  String inventoryErrorSkuDeletedConflict(String color, String size);
+
+  /// No description provided for @inventoryErrorSkuAlreadyExists.
+  ///
+  /// In zh, this message translates to:
+  /// **'该货号下已存在「{color} / {size}」规格，无法重复命名'**
+  String inventoryErrorSkuAlreadyExists(String color, String size);
+
+  /// No description provided for @inventoryErrorWarehouseNameConflict.
+  ///
+  /// In zh, this message translates to:
+  /// **'已存在同名仓库「{warehouseName}」'**
+  String inventoryErrorWarehouseNameConflict(String warehouseName);
 }
 
 class _AppLocalizationsDelegate

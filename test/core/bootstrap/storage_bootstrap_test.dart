@@ -129,7 +129,7 @@ void main() {
     );
 
     test(
-      'Windows portable mode fails fast with a clear Chinese error when ./data is not writable instead of falling back to %LOCALAPPDATA%',
+      'Windows portable mode fails fast with typed error when ./data is not writable instead of falling back to %LOCALAPPDATA%',
       () async {
         final exeDir = p.join(tempRoot.path, 'readonly_portable');
         final localAppData = p.join(tempRoot.path, 'local_app_data');
@@ -153,11 +153,13 @@ void main() {
         await expectLater(
           bootstrap.initialize(),
           throwsA(
-            isA<StorageBootstrapException>().having(
-              (e) => e.message,
-              'message',
-              contains('便携模式'),
-            ),
+            isA<StorageBootstrapException>()
+                .having(
+                  (e) => e.code,
+                  'code',
+                  StorageBootstrapErrorCode.portableDirNotWritable,
+                )
+                .having((e) => e.path, 'path', portableRoot),
           ),
         );
         expect(
@@ -191,6 +193,157 @@ void main() {
           p.join(androidDir, 'data', 'inventory.sqlite'),
         );
         expect(await File(result.layout.deviceJsonPath).exists(), isTrue);
+      },
+    );
+
+    test(
+      'regenerates clean UUID v4 when device.json is corrupted or contains invalid UUID',
+      () async {
+        final localAppData = p.join(tempRoot.path, 'corrupt_device_json');
+        final appRoot = p.join(localAppData, 'JiuMi-Inventory');
+        await Directory(appRoot).create(recursive: true);
+
+        final deviceFile = File(p.join(appRoot, 'device.json'));
+        await deviceFile.writeAsString('{broken-json');
+
+        final bootstrap = StorageBootstrap(
+          environment: FakeStorageEnvironment(
+            targetOs: TargetOs.windows,
+            localAppDataPath: localAppData,
+          ),
+          platformIO: const DartPlatformIO(),
+          clock: clock,
+        );
+
+        final uuidV4Pattern = RegExp(
+          r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+        );
+
+        final rebuilt = await bootstrap.initialize();
+        expect(uuidV4Pattern.hasMatch(rebuilt.deviceId), isTrue);
+        final decoded =
+            jsonDecode(await deviceFile.readAsString()) as Map<String, dynamic>;
+        expect(decoded['device_id'], rebuilt.deviceId);
+
+        // Overwrite with syntactically valid JSON but invalid device_id format.
+        await deviceFile.writeAsString(jsonEncode({'device_id': 'not-a-uuid'}));
+        final rebuiltAgain = await bootstrap.initialize();
+        expect(uuidV4Pattern.hasMatch(rebuiltAgain.deviceId), isTrue);
+        expect(rebuiltAgain.deviceId, isNot('not-a-uuid'));
+      },
+    );
+
+    test(
+      'throws typed StorageBootstrapException for unsupported OS, missing dirs, and directory creation failures',
+      () async {
+        final unsupportedBootstrap = StorageBootstrap(
+          environment: FakeStorageEnvironment(targetOs: TargetOs.unsupported),
+          platformIO: const DartPlatformIO(),
+          clock: clock,
+        );
+        await expectLater(
+          unsupportedBootstrap.initialize(),
+          throwsA(
+            isA<StorageBootstrapException>().having(
+              (e) => e.code,
+              'code',
+              StorageBootstrapErrorCode.unsupportedPlatform,
+            ),
+          ),
+        );
+
+        final missingLocalAppData = StorageBootstrap(
+          environment: FakeStorageEnvironment(
+            targetOs: TargetOs.windows,
+            localAppDataPath: '',
+          ),
+          platformIO: const DartPlatformIO(),
+          clock: clock,
+        );
+        await expectLater(
+          missingLocalAppData.initialize(),
+          throwsA(
+            isA<StorageBootstrapException>().having(
+              (e) => e.code,
+              'code',
+              StorageBootstrapErrorCode.localAppDataUnavailable,
+            ),
+          ),
+        );
+
+        final emptyAndroidDir = StorageBootstrap(
+          environment: FakeStorageEnvironment(
+            targetOs: TargetOs.android,
+            androidAppFilesDir: '',
+          ),
+          platformIO: const DartPlatformIO(),
+          clock: clock,
+        );
+        await expectLater(
+          emptyAndroidDir.initialize(),
+          throwsA(
+            isA<StorageBootstrapException>().having(
+              (e) => e.code,
+              'code',
+              StorageBootstrapErrorCode.androidStorageUnavailable,
+            ),
+          ),
+        );
+
+        final exeDir = p.join(tempRoot.path, 'portable_create_fail');
+        final portableRoot = p.join(exeDir, 'data');
+        await Directory(exeDir).create(recursive: true);
+        await File(p.join(exeDir, 'portable.flag')).writeAsString('');
+        final portableCreateFail = StorageBootstrap(
+          environment: FakeStorageEnvironment(
+            targetOs: TargetOs.windows,
+            executableDirPath: exeDir,
+          ),
+          platformIO: FakePlatformIO(
+            failEnsureDirPaths: {portableRoot: 'Access is denied'},
+          ),
+          clock: clock,
+        );
+        await expectLater(
+          portableCreateFail.initialize(),
+          throwsA(
+            isA<StorageBootstrapException>()
+                .having(
+                  (e) => e.code,
+                  'code',
+                  StorageBootstrapErrorCode.portableDirCreateFailed,
+                )
+                .having((e) => e.path, 'path', portableRoot)
+                .having((e) => e.detail, 'detail', 'Access is denied'),
+          ),
+        );
+
+        final localAppData = p.join(tempRoot.path, 'layout_fail');
+        final autoBackupsDir =
+            p.join(localAppData, 'JiuMi-Inventory', 'backups', 'auto');
+        final layoutFail = StorageBootstrap(
+          environment: FakeStorageEnvironment(
+            targetOs: TargetOs.windows,
+            localAppDataPath: localAppData,
+          ),
+          platformIO: FakePlatformIO(
+            failEnsureDirPaths: {autoBackupsDir: 'Disk full'},
+          ),
+          clock: clock,
+        );
+        await expectLater(
+          layoutFail.initialize(),
+          throwsA(
+            isA<StorageBootstrapException>()
+                .having(
+                  (e) => e.code,
+                  'code',
+                  StorageBootstrapErrorCode.layoutDirInitFailed,
+                )
+                .having((e) => e.path, 'path', autoBackupsDir)
+                .having((e) => e.detail, 'detail', 'Disk full'),
+          ),
+        );
       },
     );
   });

@@ -1,4 +1,5 @@
 import 'package:jiumi_inventory/domain/inventory/dimension_normalizer.dart';
+import 'package:jiumi_inventory/domain/inventory/natural_sorter.dart';
 
 /// Sorts apparel Sizes in natural order:
 /// 1. Standard apparel letter sizes (`XXS`/`2XS`, `XS`, `S`, `M`, `L`, `XL`,
@@ -196,9 +197,9 @@ class _SizeSortKey implements Comparable<_SizeSortKey> {
     final secondaryCmp = secondary.compareTo(other.secondary);
     if (secondaryCmp != 0) return secondaryCmp;
 
-    final suffixCmp = suffix.compareTo(other.suffix);
+    final suffixCmp = NaturalSorter.compare(suffix, other.suffix);
     if (suffixCmp != 0) return suffixCmp;
 
-    return norm.compareTo(other.norm);
+    return NaturalSorter.compare(norm, other.norm);
   }
 }

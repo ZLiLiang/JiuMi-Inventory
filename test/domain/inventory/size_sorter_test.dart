@@ -40,8 +40,36 @@ void main() {
       expect(sizes, ['ｓ', 'ｍ', ' ｌ ', '２ｘｌ']);
     });
 
+    test('sorts custom sizes and numeric suffixes with embedded numbers naturally', () {
+      final customSizes = ['A10', 'A2', 'A1', '特大10号', '特大2号', '特大1号'];
+      customSizes.sort(SizeSorter.compare);
+      expect(customSizes, ['A1', 'A2', 'A10', '特大1号', '特大2号', '特大10号']);
+
+      final suffixedNumeric = ['165/84A10', '165/84A2', '90码10', '90码2'];
+      suffixedNumeric.sort(SizeSorter.compare);
+      expect(suffixedNumeric, ['90码2', '90码10', '165/84A2', '165/84A10']);
+    });
+
     test('satisfies antisymmetry across mixed size categories', () {
-      final samples = ['XXS', 'S', 'M', 'XXL', '2XL', '26', '100', '均码', 'F', '加肥', '特大'];
+      final samples = [
+        'XXS',
+        'S',
+        'M',
+        'XXL',
+        '2XL',
+        '26',
+        '100',
+        '165/84A2',
+        '165/84A10',
+        '均码',
+        'F',
+        'A2',
+        'A10',
+        '特大2号',
+        '特大10号',
+        '加肥',
+        '特大',
+      ];
       for (final a in samples) {
         expect(SizeSorter.compare(a, a), 0);
         for (final b in samples) {

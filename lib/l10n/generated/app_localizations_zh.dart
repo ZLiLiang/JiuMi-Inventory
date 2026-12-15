@@ -13,12 +13,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appTitle => '久米库存本';
 
   @override
-  String get defaultWarehouseAName => '仓库 A';
-
-  @override
-  String get defaultWarehouseBName => '仓库 B';
-
-  @override
   String get bootstrapInitializing => '正在初始化本地库存库…';
 
   @override
@@ -227,4 +221,86 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get invalidQuantityError => '请输入大于等于 0 的整数';
+
+  @override
+  String get bootstrapErrorUnsupportedPlatform =>
+      '当前操作系统不受支持，仅支持 Windows 与 Android。';
+
+  @override
+  String bootstrapErrorPortableDirCreateFailed(String path, String detail) {
+    return '便携模式数据目录无法创建（$path）：$detail。请检查目录写入权限。';
+  }
+
+  @override
+  String bootstrapErrorPortableDirNotWritable(String path) {
+    return '便携模式数据目录不可写（$path）。请将程序放到有写入权限的目录后重试。';
+  }
+
+  @override
+  String get bootstrapErrorLocalAppDataUnavailable =>
+      '无法获取 Windows 本地应用数据目录（%LOCALAPPDATA%）。';
+
+  @override
+  String get bootstrapErrorAndroidStorageUnavailable =>
+      '无法获取 Android 应用私有存储目录。';
+
+  @override
+  String bootstrapErrorLayoutDirInitFailed(String path, String detail) {
+    return '无法初始化数据目录（$path）：$detail';
+  }
+
+  @override
+  String get inventoryErrorItemCodeRequired => '货号不能为空';
+
+  @override
+  String get inventoryErrorColorRequired => '颜色不能为空';
+
+  @override
+  String get inventoryErrorSizeRequired => '码数不能为空';
+
+  @override
+  String get inventoryErrorNegativeQuantity => '数量不能小于 0';
+
+  @override
+  String get inventoryErrorWarehouseNameRequired => '仓库名称不能为空';
+
+  @override
+  String get inventoryErrorWarehouseNotFound => '指定的仓库不存在';
+
+  @override
+  String get inventoryErrorDefaultWarehouseNotFound => '未找到默认仓库';
+
+  @override
+  String get inventoryErrorStyleNotFound => '指定的货号不存在或已删除';
+
+  @override
+  String get inventoryErrorSkuNotFound => '指定的规格不存在或已删除';
+
+  @override
+  String get inventoryErrorSkuParentStyleNotFound => '该规格所属的货号不存在或已删除';
+
+  @override
+  String inventoryErrorStyleDeletedConflict(String itemCode) {
+    return '当前仓库曾删除过货号「$itemCode」，无法直接改名冲突，请更换货号或重新登记恢复';
+  }
+
+  @override
+  String inventoryErrorStyleAlreadyExists(String itemCode) {
+    return '当前仓库已存在货号「$itemCode」，无法重复命名';
+  }
+
+  @override
+  String inventoryErrorSkuDeletedConflict(String color, String size) {
+    return '该货号下曾删除过「$color / $size」规格，无法直接改名冲突，请更换名称或重新登记恢复';
+  }
+
+  @override
+  String inventoryErrorSkuAlreadyExists(String color, String size) {
+    return '该货号下已存在「$color / $size」规格，无法重复命名';
+  }
+
+  @override
+  String inventoryErrorWarehouseNameConflict(String warehouseName) {
+    return '已存在同名仓库「$warehouseName」';
+  }
 }

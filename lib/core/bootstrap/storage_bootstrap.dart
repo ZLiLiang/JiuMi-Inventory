@@ -9,13 +9,37 @@ import 'package:uuid/uuid.dart';
 
 enum StorageMode { windowsInstalled, windowsPortable, androidPrivate }
 
-class StorageBootstrapException implements Exception {
-  const StorageBootstrapException(this.message);
+enum StorageBootstrapErrorCode {
+  unsupportedPlatform,
+  portableDirCreateFailed,
+  portableDirNotWritable,
+  localAppDataUnavailable,
+  androidStorageUnavailable,
+  layoutDirInitFailed,
+}
 
-  final String message;
+class StorageBootstrapException implements Exception {
+  const StorageBootstrapException(
+    this.code, {
+    this.path,
+    this.detail,
+  });
+
+  final StorageBootstrapErrorCode code;
+  final String? path;
+  final String? detail;
 
   @override
-  String toString() => 'StorageBootstrapException: $message';
+  String toString() {
+    final parts = <String>[code.name];
+    if (path != null && path!.isNotEmpty) {
+      parts.add('path=$path');
+    }
+    if (detail != null && detail!.isNotEmpty) {
+      parts.add('detail=$detail');
+    }
+    return 'StorageBootstrapException(${parts.join(', ')})';
+  }
 }
 
 class StorageLayout {
@@ -106,7 +130,9 @@ class StorageBootstrap {
       case TargetOs.android:
         return _prepareAndroidLayout();
       case TargetOs.unsupported:
-        throw const StorageBootstrapException('当前操作系统不受支持，仅支持 Windows 与 Android。');
+        throw const StorageBootstrapException(
+          StorageBootstrapErrorCode.unsupportedPlatform,
+        );
     }
   }
 
@@ -120,13 +146,16 @@ class StorageBootstrap {
           await _platformIO.ensureDirectory(portableRoot);
         } on FileSystemException catch (e) {
           throw StorageBootstrapException(
-            '便携模式数据目录无法创建（$portableRoot）：${e.message}。请检查目录写入权限。',
+            StorageBootstrapErrorCode.portableDirCreateFailed,
+            path: portableRoot,
+            detail: e.message,
           );
         }
         final writable = await _platformIO.isDirectoryWritable(portableRoot);
         if (!writable) {
           throw StorageBootstrapException(
-            '便携模式数据目录不可写（$portableRoot）。请将程序放到有写入权限的目录后重试。',
+            StorageBootstrapErrorCode.portableDirNotWritable,
+            path: portableRoot,
           );
         }
         final layout = StorageLayout.fromRoot(
@@ -141,7 +170,9 @@ class StorageBootstrap {
 
     final localAppData = _environment.localAppDataPath;
     if (localAppData == null || localAppData.isEmpty) {
-      throw const StorageBootstrapException('无法获取 Windows 本地应用数据目录（%LOCALAPPDATA%）。');
+      throw const StorageBootstrapException(
+        StorageBootstrapErrorCode.localAppDataUnavailable,
+      );
     }
     final installedRoot = p.join(localAppData, appFolderName);
     final layout = StorageLayout.fromRoot(
@@ -155,7 +186,9 @@ class StorageBootstrap {
   Future<StorageLayout> _prepareAndroidLayout() async {
     final androidRoot = await _environment.resolveAndroidAppFilesDir();
     if (androidRoot.isEmpty) {
-      throw const StorageBootstrapException('无法获取 Android 应用私有存储目录。');
+      throw const StorageBootstrapException(
+        StorageBootstrapErrorCode.androidStorageUnavailable,
+      );
     }
     final layout = StorageLayout.fromRoot(
       mode: StorageMode.androidPrivate,
@@ -178,7 +211,11 @@ class StorageBootstrap {
       try {
         await _platformIO.ensureDirectory(dir);
       } on FileSystemException catch (e) {
-        throw StorageBootstrapException('无法初始化数据目录（$dir）：${e.message}');
+        throw StorageBootstrapException(
+          StorageBootstrapErrorCode.layoutDirInitFailed,
+          path: dir,
+          detail: e.message,
+        );
       }
     }
   }

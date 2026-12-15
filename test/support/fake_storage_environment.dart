@@ -22,7 +22,7 @@ class FakeStorageEnvironment implements StorageEnvironment {
   @override
   Future<String> resolveAndroidAppFilesDir() async {
     final dir = _androidAppFilesDir;
-    if (dir == null || dir.isEmpty) {
+    if (dir == null) {
       throw StateError('androidAppFilesDir not configured in FakeStorageEnvironment');
     }
     return dir;
