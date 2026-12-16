@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -49,14 +50,7 @@ class AboutPage extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     await Clipboard.setData(ClipboardData(text: deviceId));
     if (!context.mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(l10n.aboutDeviceIdCopiedSnack),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    showAppToast(context, l10n.aboutDeviceIdCopiedSnack);
   }
 
   @override

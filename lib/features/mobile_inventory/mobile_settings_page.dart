@@ -1,5 +1,6 @@
 import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/features/about/about_page.dart';
 import 'package:jiumi_inventory/features/backup/backup_restore_page.dart';
@@ -97,14 +98,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
       isAndroid: true,
       onShowMessage: (message) {
         if (!mounted) return;
-        final messenger = ScaffoldMessenger.of(context);
-        messenger.hideCurrentSnackBar();
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(message),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        showAppToast(context, message);
       },
     );
   }

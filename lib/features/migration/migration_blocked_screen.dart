@@ -1,5 +1,6 @@
 import 'package:jiumi_inventory/core/bootstrap/migration_guard.dart';
 import 'package:jiumi_inventory/core/platform/platform_io.dart';
+import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,7 +56,10 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
       }
     } catch (error) {
       if (!mounted) return;
-      _showSnackBar(l10n.migrationExportSnapshotFailed(error.toString()));
+      _showSnackBar(
+        l10n.migrationExportSnapshotFailed(error.toString()),
+        isError: true,
+      );
     } finally {
       if (mounted) {
         setState(() => _isExporting = false);
@@ -63,15 +67,8 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
     }
   }
 
-  void _showSnackBar(String message) {
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+  void _showSnackBar(String message, {bool isError = false}) {
+    showAppToast(context, message, isError: isError);
   }
 
   String? _combinedTechnicalDetails() {

@@ -51,7 +51,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('关于久米库存本'), findsOneWidget);
+      expect(find.text('关于JiuMi库存本'), findsOneWidget);
       expect(find.text('v1.2.3 (42)'), findsOneWidget);
       expect(find.text('v1'), findsOneWidget);
       expect(find.text('Windows 便携版'), findsOneWidget);

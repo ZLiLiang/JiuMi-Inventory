@@ -49,7 +49,7 @@ void main() {
       expect(find.byType(WindowsInventoryScreen), findsNothing);
       expect(find.byType(MobileInventoryScreen), findsNothing);
       expect(find.text('无法使用旧版本打开数据'), findsOneWidget);
-      expect(find.text('当前本机数据库来自更新版本的久米库存本'), findsOneWidget);
+      expect(find.text('当前本机数据库来自更新版本的JiuMi库存本'), findsOneWidget);
       expect(find.textContaining('v5'), findsOneWidget);
       expect(find.textContaining('v1'), findsOneWidget);
       expect(find.textContaining('安装更新版本'), findsOneWidget);

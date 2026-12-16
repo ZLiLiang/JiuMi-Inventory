@@ -10,7 +10,7 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
-  String get appTitle => '久米库存本';
+  String get appTitle => 'JiuMi库存本';
 
   @override
   String get bootstrapInitializing => '正在初始化本地库存库…';
@@ -583,7 +583,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backupPickDialogTitle => '选择要恢复的 .jmbak 备份文件';
 
   @override
-  String get backupShareSubject => '久米库存本备份文件';
+  String get backupShareSubject => 'JiuMi库存本备份文件';
 
   @override
   String get backupCreatingLabel => '正在生成备份…';
@@ -691,7 +691,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backupErrorEncryptedUnsupported => '当前版本暂不支持恢复加密的 .jmbak 备份文件。';
 
   @override
-  String get backupErrorAppIdMismatch => '该备份文件不属于「久米库存本」，已拒绝恢复。';
+  String get backupErrorAppIdMismatch => '该备份文件不属于「JiuMi库存本」，已拒绝恢复。';
 
   @override
   String get backupErrorMissingDatabase =>
@@ -736,7 +736,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationDowngradeTitle => '无法使用旧版本打开数据';
 
   @override
-  String get migrationDowngradeHeadline => '当前本机数据库来自更新版本的久米库存本';
+  String get migrationDowngradeHeadline => '当前本机数据库来自更新版本的JiuMi库存本';
 
   @override
   String migrationDowngradeDescription(int dbVersion, int appVersion) {
@@ -748,7 +748,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationDowngradeGuidanceBody =>
-      '请安装更新版本的久米库存本（Windows 安装包 / 便携包，或 Android 新版 APK）后再重新启动。请勿降级覆盖安装或手动删除本地数据库文件。';
+      '请安装更新版本的JiuMi库存本（Windows 安装包 / 便携包，或 Android 新版 APK）后再重新启动。请勿降级覆盖安装或手动删除本地数据库文件。';
 
   @override
   String get migrationRecoveryTitle => '数据库升级失败';
@@ -786,7 +786,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationSnapshotAbortedGuidanceBody =>
-      '1. 请检查本机磁盘剩余空间与数据目录写入权限；\n2. 退出当前程序后可重新启动重试，或重新安装此前使用的旧版本久米库存本继续使用原数据库。';
+      '1. 请检查本机磁盘剩余空间与数据目录写入权限；\n2. 退出当前程序后可重新启动重试，或重新安装此前使用的旧版本JiuMi库存本继续使用原数据库。';
 
   @override
   String get migrationExportSnapshotButton => '一键导出迁移前快照 (.jmbak)';
@@ -795,7 +795,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationExportSnapshotDialogTitle => '导出迁移前保护快照 (.jmbak)';
 
   @override
-  String get migrationExportSnapshotShareSubject => '久米库存本迁移前保护快照';
+  String get migrationExportSnapshotShareSubject => 'JiuMi库存本迁移前保护快照';
 
   @override
   String migrationExportSnapshotSuccessWindows(String fileName) {
@@ -817,13 +817,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationRollbackGuidanceBody =>
-      '1. 点击上方按钮导出迁移前 .jmbak 快照并妥善保存；\n2. 退出当前程序，重新安装您此前正常使用的旧版本久米库存本；\n3. 启动旧版本即可继续使用已还原的原数据库（或在「设置 → 备份与恢复」中导入刚刚导出的 .jmbak 快照）。';
+      '1. 点击上方按钮导出迁移前 .jmbak 快照并妥善保存；\n2. 退出当前程序，重新安装您此前正常使用的旧版本JiuMi库存本；\n3. 启动旧版本即可继续使用已还原的原数据库（或在「设置 → 备份与恢复」中导入刚刚导出的 .jmbak 快照）。';
 
   @override
   String get migrationTechnicalDetailLabel => '失败详情';
 
   @override
-  String get aboutPageTitle => '关于久米库存本';
+  String get aboutPageTitle => '关于JiuMi库存本';
 
   @override
   String get aboutSubtitle => '离线优先极简服装库存本 · 本机版本与离线升级指引';

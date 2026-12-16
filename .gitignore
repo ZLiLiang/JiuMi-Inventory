@@ -33,3 +33,6 @@ android/key.properties
 
 # Windows local portable data
 /data/
+
+# Release build artifacts
+dist/

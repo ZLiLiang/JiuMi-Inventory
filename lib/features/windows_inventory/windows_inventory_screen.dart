@@ -1,5 +1,6 @@
 import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/features/about/about_page.dart';
@@ -140,23 +141,15 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     _refreshInventory();
   }
 
-  void _showSnackBar(String message) {
+  void _showSnackBar(String message, {bool isError = false}) {
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        width: 360,
-      ),
-    );
+    showAppToast(context, message, isError: isError);
   }
 
   void _showErrorSnackBar(Object error) {
     if (!mounted) return;
     final l10n = AppLocalizations.of(context)!;
-    _showSnackBar(l10n.localizeInventoryError(error));
+    _showSnackBar(l10n.localizeInventoryError(error), isError: true);
   }
 
   Future<void> _stepSkuQuantity(SkuWithQuantity skuEntry, int step) async {
@@ -415,8 +408,10 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
             if (isWide) {
               return Row(
                 children: [
-                  _buildBrandAndWarehouses(l10n, theme, colorScheme),
-                  const SizedBox(width: 16),
+                  if (_warehouses.isNotEmpty) ...[
+                    _buildWarehouseTabs(colorScheme),
+                    const SizedBox(width: 16),
+                  ],
                   Expanded(child: searchBox),
                   const SizedBox(width: 16),
                   actionButtons,
@@ -433,7 +428,8 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    _buildBrandAndWarehouses(l10n, theme, colorScheme),
+                    if (_warehouses.isNotEmpty)
+                      _buildWarehouseTabs(colorScheme),
                     actionButtons,
                   ],
                 ),
@@ -447,44 +443,24 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     );
   }
 
-  Widget _buildBrandAndWarehouses(
-    AppLocalizations l10n,
-    ThemeData theme,
-    ColorScheme colorScheme,
-  ) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(Icons.inventory_2_outlined, color: colorScheme.primary, size: 22),
-        const SizedBox(width: 8),
-        Text(
-          l10n.appTitle,
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        if (_warehouses.isNotEmpty) ...[
-          const SizedBox(width: 16),
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
-              borderRadius: BorderRadius.circular(10),
+  Widget _buildWarehouseTabs(ColorScheme colorScheme) {
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final warehouse in _warehouses)
+            _WarehouseTabButton(
+              warehouse: warehouse,
+              isSelected: warehouse.id == _activeWarehouseId,
+              onTap: () => _switchWarehouse(warehouse.id),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final warehouse in _warehouses)
-                  _WarehouseTabButton(
-                    warehouse: warehouse,
-                    isSelected: warehouse.id == _activeWarehouseId,
-                    onTap: () => _switchWarehouse(warehouse.id),
-                  ),
-              ],
-            ),
-          ),
         ],
-      ],
+      ),
     );
   }
 

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Open box back interior -->
+  <rect x="88" y="252" width="336" height="64" rx="12" fill="#9E6C3B"/>
+  <!-- Left & right angled open box flaps -->
+  <path d="M88 264 L46 218 C40 211 45 200 54 200 L146 200 L146 264 Z" fill="#C99259"/>
+  <path d="M424 264 L466 218 C472 211 467 200 458 200 L366 200 L366 264 Z" fill="#C99259"/>
+
+  <!-- Caramel cat peeking out of the box -->
+  <!-- Ears -->
+  <path d="M138 206 L154 78 C156 64 170 58 182 66 L248 112 Z" fill="#DF863D"/>
+  <path d="M374 206 L358 78 C356 64 342 58 330 66 L264 112 Z" fill="#DF863D"/>
+  <!-- Inner blush ears -->
+  <path d="M162 174 L172 102 L222 134 Z" fill="#F5A9A5"/>
+  <path d="M350 174 L340 102 L290 134 Z" fill="#F5A9A5"/>
+  <!-- Head -->
+  <path d="M132 210 C132 136 184 96 256 96 C328 96 380 136 380 210 C380 258 346 292 256 292 C166 292 132 258 132 210 Z" fill="#DF863D"/>
+  <!-- Eyes -->
+  <circle cx="204" cy="202" r="20" fill="#3B281E"/>
+  <circle cx="308" cy="202" r="20" fill="#3B281E"/>
+  <circle cx="211" cy="195" r="6.5" fill="#FEF4E4"/>
+  <circle cx="315" cy="195" r="6.5" fill="#FEF4E4"/>
+  <!-- Cream muzzle -->
+  <ellipse cx="256" cy="244" rx="58" ry="38" fill="#FEF4E4"/>
+  <!-- Rosy nose -->
+  <path d="M242 229 C242 223 270 223 270 229 C270 235 262 243 256 243 C250 243 242 235 242 229 Z" fill="#E87E84"/>
+  <!-- Friendly :3 mouth -->
+  <path d="M256 242 L256 253 M230 253 C236 263 250 263 256 253 C262 263 276 263 282 253" fill="none" stroke="#3B281E" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Front kraft shipping box body -->
+  <rect x="88" y="264" width="336" height="196" rx="28" fill="#E6B882"/>
+  <!-- Subtle bottom depth band -->
+  <path d="M88 416 L424 416 L424 432 C424 447 411 460 396 460 L116 460 C101 460 88 447 88 432 Z" fill="#D4A066"/>
+  <!-- Box center tape strip -->
+  <rect x="228" y="264" width="56" height="58" rx="6" fill="#C99259"/>
+
+  <!-- Two paws resting over box rim -->
+  <ellipse cx="164" cy="268" rx="30" ry="20" fill="#FEF4E4"/>
+  <ellipse cx="348" cy="268" rx="30" ry="20" fill="#FEF4E4"/>
+</svg>

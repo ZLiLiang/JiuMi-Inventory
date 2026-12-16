@@ -1,3 +1,4 @@
+import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/domain/backup/backup_models.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
@@ -79,15 +80,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
 
   void _showSnackBar(String message, {SnackBarAction? action}) {
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        action: action,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    showAppToast(context, message, action: action);
   }
 
   Future<void> _runBusy(
@@ -258,7 +251,6 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
   Future<void> _executeAtomicRestore(String archivePath) async {
     final l10n = AppLocalizations.of(context)!;
     final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
 
     // Non-cancellable modal progress overlay during atomic swap & reload.
     showDialog<void>(
@@ -306,13 +298,7 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
       if (!mounted) return;
       // Pop overlay + BackupRestorePage + Settings back to hot-reloaded home.
       navigator.popUntil((route) => route.isFirst);
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(l10n.backupRestoreSuccessSnack),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      showAppToast(navigator.context, l10n.backupRestoreSuccessSnack);
     } catch (error) {
       if (!mounted) return;
       navigator.pop(); // Close progress overlay only.
