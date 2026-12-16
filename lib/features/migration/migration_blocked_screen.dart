@@ -1,5 +1,6 @@
 import 'package:jiumi_inventory/core/bootstrap/migration_guard.dart';
 import 'package:jiumi_inventory/core/platform/platform_io.dart';
+import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -73,20 +74,16 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
     );
   }
 
-  String _localizedFailureReason(AppLocalizations l10n) {
-    switch (widget.error.reason) {
-      case MigrationBlockReason.downgradeUnsupported:
-        return l10n.migrationDowngradeDescription(
-          widget.error.databaseSchemaVersion,
-          widget.error.appSchemaVersion,
-        );
-      case MigrationBlockReason.preMigrationSnapshotFailed:
-        return l10n.migrationReasonSnapshotFailed;
-      case MigrationBlockReason.migrationExecutionFailed:
-        return l10n.migrationReasonExecutionFailed;
-      case MigrationBlockReason.integrityCheckFailed:
-        return l10n.migrationReasonIntegrityFailed;
-    }
+  String? _combinedTechnicalDetails() {
+    final parts = <String>[
+      if (widget.error.detail != null && widget.error.detail!.trim().isNotEmpty)
+        widget.error.detail!.trim(),
+      if (widget.error.rollbackDetail != null &&
+          widget.error.rollbackDetail!.trim().isNotEmpty)
+        widget.error.rollbackDetail!.trim(),
+    ];
+    if (parts.isEmpty) return null;
+    return parts.join('\n\n');
   }
 
   @override
@@ -159,16 +156,18 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
                       colorScheme: colorScheme,
                       icon: Icons.history_outlined,
                       title: l10n.migrationRollbackGuidanceTitle,
-                      body: l10n.migrationRollbackGuidanceBody,
+                      body: widget.error.reason ==
+                              MigrationBlockReason.preMigrationSnapshotFailed
+                          ? l10n.migrationSnapshotAbortedGuidanceBody
+                          : l10n.migrationRollbackGuidanceBody,
                     ),
-                    if (widget.error.detail != null &&
-                        widget.error.detail!.trim().isNotEmpty) ...[
+                    if (_combinedTechnicalDetails() case final detail?) ...[
                       const SizedBox(height: 16),
                       _buildDetailBox(
                         l10n: l10n,
                         theme: theme,
                         colorScheme: colorScheme,
-                        detail: widget.error.detail!.trim(),
+                        detail: detail,
                       ),
                     ],
                   ],
@@ -246,7 +245,7 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
             const SizedBox(height: 8),
           ],
           Text(
-            _localizedFailureReason(l10n),
+            l10n.localizeMigrationBlockReason(widget.error),
             style: theme.textTheme.bodyMedium?.copyWith(
               color: foregroundColor,
               height: 1.5,
@@ -262,14 +261,20 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
     required ThemeData theme,
     required ColorScheme colorScheme,
   }) {
-    final restored = widget.error.databaseRestored ||
+    final isSnapshotAborted =
         widget.error.reason == MigrationBlockReason.preMigrationSnapshotFailed;
-    final bgColor = restored
+    final safe = isSnapshotAborted || widget.error.databaseRestored;
+    final bgColor = safe
         ? colorScheme.primaryContainer.withValues(alpha: 0.65)
         : colorScheme.errorContainer.withValues(alpha: 0.7);
-    final fgColor = restored
+    final fgColor = safe
         ? colorScheme.onPrimaryContainer
         : colorScheme.onErrorContainer;
+    final noticeText = isSnapshotAborted
+        ? l10n.migrationSnapshotAbortedNotice
+        : (widget.error.databaseRestored
+            ? l10n.migrationRollbackRestoredNotice
+            : l10n.migrationRollbackFailedNotice);
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -281,16 +286,14 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(
-            restored ? Icons.verified_user_outlined : Icons.warning_amber_rounded,
+            safe ? Icons.verified_user_outlined : Icons.warning_amber_rounded,
             color: fgColor,
             size: 20,
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              restored
-                  ? l10n.migrationRollbackRestoredNotice
-                  : l10n.migrationRollbackFailedNotice,
+              noticeText,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: fgColor,
                 height: 1.45,

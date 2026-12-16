@@ -183,6 +183,16 @@ class MigrationGuard {
       }
     }
 
+    // Invalid negative user_version (e.g. corrupted header): refuse to open.
+    if (existingVersion < 0) {
+      throw MigrationBlockedException(
+        reason: MigrationBlockReason.preMigrationSnapshotFailed,
+        databaseSchemaVersion: existingVersion,
+        appSchemaVersion: targetSchemaVersion,
+        detail: 'Invalid negative PRAGMA user_version: $existingVersion',
+      );
+    }
+
     // Downgrade: strictly block without touching or opening the DB in drift.
     if (existingVersion > targetSchemaVersion) {
       throw MigrationBlockedException(
@@ -216,25 +226,13 @@ class MigrationGuard {
       openedDb = await openDatabase(dbFile);
       await init(openedDb);
     } catch (error) {
-      if (openedDb != null) {
-        try {
-          await openedDb.close();
-        } catch (_) {
-          // Best-effort close before replacing the file on Windows.
-        }
-      }
-      final rollback = await _restoreFromSnapshot(
+      await _closeRollbackAndThrow(
+        openedDb: openedDb,
         snapshotPath: snapshotPath,
         targetDbPath: dbFile.path,
-      );
-      throw MigrationBlockedException(
         reason: MigrationBlockReason.migrationExecutionFailed,
-        databaseSchemaVersion: existingVersion,
-        appSchemaVersion: targetSchemaVersion,
-        preMigrationSnapshotPath: snapshotPath,
-        databaseRestored: rollback.restored,
+        sourceSchemaVersion: existingVersion,
         detail: error.toString(),
-        rollbackDetail: rollback.errorDetail,
       );
     }
 
@@ -249,27 +247,47 @@ class MigrationGuard {
     }
 
     if (!integrityOk) {
-      try {
-        await openedDb.close();
-      } catch (_) {
-        // Best-effort close before restoring the file on Windows.
-      }
-      final rollback = await _restoreFromSnapshot(
+      await _closeRollbackAndThrow(
+        openedDb: openedDb,
         snapshotPath: snapshotPath,
         targetDbPath: dbFile.path,
-      );
-      throw MigrationBlockedException(
         reason: MigrationBlockReason.integrityCheckFailed,
-        databaseSchemaVersion: existingVersion,
-        appSchemaVersion: targetSchemaVersion,
-        preMigrationSnapshotPath: snapshotPath,
-        databaseRestored: rollback.restored,
+        sourceSchemaVersion: existingVersion,
         detail: integrityDetail,
-        rollbackDetail: rollback.errorDetail,
       );
     }
 
     return openedDb;
+  }
+
+  Future<Never> _closeRollbackAndThrow({
+    required AppDatabase? openedDb,
+    required String snapshotPath,
+    required String targetDbPath,
+    required MigrationBlockReason reason,
+    required int sourceSchemaVersion,
+    String? detail,
+  }) async {
+    if (openedDb != null) {
+      try {
+        await openedDb.close();
+      } catch (_) {
+        // Best-effort close before replacing the file on Windows.
+      }
+    }
+    final rollback = await _restoreFromSnapshot(
+      snapshotPath: snapshotPath,
+      targetDbPath: targetDbPath,
+    );
+    throw MigrationBlockedException(
+      reason: reason,
+      databaseSchemaVersion: sourceSchemaVersion,
+      appSchemaVersion: targetSchemaVersion,
+      preMigrationSnapshotPath: snapshotPath,
+      databaseRestored: rollback.restored,
+      detail: detail,
+      rollbackDetail: rollback.errorDetail,
+    );
   }
 
   /// Opens [dbFile] in strict read-only mode to read `PRAGMA user_version`.

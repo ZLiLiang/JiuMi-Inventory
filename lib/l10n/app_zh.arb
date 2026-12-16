@@ -509,6 +509,8 @@
   "migrationReasonIntegrityFailed": "升级完成后数据库完整性校验（PRAGMA integrity_check）未通过，已判定本次迁移不可信。",
   "migrationRollbackRestoredNotice": "已自动从迁移前保护快照完整还原原数据库文件，您的历史库存数据安全无损。",
   "migrationRollbackFailedNotice": "自动还原原数据库时遇到异常，请务必先导出下方迁移前 .jmbak 快照妥善保存，再联系排查。",
+  "migrationSnapshotAbortedNotice": "本次升级已在迁移前安全中止，原数据库文件未被修改，您的历史库存数据保持原样。",
+  "migrationSnapshotAbortedGuidanceBody": "1. 请检查本机磁盘剩余空间与数据目录写入权限；\n2. 退出当前程序后可重新启动重试，或重新安装此前使用的旧版本久米库存本继续使用原数据库。",
   "migrationExportSnapshotButton": "一键导出迁移前快照 (.jmbak)",
   "migrationExportSnapshotDialogTitle": "导出迁移前保护快照 (.jmbak)",
   "migrationExportSnapshotShareSubject": "久米库存本迁移前保护快照",

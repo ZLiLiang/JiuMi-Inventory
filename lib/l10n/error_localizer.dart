@@ -1,3 +1,4 @@
+import 'package:jiumi_inventory/core/bootstrap/migration_guard.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/domain/backup/backup_exceptions.dart';
 import 'package:jiumi_inventory/domain/export/export_exceptions.dart';
@@ -27,6 +28,22 @@ extension AppErrorLocalizer on AppLocalizations {
         return aboutStorageModeWindowsPortable;
       case StorageMode.androidPrivate:
         return aboutStorageModeAndroidPrivate;
+    }
+  }
+
+  String localizeMigrationBlockReason(MigrationBlockedException error) {
+    switch (error.reason) {
+      case MigrationBlockReason.downgradeUnsupported:
+        return migrationDowngradeDescription(
+          error.databaseSchemaVersion,
+          error.appSchemaVersion,
+        );
+      case MigrationBlockReason.preMigrationSnapshotFailed:
+        return migrationReasonSnapshotFailed;
+      case MigrationBlockReason.migrationExecutionFailed:
+        return migrationReasonExecutionFailed;
+      case MigrationBlockReason.integrityCheckFailed:
+        return migrationReasonIntegrityFailed;
     }
   }
 

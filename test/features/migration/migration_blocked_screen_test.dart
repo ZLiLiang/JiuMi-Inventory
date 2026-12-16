@@ -185,4 +185,35 @@ void main() {
       expect(find.textContaining('已调起分享迁移前快照'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'pre-migration snapshot failure shows aborted notice without contradictory export guidance',
+    (tester) async {
+      final completer = Completer<AppSession>();
+      await tester.pumpWidget(
+        JiuMiInventoryApp(
+          targetPlatformOverride: TargetPlatform.windows,
+          sessionFuture: completer.future,
+        ),
+      );
+      completer.completeError(
+        const MigrationBlockedException(
+          reason: MigrationBlockReason.preMigrationSnapshotFailed,
+          databaseSchemaVersion: 1,
+          appSchemaVersion: 2,
+          detail: 'Disk full',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('本次升级已在迁移前安全中止'), findsOneWidget);
+      expect(find.textContaining('已自动从迁移前保护快照完整还原'), findsNothing);
+      expect(find.textContaining('请检查本机磁盘剩余空间'), findsOneWidget);
+      expect(find.textContaining('Disk full'), findsOneWidget);
+      expect(
+        find.byKey(const Key('migration_export_snapshot_button')),
+        findsNothing,
+      );
+    },
+  );
 }

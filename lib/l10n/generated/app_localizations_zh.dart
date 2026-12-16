@@ -781,6 +781,14 @@ class AppLocalizationsZh extends AppLocalizations {
       '自动还原原数据库时遇到异常，请务必先导出下方迁移前 .jmbak 快照妥善保存，再联系排查。';
 
   @override
+  String get migrationSnapshotAbortedNotice =>
+      '本次升级已在迁移前安全中止，原数据库文件未被修改，您的历史库存数据保持原样。';
+
+  @override
+  String get migrationSnapshotAbortedGuidanceBody =>
+      '1. 请检查本机磁盘剩余空间与数据目录写入权限；\n2. 退出当前程序后可重新启动重试，或重新安装此前使用的旧版本久米库存本继续使用原数据库。';
+
+  @override
   String get migrationExportSnapshotButton => '一键导出迁移前快照 (.jmbak)';
 
   @override

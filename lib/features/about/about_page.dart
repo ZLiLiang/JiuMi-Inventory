@@ -96,16 +96,7 @@ class AboutPage extends StatelessWidget {
     ThemeData theme,
     ColorScheme colorScheme,
   ) {
-    return Card(
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      color: colorScheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-        ),
-      ),
+    return _AboutCard(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -187,16 +178,7 @@ class AboutPage extends StatelessWidget {
     ThemeData theme,
     ColorScheme colorScheme,
   ) {
-    return Card(
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      color: colorScheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-        ),
-      ),
+    return _AboutCard(
       child: Column(
         children: [
           _MetadataRow(
@@ -247,11 +229,14 @@ class AboutPage extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  key: const Key('about_copy_device_id_button'),
-                  onPressed: () => _copyDeviceId(context),
-                  icon: const Icon(Icons.copy_outlined, size: 16),
-                  label: Text(l10n.aboutCopyDeviceIdButton),
+                Tooltip(
+                  message: l10n.aboutCopyDeviceIdTooltip,
+                  child: OutlinedButton.icon(
+                    key: const Key('about_copy_device_id_button'),
+                    onPressed: () => _copyDeviceId(context),
+                    icon: const Icon(Icons.copy_outlined, size: 16),
+                    label: Text(l10n.aboutCopyDeviceIdButton),
+                  ),
                 ),
               ],
             ),
@@ -266,16 +251,7 @@ class AboutPage extends StatelessWidget {
     ThemeData theme,
     ColorScheme colorScheme,
   ) {
-    return Card(
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      color: colorScheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-        ),
-      ),
+    return _AboutCard(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -318,6 +294,29 @@ class AboutPage extends StatelessWidget {
       indent: 16,
       endIndent: 16,
       color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+    );
+  }
+}
+
+class _AboutCard extends StatelessWidget {
+  const _AboutCard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+        ),
+      ),
+      child: child,
     );
   }
 }

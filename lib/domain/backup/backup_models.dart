@@ -1,12 +1,13 @@
 import 'dart:convert';
 
+import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/domain/backup/backup_exceptions.dart';
 
 /// Canonical constants for `.jmbak` backup containers (ADR 0002).
 abstract final class BackupConstants {
   static const String appId = 'com.jiumi.inventory';
   static const int formatVersion = 1;
-  static const String defaultAppVersion = '1.0.0';
+  static const String defaultAppVersion = AppBuildInfo.currentSemver;
   static const String databaseEntryName = 'database.sqlite';
   static const String manifestEntryName = 'manifest.json';
   static const String fileExtension = 'jmbak';
