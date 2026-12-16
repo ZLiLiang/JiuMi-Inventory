@@ -9,19 +9,8 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+. (Join-Path $PSScriptRoot "release_common.ps1")
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-
-function Get-PubspecVersion {
-    param([string]$PubspecPath)
-    $content = Get-Content -Path $PubspecPath -Raw -Encoding UTF8
-    if ($content -match '(?m)^version:\s*([0-9]+\.[0-9]+\.[0-9]+)(?:\+([0-9]+))?\s*$') {
-        return @{
-            SemVer = $Matches[1]
-            Build  = if ($Matches[2]) { $Matches[2] } else { "1" }
-        }
-    }
-    throw "Failed to parse version from $PubspecPath"
-}
 
 function Resolve-Aapt2Executable {
     param([string]$ExplicitPath)
@@ -82,9 +71,39 @@ function Test-MergedManifestAudit {
         throw "Manifest audit FAILED ($ApkPath): android:fullBackupContent must be false"
     }
 
-    # 4. Verify dataExtractionRules is explicitly bound (excludes all domains)
-    if ($text -notmatch 'A:\s+http://schemas\.android\.com/apk/res/android:dataExtractionRules\(0x[0-9a-f]+\)=@0x[0-9a-f]+') {
+    # 4. Verify dataExtractionRules is bound and its packaged XML excludes cloud-backup & device-transfer
+    if ($text -notmatch 'A:\s+http://schemas\.android\.com/apk/res/android:dataExtractionRules\(0x[0-9a-f]+\)=@(0x[0-9a-f]+)') {
         throw "Manifest audit FAILED ($ApkPath): android:dataExtractionRules must reference @xml/data_extraction_rules"
+    }
+    $rulesResId = $Matches[1]
+    $resDump = & $Aapt2 dump resources $ApkPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "aapt2 dump resources failed for $ApkPath"
+    }
+    $packagedRulesPath = $null
+    for ($i = 0; $i -lt $resDump.Count; $i++) {
+        if ($resDump[$i] -match ("resource\s+" + [regex]::Escape($rulesResId) + "\s+xml/")) {
+            for ($j = $i + 1; $j -lt [Math]::Min($i + 4, $resDump.Count); $j++) {
+                if ($resDump[$j] -match '\(file\)\s+(\S+)\s+type=XML') {
+                    $packagedRulesPath = $Matches[1]
+                    break
+                }
+            }
+            break
+        }
+    }
+    if (-not $packagedRulesPath) {
+        throw "Manifest audit FAILED ($ApkPath): could not resolve packaged XML path for dataExtractionRules resource $rulesResId"
+    }
+    $rulesTree = & $Aapt2 dump xmltree $ApkPath --file $packagedRulesPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "Manifest audit FAILED ($ApkPath): failed to read packaged $packagedRulesPath"
+    }
+    $rulesText = $rulesTree -join "`n"
+    foreach ($requiredToken in @('E: cloud-backup', 'E: device-transfer', 'E: exclude', 'domain="database"', 'domain="root"')) {
+        if ($rulesText -notmatch [regex]::Escape($requiredToken)) {
+            throw "Manifest audit FAILED ($ApkPath): $packagedRulesPath missing required exclusion '$requiredToken'"
+        }
     }
 
     # 5. Verify permissions are strictly limited to Phase 1 LAN sync + optional QR camera
@@ -125,7 +144,7 @@ function Test-MergedManifestAudit {
         }
     }
 
-    Write-Host "    [PASS] package=com.jiumi.inventory, allowBackup=false, fullBackupContent=false, dataExtractionRules=bound"
+    Write-Host "    [PASS] package=com.jiumi.inventory, allowBackup=false, fullBackupContent=false, dataExtractionRules=verified"
     Write-Host "    [PASS] permissions: $($foundPermissions -join ', ')"
 }
 
@@ -154,6 +173,9 @@ try {
 
     if (-not $SkipFlutterBuild) {
         $flutterArgs = @("build", "apk", "--release", "--split-per-abi")
+        if ($Version) {
+            $flutterArgs += "--build-name=$semVer"
+        }
         if ($AllowDebugSigning) {
             $flutterArgs += "--android-project-arg=allowDebugSigning=true"
         }
@@ -186,11 +208,7 @@ try {
     Test-MergedManifestAudit -Aapt2 $aapt2 -ApkPath $dstArmV7
 
     $checksumFile = Join-Path $distDir "SHA256SUMS-android.txt"
-    $hashes = @($dstArm64, $dstArmV7) | ForEach-Object {
-        $h = (Get-FileHash -Path $_ -Algorithm SHA256).Hash.ToLowerInvariant()
-        "$h  $(Split-Path $_ -Leaf)"
-    }
-    Set-Content -Path $checksumFile -Value $hashes -Encoding UTF8
+    Write-Sha256Sums -FilePaths @($dstArm64, $dstArmV7) -OutputPath $checksumFile
 
     Write-Host ""
     Write-Host "==> Android release artifacts verified:"

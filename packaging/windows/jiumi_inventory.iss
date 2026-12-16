@@ -24,7 +24,8 @@
 
 [Setup]
 ; Fixed AppId GUID for seamless in-place upgrades (ADR 0003). Never change.
-AppId={{8F4B9E2A-3C7D-4A1E-9B6F-2D5E8A1C4F70}}
+; Note: Inno Setup escapes opening `{` as `{{` only; closing `}` is single.
+AppId={{8F4B9E2A-3C7D-4A1E-9B6F-2D5E8A1C4F70}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} v{#AppVersion}

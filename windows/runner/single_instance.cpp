@@ -202,9 +202,12 @@ bool SingleInstanceGuard::Acquire() {
   data_mutex_ = ::CreateMutexW(nullptr, TRUE, data_mutex_name_.c_str());
   const DWORD last_error = ::GetLastError();
 
-  if (data_mutex_ != nullptr && last_error == ERROR_ALREADY_EXISTS) {
-    ::CloseHandle(data_mutex_);
-    data_mutex_ = nullptr;
+  if ((data_mutex_ != nullptr && last_error == ERROR_ALREADY_EXISTS) ||
+      (data_mutex_ == nullptr && last_error == ERROR_ACCESS_DENIED)) {
+    if (data_mutex_ != nullptr) {
+      ::CloseHandle(data_mutex_);
+      data_mutex_ = nullptr;
+    }
     ActivateExistingWindow();
     return false;
   }

@@ -9,19 +9,8 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+. (Join-Path $PSScriptRoot "release_common.ps1")
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-
-function Get-PubspecVersion {
-    param([string]$PubspecPath)
-    $content = Get-Content -Path $PubspecPath -Raw -Encoding UTF8
-    if ($content -match '(?m)^version:\s*([0-9]+\.[0-9]+\.[0-9]+)(?:\+([0-9]+))?\s*$') {
-        return @{
-            SemVer = $Matches[1]
-            Build  = if ($Matches[2]) { $Matches[2] } else { "1" }
-        }
-    }
-    throw "Failed to parse version from $PubspecPath"
-}
 
 function Resolve-IsccExecutable {
     param([string]$ExplicitPath)
@@ -89,7 +78,11 @@ try {
     Write-Host "    VC Redist: $vcDir"
 
     if (-not $SkipFlutterBuild) {
-        & flutter build windows --release
+        $flutterArgs = @("build", "windows", "--release")
+        if ($Version) {
+            $flutterArgs += "--build-name=$semVer"
+        }
+        & flutter @flutterArgs
         if ($LASTEXITCODE -ne 0) {
             throw "flutter build windows --release failed with exit code $LASTEXITCODE"
         }
@@ -190,13 +183,8 @@ try {
         $zip.Dispose()
     }
 
-    # Write SHA-256 checksums
     $checksumFile = Join-Path $distDir "SHA256SUMS-windows.txt"
-    $hashes = @($setupExePath, $portableZipPath) | ForEach-Object {
-        $h = (Get-FileHash -Path $_ -Algorithm SHA256).Hash.ToLowerInvariant()
-        "$h  $(Split-Path $_ -Leaf)"
-    }
-    Set-Content -Path $checksumFile -Value $hashes -Encoding UTF8
+    Write-Sha256Sums -FilePaths @($setupExePath, $portableZipPath) -OutputPath $checksumFile
 
     Write-Host ""
     Write-Host "==> Windows release artifacts verified:"

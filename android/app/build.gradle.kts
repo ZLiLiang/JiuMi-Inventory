@@ -8,32 +8,42 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-val keystoreProperties = Properties()
-val keystorePropertiesFile = rootProject.file("key.properties")
-if (keystorePropertiesFile.exists()) {
-    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+data class ReleaseSigningConfig(
+    val storeFile: String,
+    val storePassword: String,
+    val keyAlias: String,
+    val keyPassword: String,
+)
+
+fun loadReleaseSigningConfig(): ReleaseSigningConfig? {
+    val props = Properties()
+    val propsFile = rootProject.file("key.properties")
+    if (propsFile.exists()) {
+        FileInputStream(propsFile).use { props.load(it) }
+    }
+
+    fun resolve(propKey: String, envKey: String): String? {
+        val fromProp = props.getProperty(propKey)?.trim()
+        if (!fromProp.isNullOrEmpty()) return fromProp
+        val fromEnv = System.getenv(envKey)?.trim()
+        if (!fromEnv.isNullOrEmpty()) return fromEnv
+        return null
+    }
+
+    val storeFile = resolve("storeFile", "JIUMI_KEYSTORE_PATH") ?: return null
+    val storePassword = resolve("storePassword", "JIUMI_KEYSTORE_PASSWORD") ?: return null
+    val keyAlias = resolve("keyAlias", "JIUMI_KEY_ALIAS") ?: return null
+    val keyPassword = resolve("keyPassword", "JIUMI_KEY_PASSWORD") ?: return null
+
+    return ReleaseSigningConfig(
+        storeFile = storeFile,
+        storePassword = storePassword,
+        keyAlias = keyAlias,
+        keyPassword = keyPassword,
+    )
 }
 
-fun resolveSigningValue(propKey: String, envKey: String): String? {
-    val fromProp = keystoreProperties.getProperty(propKey)?.trim()
-    if (!fromProp.isNullOrEmpty()) return fromProp
-    val fromEnv = System.getenv(envKey)?.trim()
-    if (!fromEnv.isNullOrEmpty()) return fromEnv
-    return null
-}
-
-val releaseStoreFile = resolveSigningValue("storeFile", "JIUMI_KEYSTORE_PATH")
-val releaseStorePassword = resolveSigningValue("storePassword", "JIUMI_KEYSTORE_PASSWORD")
-val releaseKeyAlias = resolveSigningValue("keyAlias", "JIUMI_KEY_ALIAS")
-val releaseKeyPassword = resolveSigningValue("keyPassword", "JIUMI_KEY_PASSWORD")
-
-val hasReleaseSigningConfig = listOf(
-    releaseStoreFile,
-    releaseStorePassword,
-    releaseKeyAlias,
-    releaseKeyPassword,
-).all { !it.isNullOrEmpty() }
-
+val releaseSigning = loadReleaseSigningConfig()
 val allowDebugSigning = (project.findProperty("allowDebugSigning") as? String)?.toBoolean() == true
 
 android {
@@ -59,25 +69,25 @@ android {
     }
 
     signingConfigs {
-        if (hasReleaseSigningConfig) {
+        if (releaseSigning != null) {
             create("release") {
-                val resolvedFile = rootProject.file(releaseStoreFile!!)
+                val resolvedFile = rootProject.file(releaseSigning.storeFile)
                 if (!resolvedFile.exists()) {
                     throw GradleException(
                         "Android release keystore file not found: ${resolvedFile.absolutePath}",
                     )
                 }
                 storeFile = resolvedFile
-                storePassword = releaseStorePassword
-                keyAlias = releaseKeyAlias
-                keyPassword = releaseKeyPassword
+                storePassword = releaseSigning.storePassword
+                keyAlias = releaseSigning.keyAlias
+                keyPassword = releaseSigning.keyPassword
             }
         }
     }
 
     buildTypes {
         release {
-            if (hasReleaseSigningConfig) {
+            if (releaseSigning != null) {
                 signingConfig = signingConfigs.getByName("release")
             } else if (allowDebugSigning) {
                 logger.warn(
