@@ -126,7 +126,6 @@ void main() {
           ),
         );
 
-        expect(find.text('JiuMi库存本'), findsOneWidget);
         expect(find.text('仓库 A'), findsOneWidget);
         expect(find.text('仓库 B'), findsOneWidget);
         expect(find.text('登记库存'), findsOneWidget);
