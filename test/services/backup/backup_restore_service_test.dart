@@ -218,7 +218,7 @@ void main() {
           'JiuMi-Inventory_备份_20261216_1405.jmbak',
         );
         platformIO.onSaveFileWithDialog = (_, _, _) async => windowsSaveTarget;
-        final winResult = await backupService.exportManualBackupWindows(
+        final winResult = await backupService.exportManualBackupWithSaveDialog(
           dialogTitle: '保存备份',
         );
         expect(winResult, isNotNull);

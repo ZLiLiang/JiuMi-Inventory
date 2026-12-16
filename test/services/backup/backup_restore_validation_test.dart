@@ -544,7 +544,9 @@ void main() {
         quantity: 42,
       );
 
-      // Simulate failure on the FIRST reopen attempt (after swap), succeeding on rollback reopen.
+      // Simulate an actual Drift onUpgrade failure on a real opened file-backed
+      // AppDatabase so we also verify the failed handle is closed before
+      // Windows deletes & replaces database.sqlite during rollback.
       var openAttempt = 0;
       final flakyService = BackupRestoreService(
         layout: layout,
@@ -554,15 +556,20 @@ void main() {
         openDatabase: (file) async {
           openAttempt++;
           if (openAttempt == 1) {
-            throw StateError('Simulated forward migration failure');
+            return _UpgradedAppDatabase.forFile(
+              file,
+              deviceId: deviceId,
+              clock: clock,
+              onUpgraded: (from, to) {
+                throw StateError('Simulated forward migration failure');
+              },
+            );
           }
-          final reopened = AppDatabase.forFile(
+          return AppDatabase.forFile(
             file,
             deviceId: deviceId,
             clock: clock,
           );
-          await reopened.listWarehouses();
-          return reopened;
         },
         onDatabaseReplaced: (newDb) async {
           db = newDb;

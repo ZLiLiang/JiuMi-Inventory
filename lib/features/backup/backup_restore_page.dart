@@ -90,41 +90,22 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
     );
   }
 
-  Future<void> _handleManualBackupPrimary() async {
+  Future<void> _runBusy(
+    String label,
+    Future<void> Function() action,
+  ) async {
     if (_isBusy) return;
-    final l10n = AppLocalizations.of(context)!;
     setState(() {
       _isBusy = true;
-      _busyLabel = l10n.backupCreatingLabel;
+      _busyLabel = label;
       _errorMessage = null;
     });
 
     try {
-      if (widget.isAndroid) {
-        final result =
-            await widget.backupRestoreService.exportManualBackupAndroidShare(
-          subject: l10n.backupShareSubject,
-        );
-        if (!mounted) return;
-        _showSnackBar(l10n.backupSuccessAndroidSnack(result.fileName));
-      } else {
-        final result =
-            await widget.backupRestoreService.exportManualBackupWindows(
-          dialogTitle: l10n.backupSaveDialogTitle,
-        );
-        if (!mounted || result == null) return;
-        _showSnackBar(
-          l10n.backupSuccessWindowsSnack(result.fileName),
-          action: SnackBarAction(
-            label: l10n.backupOpenFolderAction,
-            onPressed: () {
-              widget.backupRestoreService.openContainingFolder(result.filePath);
-            },
-          ),
-        );
-      }
+      await action();
     } catch (error) {
       if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
       setState(() {
         _errorMessage = l10n.localizeBackupError(error);
       });
@@ -138,35 +119,45 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
     }
   }
 
-  Future<void> _handleManualBackupAndroidSaf() async {
-    if (_isBusy) return;
+  Future<void> _handleManualBackupPrimary() async {
     final l10n = AppLocalizations.of(context)!;
-    setState(() {
-      _isBusy = true;
-      _busyLabel = l10n.backupCreatingLabel;
-      _errorMessage = null;
+    await _runBusy(l10n.backupCreatingLabel, () async {
+      if (widget.isAndroid) {
+        final result =
+            await widget.backupRestoreService.exportManualBackupAndroidShare(
+          subject: l10n.backupShareSubject,
+        );
+        if (!mounted) return;
+        _showSnackBar(l10n.backupSuccessAndroidSnack(result.fileName));
+      } else {
+        final result = await widget.backupRestoreService
+            .exportManualBackupWithSaveDialog(
+          dialogTitle: l10n.backupSaveDialogTitle,
+        );
+        if (!mounted || result == null) return;
+        _showSnackBar(
+          l10n.backupSuccessWindowsSnack(result.fileName),
+          action: SnackBarAction(
+            label: l10n.backupOpenFolderAction,
+            onPressed: () {
+              widget.backupRestoreService.openContainingFolder(result.filePath);
+            },
+          ),
+        );
+      }
     });
+  }
 
-    try {
-      final result =
-          await widget.backupRestoreService.exportManualBackupAndroidSaf(
+  Future<void> _handleManualBackupAndroidSaf() async {
+    final l10n = AppLocalizations.of(context)!;
+    await _runBusy(l10n.backupCreatingLabel, () async {
+      final result = await widget.backupRestoreService
+          .exportManualBackupWithSaveDialog(
         dialogTitle: l10n.backupSaveDialogTitle,
       );
       if (!mounted || result == null) return;
       _showSnackBar(l10n.backupSuccessWindowsSnack(result.fileName));
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = l10n.localizeBackupError(error);
-      });
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isBusy = false;
-          _busyLabel = null;
-        });
-      }
-    }
+    });
   }
 
   Future<void> _handlePickExternalAndRestore() async {

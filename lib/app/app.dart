@@ -140,15 +140,11 @@ class _BootstrapGateState extends State<_BootstrapGate> {
         clock: session.clock,
         getDatabase: () => _activeDatabase!,
         openDatabase: session.databaseOpener ??
-            (file) async {
-              final reopened = AppDatabase.forFile(
-                file,
-                deviceId: session.deviceId,
-                clock: session.clock,
-              );
-              await reopened.listWarehouses();
-              return reopened;
-            },
+            (file) async => AppDatabase.forFile(
+                  file,
+                  deviceId: session.deviceId,
+                  clock: session.clock,
+                ),
         onBeforeDatabaseClose: () async {
           await _ownedLanSyncService?.stopHost();
         },

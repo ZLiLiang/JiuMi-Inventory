@@ -137,19 +137,18 @@ class BackupRestoreService {
       await db.customStatement("VACUUM INTO '$escapedPath';");
 
       final schemaVersion = db.schemaVersion;
-      final createdAtUtcIso = _clock.nowUtc().toIso8601String();
+      final createdAtUtc = _clock.nowUtc();
       final currentAppVersion = appVersion;
 
-      final manifestJson = await Isolate.run(
+      return await Isolate.run(
         () => packBackupArchiveSync(
           snapshotDbPath: snapshotDbPath,
           outputArchivePath: outputArchivePath,
           schemaVersion: schemaVersion,
           appVersion: currentAppVersion,
-          createdAtUtcIso: createdAtUtcIso,
+          createdAtUtc: createdAtUtc,
         ),
       );
-      return BackupManifest.fromJson(manifestJson);
     } on BackupException {
       rethrow;
     } catch (e) {
@@ -164,9 +163,10 @@ class BackupRestoreService {
     }
   }
 
-  /// Windows manual backup: creates `.jmbak` in temp, then opens OS Save As dialog.
+  /// Saves a manual `.jmbak` backup via the platform "Save As" dialog
+  /// (Windows primary Save As, Android SAF secondary).
   /// Returns `null` if the user cancels the dialog.
-  Future<ManualBackupDeliveryResult?> exportManualBackupWindows({
+  Future<ManualBackupDeliveryResult?> exportManualBackupWithSaveDialog({
     required String dialogTitle,
   }) async {
     final tempDir = await Directory.systemTemp.createTemp('jiumi_manual_bak_');
@@ -223,12 +223,6 @@ class BackupRestoreService {
       manifest: manifest,
     );
   }
-
-  /// Android manual backup (secondary): saves `.jmbak` via SAF Save As dialog.
-  Future<ManualBackupDeliveryResult?> exportManualBackupAndroidSaf({
-    required String dialogTitle,
-  }) =>
-      exportManualBackupWindows(dialogTitle: dialogTitle);
 
   /// Exports or shares an existing local snapshot file (e.g. from `backups/auto/`
   /// or `backups/pre-restore/`).
@@ -413,13 +407,12 @@ class BackupRestoreService {
     final currentSummary = await getCurrentDatabaseSummary();
     final appSchemaVersion = currentSummary.schemaVersion;
 
-    final manifestJson = await Isolate.run(
+    final manifest = await Isolate.run(
       () => validateBackupArchiveSync(
         archivePath: archivePath,
         appSchemaVersion: appSchemaVersion,
       ),
     );
-    final manifest = BackupManifest.fromJson(manifestJson);
 
     return BackupValidationResult(
       sourcePath: archivePath,

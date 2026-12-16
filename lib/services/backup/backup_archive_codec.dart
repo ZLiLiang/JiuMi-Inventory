@@ -23,12 +23,12 @@ const Set<String> _requiredAppendOnlyTriggers = {
 /// Top-level isolate-safe function that computes SHA-256 and summary counts
 /// from a `VACUUM INTO` snapshot file, builds `manifest.json`, and writes a
 /// `.jmbak` ZIP archive atomically to [outputArchivePath].
-Map<String, Object?> packBackupArchiveSync({
+BackupManifest packBackupArchiveSync({
   required String snapshotDbPath,
   required String outputArchivePath,
   required int schemaVersion,
   required String appVersion,
-  required String createdAtUtcIso,
+  required DateTime createdAtUtc,
 }) {
   final dbFile = File(snapshotDbPath);
   if (!dbFile.existsSync()) {
@@ -68,7 +68,7 @@ Map<String, Object?> packBackupArchiveSync({
     formatVersion: BackupConstants.formatVersion,
     schemaVersion: schemaVersion,
     appVersion: appVersion,
-    createdAtUtc: DateTime.parse(createdAtUtcIso).toUtc(),
+    createdAtUtc: createdAtUtc.toUtc(),
     encrypted: false,
     databaseSha256: digestHex,
     styleCount: styleCount,
@@ -107,7 +107,7 @@ Map<String, Object?> packBackupArchiveSync({
   }
   tempFile.renameSync(outputArchivePath);
 
-  return manifest.toJson();
+  return manifest;
 }
 
 /// Reads and parses ONLY `manifest.json` from a `.jmbak` ZIP archive without
@@ -122,8 +122,8 @@ BackupManifest readManifestOnlySync(String archivePath) {
 }
 
 /// Runs ADR 0002's five-step pre-restore validation in strict order inside a
-/// temporary directory and returns the validated [BackupManifest] JSON map.
-Map<String, Object?> validateBackupArchiveSync({
+/// temporary directory and returns the validated [BackupManifest].
+BackupManifest validateBackupArchiveSync({
   required String archivePath,
   required int appSchemaVersion,
 }) {
@@ -228,7 +228,7 @@ Map<String, Object?> validateBackupArchiveSync({
     }
   }
 
-  return manifest.toJson();
+  return manifest;
 }
 
 /// Atomically replaces [targetDbPath] with `database.sqlite` extracted from
