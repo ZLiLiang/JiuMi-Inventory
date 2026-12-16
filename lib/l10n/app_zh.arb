@@ -1,0 +1,567 @@
+{
+  "@@locale": "zh",
+  "appTitle": "JiuMi库存本",
+  "@appTitle": {
+    "description": "Application display name"
+  },
+  "bootstrapInitializing": "正在初始化本地库存库…",
+  "@bootstrapInitializing": {
+    "description": "Loading text shown while initializing storage and database"
+  },
+  "bootstrapFailedTitle": "启动失败",
+  "@bootstrapFailedTitle": {
+    "description": "Title shown when storage or database bootstrap fails"
+  },
+  "emptyInventoryTitle": "当前仓库暂无库存记录",
+  "@emptyInventoryTitle": {
+    "description": "Empty state headline for an initialized empty warehouse"
+  },
+  "emptyInventorySubtitle": "已完成离线数据库初始化，可随时登记货号与库存。",
+  "@emptyInventorySubtitle": {
+    "description": "Empty state helper text for an initialized empty warehouse"
+  },
+  "storageModeInstalled": "安装模式",
+  "@storageModeInstalled": {
+    "description": "Label for Windows installed storage mode"
+  },
+  "storageModePortable": "便携模式",
+  "@storageModePortable": {
+    "description": "Label for Windows portable storage mode"
+  },
+  "storageModeAndroid": "本机私有存储",
+  "@storageModeAndroid": {
+    "description": "Label for Android private storage mode"
+  },
+  "warehouseCountLabel": "已就绪仓库：{count} 个",
+  "@warehouseCountLabel": {
+    "description": "Summary count of initialized warehouses",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "registerStockButton": "登记库存",
+  "registerFirstStockButton": "登记第一件库存",
+  "exportExcelButton": "导出 Excel",
+  "lanSyncButton": "局域网同步",
+  "settingsButton": "设置",
+  "searchHint": "搜索货号、颜色、码数或备注（空格分词）",
+  "clearSearchTooltip": "清空搜索",
+  "emptySearchTitle": "未找到匹配的库存记录",
+  "emptySearchSubtitle": "试试更换关键词，或清空搜索查看当前仓库全部库存。",
+  "clearSearchButton": "清空搜索",
+  "styleTotalQuantityLabel": "共 {count} 件",
+  "@styleTotalQuantityLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "warehouseSummaryLabel": "{styleCount} 个货号 · 共 {totalQuantity} 件",
+  "@warehouseSummaryLabel": {
+    "placeholders": {
+      "styleCount": {
+        "type": "int"
+      },
+      "totalQuantity": {
+        "type": "int"
+      }
+    }
+  },
+  "addToThisStyleButton": "记本款",
+  "editStyleTooltip": "编辑货号与备注",
+  "deleteStyleTooltip": "删除整款",
+  "editSkuTooltip": "编辑颜色与码数",
+  "deleteSkuTooltip": "删除规格",
+  "decrementQtyTooltip": "减少 1 件",
+  "incrementQtyTooltip": "增加 1 件",
+  "zeroStockBadge": "0 库存",
+  "registerDialogTitle": "登记库存",
+  "targetWarehouseLabel": "目标仓库",
+  "itemCodeLabel": "货号",
+  "itemCodeHint": "例如：6112",
+  "colorLabel": "颜色",
+  "colorHint": "例如：黑色",
+  "sizeLabel": "码数",
+  "sizeHint": "例如：M / XL / 均码",
+  "quantityLabel": "数量",
+  "quantityHint": "非负整数",
+  "noteLabel": "备注（可选，货号级）",
+  "noteHint": "例如：十三行三楼档口",
+  "saveAndContinueButton": "保存并继续记本款",
+  "saveAndReturnButton": "保存并返回",
+  "cancelButton": "取消",
+  "confirmButton": "确定",
+  "saveButton": "保存",
+  "deleteButton": "删除",
+  "mergedQuantitySnack": "已合并累加至 {count} 件",
+  "@mergedQuantitySnack": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "savedContinueSnack": "已保存，可继续记本款",
+  "savedStockSnack": "已登记库存",
+  "editStyleDialogTitle": "编辑货号",
+  "editSkuDialogTitle": "编辑规格",
+  "deleteStyleDialogTitle": "确认删除整款？",
+  "deleteStyleDialogMessage": "将从当前仓库删除货号「{itemCode}」及其下全部规格，历史流水仍会保留以支持同步。",
+  "@deleteStyleDialogMessage": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteSkuDialogTitle": "确认删除规格？",
+  "deleteSkuDialogMessage": "将从货号「{itemCode}」下删除「{color} · {size}」，历史流水仍会保留以支持同步。",
+  "@deleteSkuDialogMessage": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      },
+      "color": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsDialogTitle": "仓库与本机设置",
+  "defaultWarehouseBadge": "默认",
+  "setAsDefaultButton": "设为默认",
+  "renameWarehouseTooltip": "重命名仓库",
+  "renameWarehouseDialogTitle": "重命名仓库",
+  "warehouseNameLabel": "仓库名称",
+  "deviceIdLabel": "本机设备 ID",
+  "storageModeLabel": "存储模式",
+  "featureComingSoonExport": "导出 Excel 功能将在后续版本接入。",
+  "featureComingSoonLanSync": "局域网同步功能将在后续版本接入。",
+  "featureComingSoonBackupRestore": "备份与恢复功能将在后续版本接入。",
+  "switchWarehouseTitle": "切换仓库",
+  "warehouseSwitcherTooltip": "切换当前仓库",
+  "moreActionsTooltip": "更多操作",
+  "styleActionsTooltip": "款式操作",
+  "warehouseSectionTitle": "仓库管理",
+  "backupRestoreSectionTitle": "备份与恢复",
+  "backupRestoreSubtitle": "本地 .jmbak 备份与恢复",
+  "aboutSectionTitle": "关于",
+  "invalidQuantityError": "请输入大于等于 0 的整数",
+  "bootstrapErrorUnsupportedPlatform": "当前操作系统不受支持，仅支持 Windows 与 Android。",
+  "bootstrapErrorPortableDirCreateFailed": "便携模式数据目录无法创建（{path}）：{detail}。请检查目录写入权限。",
+  "@bootstrapErrorPortableDirCreateFailed": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "bootstrapErrorPortableDirNotWritable": "便携模式数据目录不可写（{path}）。请将程序放到有写入权限的目录后重试。",
+  "@bootstrapErrorPortableDirNotWritable": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "bootstrapErrorLocalAppDataUnavailable": "无法获取 Windows 本地应用数据目录（%LOCALAPPDATA%）。",
+  "bootstrapErrorAndroidStorageUnavailable": "无法获取 Android 应用私有存储目录。",
+  "bootstrapErrorLayoutDirInitFailed": "无法初始化数据目录（{path}）：{detail}",
+  "@bootstrapErrorLayoutDirInitFailed": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "inventoryErrorItemCodeRequired": "货号不能为空",
+  "inventoryErrorColorRequired": "颜色不能为空",
+  "inventoryErrorSizeRequired": "码数不能为空",
+  "inventoryErrorNegativeQuantity": "数量不能小于 0",
+  "inventoryErrorWarehouseNameRequired": "仓库名称不能为空",
+  "inventoryErrorWarehouseNotFound": "指定的仓库不存在",
+  "inventoryErrorDefaultWarehouseNotFound": "未找到默认仓库",
+  "inventoryErrorStyleNotFound": "指定的货号不存在或已删除",
+  "inventoryErrorSkuNotFound": "指定的规格不存在或已删除",
+  "inventoryErrorSkuParentStyleNotFound": "该规格所属的货号不存在或已删除",
+  "inventoryErrorStyleDeletedConflict": "当前仓库曾删除过货号「{itemCode}」，无法直接改名冲突，请更换货号或重新登记恢复",
+  "@inventoryErrorStyleDeletedConflict": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      }
+    }
+  },
+  "inventoryErrorStyleAlreadyExists": "当前仓库已存在货号「{itemCode}」，无法重复命名",
+  "@inventoryErrorStyleAlreadyExists": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      }
+    }
+  },
+  "inventoryErrorSkuDeletedConflict": "该货号下曾删除过「{color} / {size}」规格，无法直接改名冲突，请更换名称或重新登记恢复",
+  "@inventoryErrorSkuDeletedConflict": {
+    "placeholders": {
+      "color": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "inventoryErrorSkuAlreadyExists": "该货号下已存在「{color} / {size}」规格，无法重复命名",
+  "@inventoryErrorSkuAlreadyExists": {
+    "placeholders": {
+      "color": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "inventoryErrorWarehouseNameConflict": "已存在同名仓库「{warehouseName}」",
+  "@inventoryErrorWarehouseNameConflict": {
+    "placeholders": {
+      "warehouseName": {
+        "type": "String"
+      }
+    }
+  },
+  "lanSyncPageTitle": "局域网同步",
+  "lanSyncTabConnect": "连接另一端",
+  "lanSyncTabHost": "作为被连接端",
+  "lanSyncSubtitle": "同一 Wi-Fi 下手机与电脑免服务器双向同步，不经过任何公网。",
+  "lanSyncRememberedPeerTitle": "已配对设备",
+  "lanSyncOneTapSyncButton": "一键同步 {deviceName}",
+  "@lanSyncOneTapSyncButton": {
+    "placeholders": {
+      "deviceName": {
+        "type": "String"
+      }
+    }
+  },
+  "lanSyncLastAddressLabel": "上次地址：{host}:{port}",
+  "@lanSyncLastAddressLabel": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      },
+      "port": {
+        "type": "int"
+      }
+    }
+  },
+  "lanSyncScanQrButton": "扫码同步",
+  "lanSyncManualSectionTitle": "手动输入连接信息",
+  "lanSyncHostLabel": "对方局域网 IP",
+  "lanSyncHostHint": "例如：192.168.1.10",
+  "lanSyncPortLabel": "端口",
+  "lanSyncPortHint": "例如：45890",
+  "lanSyncPairCodeLabel": "6 位配对码",
+  "lanSyncPairCodeHint": "输入对方屏幕显示的 6 位数字",
+  "lanSyncStartSyncButton": "开始同步",
+  "lanSyncSyncingLabel": "正在同步…",
+  "lanSyncReconnectFallbackHint": "对方可能未开启同步服务或 IP 已变更，请确认服务已开启，或改用扫码 / 手动输入重新配对。",
+  "lanSyncForgetPeerTooltip": "移除已记住设备",
+  "lanSyncHostIdleHint": "开启本地同步服务后，另一端可扫码或输入下方 IP、端口与 6 位配对码完成双向同步。",
+  "lanSyncStartHostButton": "开启本机同步服务",
+  "lanSyncStopHostButton": "停止服务",
+  "lanSyncRefreshPairCodeButton": "刷新配对码",
+  "lanSyncHostRunningBadge": "同步服务已开启（仅限局域网）",
+  "lanSyncQrCaption": "另一端扫码即可自动配对并同步",
+  "lanSyncManualFallbackTitle": "手动输入信息",
+  "lanSyncDeviceNameLabel": "本机名称",
+  "lanSyncWaitingForPeerHint": "等待另一端连接… 同步完成后将自动刷新库存。",
+  "lanSyncCompletedSnack": "同步完成：发送 {sentCount} 条，接收 {receivedCount} 条",
+  "@lanSyncCompletedSnack": {
+    "placeholders": {
+      "sentCount": {
+        "type": "int"
+      },
+      "receivedCount": {
+        "type": "int"
+      }
+    }
+  },
+  "lanSyncQrScanTitle": "扫描同步二维码",
+  "lanSyncQrScanHint": "将另一端屏幕上的同步二维码置于框内",
+  "lanSyncQrScanCameraDenied": "无法打开相机（可能未授予相机权限），可返回使用手动输入配对。",
+  "lanSyncBackToManualButton": "改用手动输入",
+  "lanSyncErrorInvalidQr": "二维码内容无效，请扫描本应用生成的局域网同步二维码。",
+  "lanSyncErrorInvalidHostOrPort": "请输入有效的局域网 IP 地址与端口号（1–65535）。",
+  "lanSyncErrorInvalidPairCode": "请输入 6 位数字配对码。",
+  "lanSyncErrorNonPrivateNetwork": "安全限制：仅允许同一局域网（私网）或本机回环地址连接，已拒绝公网地址。",
+  "lanSyncErrorUnauthorized": "配对码错误或配对令牌已过期，请核对 6 位配对码或重新配对。",
+  "lanSyncErrorSchemaMismatch": "两端数据结构版本不一致（本地 v{localVersion}，对方 v{remoteVersion}），请先升级低版本端后再同步。",
+  "@lanSyncErrorSchemaMismatch": {
+    "placeholders": {
+      "localVersion": {
+        "type": "int"
+      },
+      "remoteVersion": {
+        "type": "int"
+      }
+    }
+  },
+  "lanSyncErrorServerUnavailable": "无法连接到对方同步服务，请确认双方在同一 Wi-Fi 下且对方已开启「作为被连接端」。",
+  "lanSyncErrorProtocol": "同步通信异常，请重试或重新配对。",
+  "lanSyncErrorLocalNetworkUnavailable": "未检测到可用的局域网 IPv4 地址，请检查是否已连接 Wi-Fi 或局域网。",
+  "lanSyncDefaultAndroidDeviceName": "Android 手机",
+  "lanSyncDefaultWindowsDeviceName": "Windows 电脑",
+  "exportDialogTitle": "导出 Excel 库存明细表",
+  "exportDialogSubtitle": "导出为标准 .xlsx 表格，第 1 行为纯表头，可直接筛选排序。",
+  "exportScopeCurrentWarehouse": "当前仓库（{warehouseName}）",
+  "@exportScopeCurrentWarehouse": {
+    "placeholders": {
+      "warehouseName": {
+        "type": "String"
+      }
+    }
+  },
+  "exportScopeCurrentWarehouseSubtitle": "生成 1 个 Sheet · 共 {skuCount} 条规格",
+  "@exportScopeCurrentWarehouseSubtitle": {
+    "placeholders": {
+      "skuCount": {
+        "type": "int"
+      }
+    }
+  },
+  "exportScopeAllWarehouses": "全部 {warehouseCount} 个仓库",
+  "@exportScopeAllWarehouses": {
+    "placeholders": {
+      "warehouseCount": {
+        "type": "int"
+      }
+    }
+  },
+  "exportScopeAllWarehousesSubtitle": "按仓库拆分为独立 Sheet，不混仓合计 · 共 {skuCount} 条规格",
+  "@exportScopeAllWarehousesSubtitle": {
+    "placeholders": {
+      "skuCount": {
+        "type": "int"
+      }
+    }
+  },
+  "exportNoDataHint": "当前条件下无可导出数据",
+  "exportConfirmButton": "确认导出",
+  "exportingLabel": "正在导出…",
+  "exportSaveDialogTitle": "导出库存明细表（.xlsx）",
+  "exportShareSubject": "久米库存明细表",
+  "exportSuccessWindowsSnack": "已保存：{fileName}",
+  "@exportSuccessWindowsSnack": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "exportSuccessAndroidSnack": "已生成导出文件：{fileName}",
+  "@exportSuccessAndroidSnack": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "exportOpenFileAction": "打开文件",
+  "exportOpenFolderAction": "打开所在文件夹",
+  "exportOpenLocallyAction": "用本机应用打开",
+  "exportErrorNoData": "当前条件下无可导出数据",
+  "exportErrorWarehouseNotFound": "未找到目标仓库，请刷新后重试。",
+  "exportErrorEncodeFailed": "生成 Excel 文件失败，请重试。",
+  "exportErrorCacheDirUnavailable": "无法访问应用导出缓存目录。",
+  "exportErrorOpenFileFailed": "无法使用本机应用打开该文件，请确认已安装表格查看软件。",
+  "exportErrorOpenFolderFailed": "无法打开文件所在文件夹。",
+  "exportErrorShareFailed": "调起系统分享失败，您仍可尝试用本机应用打开。",
+  "backupPageTitle": "备份与恢复",
+  "backupManualSectionTitle": "手动备份与外部恢复",
+  "backupManualSubtitle": "生成自包含 .jmbak 备份文件，可在 Windows 与 Android 之间互通恢复。",
+  "backupNowButton": "立即导出备份 (.jmbak)",
+  "backupSaveToFolderButton": "保存到本机文件夹",
+  "backupRestoreExternalButton": "从外部 .jmbak 文件恢复",
+  "backupSaveDialogTitle": "保存库存备份文件 (.jmbak)",
+  "backupPickDialogTitle": "选择要恢复的 .jmbak 备份文件",
+  "backupShareSubject": "JiuMi库存本备份文件",
+  "backupCreatingLabel": "正在生成备份…",
+  "backupValidatingLabel": "正在校验备份文件…",
+  "backupRestoringTitle": "正在恢复库存数据…",
+  "backupRestoringSubtitle": "请勿关闭应用，系统正在安全备份当前数据并热重载数据库。",
+  "backupSuccessWindowsSnack": "已导出备份：{fileName}",
+  "@backupSuccessWindowsSnack": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "backupSuccessAndroidSnack": "已生成备份：{fileName}",
+  "@backupSuccessAndroidSnack": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "backupOpenFolderAction": "打开所在文件夹",
+  "backupSnapshotsSectionTitle": "本机快照（自动 / 恢复前保护）",
+  "backupSnapshotsRetentionHint": "每日首次数据变动自动保留最近 7 份快照；覆盖恢复前自动保留最近 3 份保护快照。",
+  "backupSnapshotsEmpty": "暂无本机快照，发生数据变动或恢复操作后将自动生成。",
+  "backupSnapshotKindAuto": "自动快照",
+  "backupSnapshotKindPreRestore": "恢复前保护",
+  "backupSnapshotCountsSummary": "{styleCount} 款式 · {skuCount} 规格 · {movementCount} 条库存变动记录",
+  "@backupSnapshotCountsSummary": {
+    "placeholders": {
+      "styleCount": {
+        "type": "int"
+      },
+      "skuCount": {
+        "type": "int"
+      },
+      "movementCount": {
+        "type": "int"
+      }
+    }
+  },
+  "backupSnapshotRestoreButton": "还原",
+  "backupSnapshotExportButton": "导出",
+  "backupSnapshotShareButton": "分享",
+  "backupCompareDialogTitle": "确认覆盖恢复备份",
+  "backupCompareDialogWarning": "恢复操作将使用备份中的全部仓库与库存数据覆盖本机当前数据（不会修改本机设备 ID 与局域网已记住设备）。",
+  "backupCompareCurrentHeading": "当前本机数据",
+  "backupCompareBackupHeading": "待恢复备份数据",
+  "backupCompareTimeLabel": "备份时间",
+  "backupCompareAppVersionLabel": "软件版本",
+  "backupCompareStylesLabel": "款式数",
+  "backupCompareSkusLabel": "规格数",
+  "backupCompareMovementsLabel": "库存变动记录",
+  "backupCompareConfirmCheckbox": "我已核对以上数据差异，确认覆盖当前本机库存数据",
+  "backupCompareConfirmButton": "确认覆盖恢复",
+  "backupRestoreSuccessSnack": "恢复成功，已热重载最新库存数据",
+  "backupErrorInvalidZip": "所选文件不是有效的 .jmbak 备份压缩包，请检查文件是否完整。",
+  "backupErrorMissingManifest": "备份文件缺少有效的 manifest.json 清单信息，无法恢复。",
+  "backupErrorEncryptedUnsupported": "当前版本暂不支持恢复加密的 .jmbak 备份文件。",
+  "backupErrorAppIdMismatch": "该备份文件不属于「JiuMi库存本」，已拒绝恢复。",
+  "backupErrorMissingDatabase": "备份文件中缺少 database.sqlite 数据库文件，无法恢复。",
+  "backupErrorChecksumMismatch": "备份文件校验失败（SHA-256 不一致），文件可能已损坏或被篡改。",
+  "backupErrorCorruptedDatabase": "备份中的 SQLite 数据库已损坏（完整性校验未通过），已中止恢复。",
+  "backupErrorMissingSchema": "备份数据库缺少核心数据表或只增不改触发器，无法安全恢复。",
+  "backupErrorNewerSchema": "该备份由更高版本软件生成（数据版本 v{backupVersion}，当前软件仅支持 v{appVersion}），请先升级软件后再恢复。",
+  "@backupErrorNewerSchema": {
+    "placeholders": {
+      "backupVersion": {
+        "type": "int"
+      },
+      "appVersion": {
+        "type": "int"
+      }
+    }
+  },
+  "backupErrorPreRestoreFailed": "创建恢复前保护快照失败，为保障数据安全已中止恢复。",
+  "backupErrorRestoreRolledBack": "恢复或数据迁移失败，已自动从恢复前保护快照完整还原原数据。",
+  "backupErrorRestoreRollbackFailed": "恢复失败且自动还原也遇到异常，请从本机 backups/pre-restore 目录手动找回快照。",
+  "backupErrorCacheDirUnavailable": "无法访问应用备份缓存目录。",
+  "backupErrorCreateFailed": "生成备份文件失败，请重试。",
+  "backupErrorDatabaseUnavailable": "当前数据库不可用，无法执行备份或恢复。",
+  "migrationDowngradeTitle": "无法使用旧版本打开数据",
+  "migrationDowngradeHeadline": "当前本机数据库来自更新版本的JiuMi库存本",
+  "migrationDowngradeDescription": "检测到本机数据库结构版本为 v{dbVersion}，而当前客户端仅支持至 v{appVersion}。为防止数据损坏，应用已停止打开数据库且未对原文件做任何修改。",
+  "@migrationDowngradeDescription": {
+    "placeholders": {
+      "dbVersion": {
+        "type": "int"
+      },
+      "appVersion": {
+        "type": "int"
+      }
+    }
+  },
+  "migrationDowngradeGuidanceTitle": "如何处理",
+  "migrationDowngradeGuidanceBody": "请安装更新版本的JiuMi库存本（Windows 安装包 / 便携包，或 Android 新版 APK）后再重新启动。请勿降级覆盖安装或手动删除本地数据库文件。",
+  "migrationRecoveryTitle": "数据库升级失败",
+  "migrationRecoveryHeadline": "升级本机数据库时发生异常，已禁止继续写入",
+  "migrationRecoveryVersionSummary": "升级路径：数据库结构 v{fromVersion} → v{toVersion}",
+  "@migrationRecoveryVersionSummary": {
+    "placeholders": {
+      "fromVersion": {
+        "type": "int"
+      },
+      "toVersion": {
+        "type": "int"
+      }
+    }
+  },
+  "migrationReasonSnapshotFailed": "升级前自动创建 .jmbak 保护快照失败，为保障数据安全已中止本次迁移，原数据库未被修改。",
+  "migrationReasonExecutionFailed": "执行数据库结构升级时发生错误，无法完成迁移。",
+  "migrationReasonIntegrityFailed": "升级完成后数据库完整性校验（PRAGMA integrity_check）未通过，已判定本次迁移不可信。",
+  "migrationRollbackRestoredNotice": "已自动从迁移前保护快照完整还原原数据库文件，您的历史库存数据安全无损。",
+  "migrationRollbackFailedNotice": "自动还原原数据库时遇到异常，请务必先导出下方迁移前 .jmbak 快照妥善保存，再联系排查。",
+  "migrationSnapshotAbortedNotice": "本次升级已在迁移前安全中止，原数据库文件未被修改，您的历史库存数据保持原样。",
+  "migrationSnapshotAbortedGuidanceBody": "1. 请检查本机磁盘剩余空间与数据目录写入权限；\n2. 退出当前程序后可重新启动重试，或重新安装此前使用的旧版本JiuMi库存本继续使用原数据库。",
+  "migrationExportSnapshotButton": "一键导出迁移前快照 (.jmbak)",
+  "migrationExportSnapshotDialogTitle": "导出迁移前保护快照 (.jmbak)",
+  "migrationExportSnapshotShareSubject": "JiuMi库存本迁移前保护快照",
+  "migrationExportSnapshotSuccessWindows": "已导出迁移前快照：{fileName}",
+  "@migrationExportSnapshotSuccessWindows": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "migrationExportSnapshotSuccessAndroid": "已调起分享迁移前快照：{fileName}",
+  "@migrationExportSnapshotSuccessAndroid": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "migrationExportSnapshotFailed": "导出迁移前快照失败：{detail}",
+  "@migrationExportSnapshotFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "migrationRollbackGuidanceTitle": "退回旧版本指引",
+  "migrationRollbackGuidanceBody": "1. 点击上方按钮导出迁移前 .jmbak 快照并妥善保存；\n2. 退出当前程序，重新安装您此前正常使用的旧版本JiuMi库存本；\n3. 启动旧版本即可继续使用已还原的原数据库（或在「设置 → 备份与恢复」中导入刚刚导出的 .jmbak 快照）。",
+  "migrationTechnicalDetailLabel": "失败详情",
+  "aboutPageTitle": "关于JiuMi库存本",
+  "aboutSubtitle": "离线优先极简服装库存本 · 本机版本与离线升级指引",
+  "aboutAppVersionLabel": "应用版本",
+  "aboutSchemaVersionLabel": "数据库结构版本",
+  "aboutSchemaVersionValue": "v{version}",
+  "@aboutSchemaVersionValue": {
+    "placeholders": {
+      "version": {
+        "type": "int"
+      }
+    }
+  },
+  "aboutDeviceIdLabel": "本机设备 ID",
+  "aboutCopyDeviceIdTooltip": "复制本机设备 ID",
+  "aboutCopyDeviceIdButton": "复制",
+  "aboutDeviceIdCopiedSnack": "已复制",
+  "aboutStorageModeLabel": "数据存储模式",
+  "aboutStorageModeWindowsInstalled": "Windows 安装版",
+  "aboutStorageModeWindowsPortable": "Windows 便携版",
+  "aboutStorageModeAndroidPrivate": "Android 私有目录",
+  "aboutOfflineUpgradeTitle": "离线升级指引",
+  "aboutOfflineUpgradeBody": "• 本版本为纯离线局域网架构，不会发起任何公网更新检查或云端数据请求。\n• 升级前建议先在「设置 → 备份与恢复」中手动导出一份 .jmbak 备份文件留存。\n• Windows 安装版：直接运行新版安装程序覆盖安装，数据目录保留在 %LOCALAPPDATA%\\JiuMi-Inventory 下不会丢失。\n• Windows 便携版：将新版便携包解压覆盖程序文件，并完整保留同级 portable.flag 与 ./data/ 目录。\n• Android 版：直接覆盖安装同签名的新版 APK 即可平滑保留本机私有库存数据。\n• 若新版包含数据库结构升级，启动前会自动在 backups/pre-migration/ 生成迁移前保护快照。",
+  "aboutZeroInternetBadge": "纯离线运行 · 零公网请求"
+}

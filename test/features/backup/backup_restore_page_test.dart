@@ -1,0 +1,357 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/native.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jiumi_inventory/app/app.dart';
+import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
+import 'package:jiumi_inventory/domain/backup/backup_models.dart';
+import 'package:jiumi_inventory/services/backup/backup_restore_service.dart';
+import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:path/path.dart' as p;
+
+import '../../support/fake_clock.dart';
+import '../../support/fake_platform_io.dart';
+
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() condition, {
+  int maxIterations = 80,
+}) async {
+  for (var i = 0; i < maxIterations && !condition(); i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pump();
+  }
+}
+
+void main() {
+  late Directory tempRoot;
+  late StorageLayout layout;
+  late FakeClock clock;
+  late FakePlatformIO platformIO;
+  late AppDatabase db;
+  final openedDbs = <AppDatabase>[];
+
+  const deviceId = '33333333-3333-4333-8333-333333333333';
+
+  Future<AppDatabase> openTrackedDb(File file) async {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    final instance = AppDatabase(
+      NativeDatabase(file, setup: AppDatabase.configureFileConnection),
+      deviceId: deviceId,
+      clock: clock,
+    );
+    await instance.listWarehouses();
+    openedDbs.add(instance);
+    return instance;
+  }
+
+  setUp(() async {
+    tempRoot = await Directory.systemTemp.createTemp('jiumi_backup_ui_test_');
+    layout = StorageLayout.fromRoot(
+      mode: StorageMode.windowsInstalled,
+      rootDir: p.join(tempRoot.path, 'app_root'),
+    );
+    for (final dir in [
+      layout.rootDir,
+      layout.dataDir,
+      layout.exportCacheDir,
+      layout.backupCacheDir,
+      layout.backupsDir,
+      layout.autoBackupsDir,
+      layout.preRestoreBackupsDir,
+      layout.preMigrationBackupsDir,
+    ]) {
+      await Directory(dir).create(recursive: true);
+    }
+
+    clock = FakeClock(DateTime.utc(2026, 12, 16, 11, 0, 0));
+    platformIO = FakePlatformIO();
+    db = await openTrackedDb(File(layout.databasePath));
+  });
+
+  tearDown(() async {
+    for (final instance in openedDbs) {
+      try {
+        await instance.close();
+      } catch (_) {}
+    }
+    openedDbs.clear();
+    if (await tempRoot.exists()) {
+      await tempRoot.delete(recursive: true);
+    }
+  });
+
+  testWidgets(
+    'Windows Settings -> Backup & Restore lists manifest-only snapshots, gates overwrite behind checkbox, and hot-reloads restored data while preserving device.json & sync_peers.json',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // Seed external identity files that must remain untouched.
+      const deviceJson = '{"device_id":"$deviceId","created_at":1}\n';
+      const syncPeersJson = '{"peers":[{"device_id":"peer-win"}]}\n';
+      const validSnapshotName = 'auto_20261216_110000.jmbak';
+      const manifestOnlyName = 'pre_restore_20261215_090000.jmbak';
+
+      await tester.runAsync(() async {
+        await File(layout.deviceJsonPath).writeAsString(deviceJson);
+        await File(layout.syncPeersJsonPath).writeAsString(syncPeersJson);
+
+        // Seed DB with "RESTORED-ITEM" and save a valid auto snapshot.
+        final inv = InventoryService(db: db, deviceId: deviceId, clock: clock);
+        await inv.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'RESTORED-ITEM',
+          color: '藏青',
+          size: 'L',
+          quantity: 18,
+        );
+        final helperBackup = BackupRestoreService(
+          layout: layout,
+          platformIO: platformIO,
+          clock: clock,
+          getDatabase: () => db,
+          openDatabase: openTrackedDb,
+          onDatabaseReplaced: (_) async {},
+        );
+        await helperBackup.createBackupArchiveToPath(
+          p.join(layout.autoBackupsDir, validSnapshotName),
+        );
+
+        // Place a pre-restore snapshot with dummy non-SQLite database bytes to
+        // prove listLocalSnapshots reads ONLY manifest.json without opening SQLite.
+        final manifestOnlyArchive = Archive()
+          ..addFile(ArchiveFile('database.sqlite', 5, [1, 2, 3, 4, 5]))
+          ..addFile(
+            ArchiveFile(
+              'manifest.json',
+              0,
+              utf8.encode(
+                BackupManifest(
+                  appId: BackupConstants.appId,
+                  formatVersion: 1,
+                  schemaVersion: 1,
+                  appVersion: '1.0.0',
+                  createdAtUtc: DateTime.utc(2026, 12, 15, 9, 0, 0),
+                  encrypted: false,
+                  databaseSha256: 'a' * 64,
+                  styleCount: 7,
+                  skuCount: 14,
+                  movementCount: 28,
+                ).toPrettyJson(),
+              ),
+            ),
+          );
+        await File(p.join(layout.preRestoreBackupsDir, manifestOnlyName))
+            .writeAsBytes(
+          ZipEncoder().encode(manifestOnlyArchive)!,
+          flush: true,
+        );
+
+        // Mutate live DB to have a different item "CURRENT-LIVE-ONLY".
+        final existingStyles = await inv.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        await inv.softDeleteStyle(existingStyles.single.style.id);
+        await inv.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'CURRENT-LIVE-ONLY',
+          color: '米白',
+          size: 'S',
+          quantity: 3,
+        );
+      });
+
+      await tester.pumpWidget(
+        JiuMiInventoryApp(
+          targetPlatformOverride: TargetPlatform.windows,
+          sessionFuture: Future.value(
+            AppSession(
+              database: db,
+              storageMode: layout.mode,
+              deviceId: deviceId,
+              clock: clock,
+              storageLayout: layout,
+              syncPeersJsonPath: layout.syncPeersJsonPath,
+              exportPrefsJsonPath: layout.exportPrefsJsonPath,
+              exportCacheDir: layout.exportCacheDir,
+              platformIO: platformIO,
+              databaseOpener: openTrackedDb,
+            ),
+          ),
+        ),
+      );
+      await _pumpUntil(
+        tester,
+        () => find.text('CURRENT-LIVE-ONLY').evaluate().isNotEmpty,
+      );
+
+      // Home screen shows live item before restore.
+      expect(find.text('CURRENT-LIVE-ONLY'), findsOneWidget);
+      expect(find.text('RESTORED-ITEM'), findsNothing);
+
+      // Open Settings -> Backup & Restore.
+      await tester.tap(find.byKey(const Key('top_settings_button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('windows_settings_backup_tile')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('windows_settings_backup_tile')));
+      await _pumpUntil(
+        tester,
+        () => find
+            .byKey(const Key('backup_snapshot_item_$validSnapshotName'))
+            .evaluate()
+            .isNotEmpty,
+      );
+
+      // Both snapshots are listed from manifest.json without opening SQLite.
+      expect(
+        find.byKey(const Key('backup_snapshot_item_$validSnapshotName')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('backup_snapshot_item_$manifestOnlyName')),
+        findsOneWidget,
+      );
+      expect(find.text('7 款式 · 14 规格 · 28 条库存变动记录'), findsOneWidget);
+
+      // Tap Restore on the valid snapshot -> side-by-side comparison dialog.
+      await tester.tap(
+        find.byKey(const Key('backup_snapshot_restore_$validSnapshotName')),
+      );
+      await _pumpUntil(
+        tester,
+        () => find
+            .byKey(const Key('backup_compare_dialog'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      expect(find.byKey(const Key('backup_compare_dialog')), findsOneWidget);
+
+      // Overwrite button MUST be disabled before checking the risk checkbox.
+      final confirmFinder =
+          find.byKey(const Key('backup_restore_confirm_button'));
+      expect(tester.widget<FilledButton>(confirmFinder).onPressed, isNull);
+
+      // Check confirmation box -> button becomes enabled.
+      await tester.tap(find.byKey(const Key('backup_restore_confirm_checkbox')));
+      await tester.pump();
+      expect(tester.widget<FilledButton>(confirmFinder).onPressed, isNotNull);
+
+      // Confirm restore -> atomic swap + hot reload back to inventory home!
+      await tester.tap(confirmFinder);
+      await _pumpUntil(
+        tester,
+        () => find.text('RESTORED-ITEM').evaluate().isNotEmpty,
+      );
+
+      expect(find.text('RESTORED-ITEM'), findsOneWidget);
+      expect(find.text('CURRENT-LIVE-ONLY'), findsNothing);
+      expect(find.text('恢复成功，已热重载最新库存数据'), findsOneWidget);
+
+      // External identity files remain untouched.
+      expect(File(layout.deviceJsonPath).readAsStringSync(), deviceJson);
+      expect(
+        File(layout.syncPeersJsonPath).readAsStringSync(),
+        syncPeersJson,
+      );
+    },
+  );
+
+  testWidgets(
+    'Android Settings -> Backup & Restore supports share + SAF manual export and shows localized Chinese error on invalid external .jmbak',
+    (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final badExternal = p.join(tempRoot.path, 'broken_external.jmbak');
+      File(badExternal).writeAsStringSync('corrupt');
+      platformIO.onPickFile = (_, _) async => badExternal;
+
+      await tester.pumpWidget(
+        JiuMiInventoryApp(
+          targetPlatformOverride: TargetPlatform.android,
+          sessionFuture: Future.value(
+            AppSession(
+              database: db,
+              storageMode: StorageMode.androidPrivate,
+              deviceId: deviceId,
+              clock: clock,
+              storageLayout: layout,
+              syncPeersJsonPath: layout.syncPeersJsonPath,
+              exportPrefsJsonPath: layout.exportPrefsJsonPath,
+              exportCacheDir: layout.exportCacheDir,
+              platformIO: platformIO,
+              databaseOpener: openTrackedDb,
+            ),
+          ),
+        ),
+      );
+      await _pumpUntil(
+        tester,
+        () => find
+            .byKey(const Key('mobile_more_menu_button'))
+            .evaluate()
+            .isNotEmpty,
+      );
+
+      // Open More menu -> Settings -> Backup & Restore.
+      await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('mobile_menu_settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('mobile_settings_backup_tile')));
+      await _pumpUntil(
+        tester,
+        () => find
+            .byKey(const Key('backup_manual_export_button'))
+            .evaluate()
+            .isNotEmpty,
+      );
+
+      // Both primary share button and secondary SAF button exist on Android.
+      expect(
+        find.byKey(const Key('backup_manual_export_button')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('backup_android_saf_button')), findsOneWidget);
+
+      // Tapping primary manual backup shares a .jmbak file from backupCacheDir.
+      await tester.tap(find.byKey(const Key('backup_manual_export_button')));
+      await _pumpUntil(tester, () => platformIO.shareFileCalls.isNotEmpty);
+      expect(platformIO.shareFileCalls.length, 1);
+      expect(
+        platformIO.shareFileCalls.single.path.endsWith('.jmbak'),
+        isTrue,
+      );
+
+      // Picking an invalid external .jmbak displays clear Chinese error message.
+      await tester.tap(find.byKey(const Key('backup_restore_external_button')));
+      await _pumpUntil(
+        tester,
+        () => find
+            .text('所选文件不是有效的 .jmbak 备份压缩包，请检查文件是否完整。')
+            .evaluate()
+            .isNotEmpty,
+      );
+      expect(
+        find.text('所选文件不是有效的 .jmbak 备份压缩包，请检查文件是否完整。'),
+        findsOneWidget,
+      );
+    },
+  );
+}

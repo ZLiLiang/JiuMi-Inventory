@@ -1,0 +1,322 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:jiumi_inventory/core/app_info.dart';
+import 'package:jiumi_inventory/core/bootstrap/migration_guard.dart';
+import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/core/platform/clock.dart';
+import 'package:jiumi_inventory/core/platform/platform_io.dart';
+import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/features/migration/migration_blocked_screen.dart';
+import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
+import 'package:jiumi_inventory/features/windows_inventory/windows_inventory_screen.dart';
+import 'package:jiumi_inventory/l10n/error_localizer.dart';
+import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
+import 'package:jiumi_inventory/services/backup/backup_restore_service.dart';
+import 'package:jiumi_inventory/services/export/export_service.dart';
+import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
+import 'package:material_ui/material_ui.dart';
+
+class AppSession {
+  const AppSession({
+    required this.database,
+    required this.storageMode,
+    required this.deviceId,
+    this.clock = const SystemClock(),
+    this.storageLayout,
+    this.syncPeersJsonPath,
+    this.exportPrefsJsonPath,
+    this.exportCacheDir,
+    this.platformIO = const DartPlatformIO(),
+    this.lanSyncService,
+    this.exportService,
+    this.backupRestoreService,
+    this.databaseOpener,
+    this.appBuildInfo = AppBuildInfo.current,
+  });
+
+  final AppDatabase database;
+  final StorageMode storageMode;
+  final String deviceId;
+  final Clock clock;
+  final StorageLayout? storageLayout;
+  final String? syncPeersJsonPath;
+  final String? exportPrefsJsonPath;
+  final String? exportCacheDir;
+  final PlatformIO platformIO;
+  final LanSyncService? lanSyncService;
+  final ExportService? exportService;
+  final BackupRestoreService? backupRestoreService;
+  final Future<AppDatabase> Function(File dbFile)? databaseOpener;
+  final AppBuildInfo appBuildInfo;
+}
+
+class JiuMiInventoryApp extends StatelessWidget {
+  const JiuMiInventoryApp({
+    super.key,
+    required this.sessionFuture,
+    this.targetPlatformOverride,
+    this.themeMode = ThemeMode.system,
+    this.platformIO = const DartPlatformIO(),
+  });
+
+  final Future<AppSession> sessionFuture;
+  final TargetPlatform? targetPlatformOverride;
+  final ThemeMode themeMode;
+  final PlatformIO platformIO;
+
+  static const _seedColor = Color(0xFF1F6F5F);
+
+  @override
+  Widget build(BuildContext context) {
+    final resolvedPlatform = targetPlatformOverride ?? defaultTargetPlatform;
+
+    return MaterialApp(
+      locale: const Locale('zh'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ],
+      onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
+      themeMode: themeMode,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: _seedColor,
+          brightness: Brightness.light,
+        ),
+        useMaterial3: true,
+      ),
+      darkTheme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: _seedColor,
+          brightness: Brightness.dark,
+        ),
+        useMaterial3: true,
+      ),
+      home: _BootstrapGate(
+        sessionFuture: sessionFuture,
+        targetPlatform: resolvedPlatform,
+        platformIO: platformIO,
+      ),
+    );
+  }
+}
+
+class _BootstrapGate extends StatefulWidget {
+  const _BootstrapGate({
+    required this.sessionFuture,
+    required this.targetPlatform,
+    required this.platformIO,
+  });
+
+  final Future<AppSession> sessionFuture;
+  final TargetPlatform targetPlatform;
+  final PlatformIO platformIO;
+
+  @override
+  State<_BootstrapGate> createState() => _BootstrapGateState();
+}
+
+class _BootstrapGateState extends State<_BootstrapGate> {
+  AppSession? _boundSession;
+  AppDatabase? _activeDatabase;
+  InventoryService? _inventoryService;
+  LanSyncService? _ownedLanSyncService;
+  ExportService? _ownedExportService;
+  BackupRestoreService? _ownedBackupRestoreService;
+  AppLocalizations? _lastL10n;
+  int _sessionEpoch = 0;
+
+  @override
+  void dispose() {
+    _ownedLanSyncService?.dispose();
+    super.dispose();
+  }
+
+  void _ensureServices(AppSession session, AppLocalizations l10n) {
+    _lastL10n = l10n;
+    if (identical(_boundSession, session)) return;
+    _boundSession = session;
+    _activeDatabase = session.database;
+
+    if (session.backupRestoreService == null && session.storageLayout != null) {
+      _ownedBackupRestoreService = BackupRestoreService(
+        layout: session.storageLayout!,
+        platformIO: session.platformIO,
+        clock: session.clock,
+        getDatabase: () => _activeDatabase!,
+        openDatabase: session.databaseOpener ??
+            (file) async => AppDatabase.forFile(
+                  file,
+                  deviceId: session.deviceId,
+                  clock: session.clock,
+                ),
+        onBeforeDatabaseClose: () async {
+          await _ownedLanSyncService?.stopHost();
+        },
+        onDatabaseReplaced: (newDb) async {
+          _replaceActiveDatabase(newDb);
+        },
+      );
+    } else {
+      _ownedBackupRestoreService = null;
+    }
+
+    _rebuildDbBoundServices(session, l10n);
+
+    final resolvedExportService = session.exportService ?? _ownedExportService;
+    if (resolvedExportService != null) {
+      unawaited(
+        resolvedExportService.cleanupExpiredCache().catchError((_) => 0),
+      );
+    }
+    final resolvedBackupService =
+        session.backupRestoreService ?? _ownedBackupRestoreService;
+    if (resolvedBackupService != null) {
+      unawaited(
+        resolvedBackupService.cleanupExpiredBackupCache().catchError((_) => 0),
+      );
+    }
+  }
+
+  void _rebuildDbBoundServices(AppSession session, AppLocalizations l10n) {
+    _ownedLanSyncService?.dispose();
+    _ownedLanSyncService = null;
+    _ownedExportService = null;
+
+    final db = _activeDatabase!;
+    final resolvedBackupService =
+        session.backupRestoreService ?? _ownedBackupRestoreService;
+    final onDataMutated = resolvedBackupService?.notifyDataMutated;
+
+    _inventoryService = InventoryService(
+      db: db,
+      deviceId: session.deviceId,
+      clock: session.clock,
+      onDataMutated: onDataMutated,
+    );
+    if (session.lanSyncService == null && session.syncPeersJsonPath != null) {
+      final isAndroid = widget.targetPlatform == TargetPlatform.android;
+      _ownedLanSyncService = LanSyncService(
+        db: db,
+        deviceId: session.deviceId,
+        deviceName: LanSyncService.resolveDefaultDeviceName(
+          fallbackName: isAndroid
+              ? l10n.lanSyncDefaultAndroidDeviceName
+              : l10n.lanSyncDefaultWindowsDeviceName,
+        ),
+        peerStore: SyncPeerStore(
+          filePath: session.syncPeersJsonPath!,
+          platformIO: session.platformIO,
+        ),
+        clock: session.clock,
+        onDataMutated: onDataMutated,
+      );
+    }
+    if (session.exportService == null) {
+      _ownedExportService = ExportService(
+        inventoryService: _inventoryService!,
+        platformIO: session.platformIO,
+        clock: session.clock,
+        exportPrefsJsonPath: session.exportPrefsJsonPath,
+        exportCacheDir: session.exportCacheDir,
+      );
+    }
+  }
+
+  void _replaceActiveDatabase(AppDatabase newDb) {
+    final session = _boundSession;
+    final l10n = _lastL10n;
+    if (session == null || l10n == null) return;
+    _activeDatabase = newDb;
+    _rebuildDbBoundServices(session, l10n);
+    if (mounted) {
+      setState(() {
+        _sessionEpoch++;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
+    return FutureBuilder<AppSession>(
+      future: widget.sessionFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return Scaffold(
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CircularProgressIndicator(),
+                  const SizedBox(height: 16),
+                  Text(l10n.bootstrapInitializing),
+                ],
+              ),
+            ),
+          );
+        }
+
+        if (snapshot.hasError) {
+          final error = snapshot.error!;
+          if (error is MigrationBlockedException) {
+            return MigrationBlockedScreen(
+              error: error,
+              isAndroid: widget.targetPlatform == TargetPlatform.android,
+              platformIO: widget.platformIO,
+            );
+          }
+          final message = l10n.localizeBootstrapError(error);
+          return Scaffold(
+            appBar: AppBar(title: Text(l10n.bootstrapFailedTitle)),
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(message, textAlign: TextAlign.center),
+              ),
+            ),
+          );
+        }
+
+        final session = snapshot.requireData;
+        _ensureServices(session, l10n);
+        final lanSyncService = session.lanSyncService ?? _ownedLanSyncService;
+        final exportService = session.exportService ?? _ownedExportService;
+        final backupRestoreService =
+            session.backupRestoreService ?? _ownedBackupRestoreService;
+
+        if (widget.targetPlatform == TargetPlatform.android) {
+          return MobileInventoryScreen(
+            key: ValueKey('mobile_session_$_sessionEpoch'),
+            inventoryService: _inventoryService!,
+            storageMode: session.storageMode,
+            deviceId: session.deviceId,
+            appBuildInfo: session.appBuildInfo,
+            schemaVersion: _activeDatabase!.schemaVersion,
+            lanSyncService: lanSyncService,
+            exportService: exportService,
+            backupRestoreService: backupRestoreService,
+          );
+        }
+
+        return WindowsInventoryScreen(
+          key: ValueKey('windows_session_$_sessionEpoch'),
+          inventoryService: _inventoryService!,
+          storageMode: session.storageMode,
+          deviceId: session.deviceId,
+          appBuildInfo: session.appBuildInfo,
+          schemaVersion: _activeDatabase!.schemaVersion,
+          lanSyncService: lanSyncService,
+          exportService: exportService,
+          backupRestoreService: backupRestoreService,
+        );
+      },
+    );
+  }
+}

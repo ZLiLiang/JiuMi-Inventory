@@ -4,6 +4,9 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+*.iml
+*.ipr
+*.iws
 *.swp
 *.swo
 
@@ -11,3 +14,25 @@ desktop.ini
 *.log
 tmp/
 temp/
+
+# Flutter & Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+doc/api/
+
+# Android signing secrets
+android/key.properties
+*.jks
+*.keystore
+
+# Windows local portable data
+/data/
+
+# Release build artifacts
+dist/
