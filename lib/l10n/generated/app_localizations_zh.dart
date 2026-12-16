@@ -731,4 +731,137 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backupErrorDatabaseUnavailable => '当前数据库不可用，无法执行备份或恢复。';
+
+  @override
+  String get migrationDowngradeTitle => '无法使用旧版本打开数据';
+
+  @override
+  String get migrationDowngradeHeadline => '当前本机数据库来自更新版本的久米库存本';
+
+  @override
+  String migrationDowngradeDescription(int dbVersion, int appVersion) {
+    return '检测到本机数据库结构版本为 v$dbVersion，而当前客户端仅支持至 v$appVersion。为防止数据损坏，应用已停止打开数据库且未对原文件做任何修改。';
+  }
+
+  @override
+  String get migrationDowngradeGuidanceTitle => '如何处理';
+
+  @override
+  String get migrationDowngradeGuidanceBody =>
+      '请安装更新版本的久米库存本（Windows 安装包 / 便携包，或 Android 新版 APK）后再重新启动。请勿降级覆盖安装或手动删除本地数据库文件。';
+
+  @override
+  String get migrationRecoveryTitle => '数据库升级失败';
+
+  @override
+  String get migrationRecoveryHeadline => '升级本机数据库时发生异常，已禁止继续写入';
+
+  @override
+  String migrationRecoveryVersionSummary(int fromVersion, int toVersion) {
+    return '升级路径：数据库结构 v$fromVersion → v$toVersion';
+  }
+
+  @override
+  String get migrationReasonSnapshotFailed =>
+      '升级前自动创建 .jmbak 保护快照失败，为保障数据安全已中止本次迁移，原数据库未被修改。';
+
+  @override
+  String get migrationReasonExecutionFailed => '执行数据库结构升级时发生错误，无法完成迁移。';
+
+  @override
+  String get migrationReasonIntegrityFailed =>
+      '升级完成后数据库完整性校验（PRAGMA integrity_check）未通过，已判定本次迁移不可信。';
+
+  @override
+  String get migrationRollbackRestoredNotice =>
+      '已自动从迁移前保护快照完整还原原数据库文件，您的历史库存数据安全无损。';
+
+  @override
+  String get migrationRollbackFailedNotice =>
+      '自动还原原数据库时遇到异常，请务必先导出下方迁移前 .jmbak 快照妥善保存，再联系排查。';
+
+  @override
+  String get migrationExportSnapshotButton => '一键导出迁移前快照 (.jmbak)';
+
+  @override
+  String get migrationExportSnapshotDialogTitle => '导出迁移前保护快照 (.jmbak)';
+
+  @override
+  String get migrationExportSnapshotShareSubject => '久米库存本迁移前保护快照';
+
+  @override
+  String migrationExportSnapshotSuccessWindows(String fileName) {
+    return '已导出迁移前快照：$fileName';
+  }
+
+  @override
+  String migrationExportSnapshotSuccessAndroid(String fileName) {
+    return '已调起分享迁移前快照：$fileName';
+  }
+
+  @override
+  String migrationExportSnapshotFailed(String detail) {
+    return '导出迁移前快照失败：$detail';
+  }
+
+  @override
+  String get migrationRollbackGuidanceTitle => '退回旧版本指引';
+
+  @override
+  String get migrationRollbackGuidanceBody =>
+      '1. 点击上方按钮导出迁移前 .jmbak 快照并妥善保存；\n2. 退出当前程序，重新安装您此前正常使用的旧版本久米库存本；\n3. 启动旧版本即可继续使用已还原的原数据库（或在「设置 → 备份与恢复」中导入刚刚导出的 .jmbak 快照）。';
+
+  @override
+  String get migrationTechnicalDetailLabel => '失败详情';
+
+  @override
+  String get aboutPageTitle => '关于久米库存本';
+
+  @override
+  String get aboutSubtitle => '离线优先极简服装库存本 · 本机版本与离线升级指引';
+
+  @override
+  String get aboutAppVersionLabel => '应用版本';
+
+  @override
+  String get aboutSchemaVersionLabel => '数据库结构版本';
+
+  @override
+  String aboutSchemaVersionValue(int version) {
+    return 'v$version';
+  }
+
+  @override
+  String get aboutDeviceIdLabel => '本机设备 ID';
+
+  @override
+  String get aboutCopyDeviceIdTooltip => '复制本机设备 ID';
+
+  @override
+  String get aboutCopyDeviceIdButton => '复制';
+
+  @override
+  String get aboutDeviceIdCopiedSnack => '已复制';
+
+  @override
+  String get aboutStorageModeLabel => '数据存储模式';
+
+  @override
+  String get aboutStorageModeWindowsInstalled => 'Windows 安装版';
+
+  @override
+  String get aboutStorageModeWindowsPortable => 'Windows 便携版';
+
+  @override
+  String get aboutStorageModeAndroidPrivate => 'Android 私有目录';
+
+  @override
+  String get aboutOfflineUpgradeTitle => '离线升级指引';
+
+  @override
+  String get aboutOfflineUpgradeBody =>
+      '• 本版本为纯离线局域网架构，不会发起任何公网更新检查或云端数据请求。\n• 升级前建议先在「设置 → 备份与恢复」中手动导出一份 .jmbak 备份文件留存。\n• Windows 安装版：直接运行新版安装程序覆盖安装，数据目录保留在 %LOCALAPPDATA%\\JiuMi-Inventory 下不会丢失。\n• Windows 便携版：将新版便携包解压覆盖程序文件，并完整保留同级 portable.flag 与 ./data/ 目录。\n• Android 版：直接覆盖安装同签名的新版 APK 即可平滑保留本机私有库存数据。\n• 若新版包含数据库结构升级，启动前会自动在 backups/pre-migration/ 生成迁移前保护快照。';
+
+  @override
+  String get aboutZeroInternetBadge => '纯离线运行 · 零公网请求';
 }

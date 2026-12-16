@@ -19,6 +19,17 @@ extension AppErrorLocalizer on AppLocalizations {
     }
   }
 
+  String localizeAboutStorageMode(StorageMode mode) {
+    switch (mode) {
+      case StorageMode.windowsInstalled:
+        return aboutStorageModeWindowsInstalled;
+      case StorageMode.windowsPortable:
+        return aboutStorageModeWindowsPortable;
+      case StorageMode.androidPrivate:
+        return aboutStorageModeAndroidPrivate;
+    }
+  }
+
   String localizeBootstrapError(Object error) {
     if (error is! StorageBootstrapException) {
       return error.toString();

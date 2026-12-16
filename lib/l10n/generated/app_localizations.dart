@@ -1390,6 +1390,234 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'当前数据库不可用，无法执行备份或恢复。'**
   String get backupErrorDatabaseUnavailable;
+
+  /// No description provided for @migrationDowngradeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法使用旧版本打开数据'**
+  String get migrationDowngradeTitle;
+
+  /// No description provided for @migrationDowngradeHeadline.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前本机数据库来自更新版本的久米库存本'**
+  String get migrationDowngradeHeadline;
+
+  /// No description provided for @migrationDowngradeDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到本机数据库结构版本为 v{dbVersion}，而当前客户端仅支持至 v{appVersion}。为防止数据损坏，应用已停止打开数据库且未对原文件做任何修改。'**
+  String migrationDowngradeDescription(int dbVersion, int appVersion);
+
+  /// No description provided for @migrationDowngradeGuidanceTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'如何处理'**
+  String get migrationDowngradeGuidanceTitle;
+
+  /// No description provided for @migrationDowngradeGuidanceBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'请安装更新版本的久米库存本（Windows 安装包 / 便携包，或 Android 新版 APK）后再重新启动。请勿降级覆盖安装或手动删除本地数据库文件。'**
+  String get migrationDowngradeGuidanceBody;
+
+  /// No description provided for @migrationRecoveryTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'数据库升级失败'**
+  String get migrationRecoveryTitle;
+
+  /// No description provided for @migrationRecoveryHeadline.
+  ///
+  /// In zh, this message translates to:
+  /// **'升级本机数据库时发生异常，已禁止继续写入'**
+  String get migrationRecoveryHeadline;
+
+  /// No description provided for @migrationRecoveryVersionSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'升级路径：数据库结构 v{fromVersion} → v{toVersion}'**
+  String migrationRecoveryVersionSummary(int fromVersion, int toVersion);
+
+  /// No description provided for @migrationReasonSnapshotFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'升级前自动创建 .jmbak 保护快照失败，为保障数据安全已中止本次迁移，原数据库未被修改。'**
+  String get migrationReasonSnapshotFailed;
+
+  /// No description provided for @migrationReasonExecutionFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'执行数据库结构升级时发生错误，无法完成迁移。'**
+  String get migrationReasonExecutionFailed;
+
+  /// No description provided for @migrationReasonIntegrityFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'升级完成后数据库完整性校验（PRAGMA integrity_check）未通过，已判定本次迁移不可信。'**
+  String get migrationReasonIntegrityFailed;
+
+  /// No description provided for @migrationRollbackRestoredNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'已自动从迁移前保护快照完整还原原数据库文件，您的历史库存数据安全无损。'**
+  String get migrationRollbackRestoredNotice;
+
+  /// No description provided for @migrationRollbackFailedNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动还原原数据库时遇到异常，请务必先导出下方迁移前 .jmbak 快照妥善保存，再联系排查。'**
+  String get migrationRollbackFailedNotice;
+
+  /// No description provided for @migrationExportSnapshotButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'一键导出迁移前快照 (.jmbak)'**
+  String get migrationExportSnapshotButton;
+
+  /// No description provided for @migrationExportSnapshotDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出迁移前保护快照 (.jmbak)'**
+  String get migrationExportSnapshotDialogTitle;
+
+  /// No description provided for @migrationExportSnapshotShareSubject.
+  ///
+  /// In zh, this message translates to:
+  /// **'久米库存本迁移前保护快照'**
+  String get migrationExportSnapshotShareSubject;
+
+  /// No description provided for @migrationExportSnapshotSuccessWindows.
+  ///
+  /// In zh, this message translates to:
+  /// **'已导出迁移前快照：{fileName}'**
+  String migrationExportSnapshotSuccessWindows(String fileName);
+
+  /// No description provided for @migrationExportSnapshotSuccessAndroid.
+  ///
+  /// In zh, this message translates to:
+  /// **'已调起分享迁移前快照：{fileName}'**
+  String migrationExportSnapshotSuccessAndroid(String fileName);
+
+  /// No description provided for @migrationExportSnapshotFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出迁移前快照失败：{detail}'**
+  String migrationExportSnapshotFailed(String detail);
+
+  /// No description provided for @migrationRollbackGuidanceTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'退回旧版本指引'**
+  String get migrationRollbackGuidanceTitle;
+
+  /// No description provided for @migrationRollbackGuidanceBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'1. 点击上方按钮导出迁移前 .jmbak 快照并妥善保存；\n2. 退出当前程序，重新安装您此前正常使用的旧版本久米库存本；\n3. 启动旧版本即可继续使用已还原的原数据库（或在「设置 → 备份与恢复」中导入刚刚导出的 .jmbak 快照）。'**
+  String get migrationRollbackGuidanceBody;
+
+  /// No description provided for @migrationTechnicalDetailLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'失败详情'**
+  String get migrationTechnicalDetailLabel;
+
+  /// No description provided for @aboutPageTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'关于久米库存本'**
+  String get aboutPageTitle;
+
+  /// No description provided for @aboutSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线优先极简服装库存本 · 本机版本与离线升级指引'**
+  String get aboutSubtitle;
+
+  /// No description provided for @aboutAppVersionLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用版本'**
+  String get aboutAppVersionLabel;
+
+  /// No description provided for @aboutSchemaVersionLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'数据库结构版本'**
+  String get aboutSchemaVersionLabel;
+
+  /// No description provided for @aboutSchemaVersionValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'v{version}'**
+  String aboutSchemaVersionValue(int version);
+
+  /// No description provided for @aboutDeviceIdLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机设备 ID'**
+  String get aboutDeviceIdLabel;
+
+  /// No description provided for @aboutCopyDeviceIdTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制本机设备 ID'**
+  String get aboutCopyDeviceIdTooltip;
+
+  /// No description provided for @aboutCopyDeviceIdButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制'**
+  String get aboutCopyDeviceIdButton;
+
+  /// No description provided for @aboutDeviceIdCopiedSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制'**
+  String get aboutDeviceIdCopiedSnack;
+
+  /// No description provided for @aboutStorageModeLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'数据存储模式'**
+  String get aboutStorageModeLabel;
+
+  /// No description provided for @aboutStorageModeWindowsInstalled.
+  ///
+  /// In zh, this message translates to:
+  /// **'Windows 安装版'**
+  String get aboutStorageModeWindowsInstalled;
+
+  /// No description provided for @aboutStorageModeWindowsPortable.
+  ///
+  /// In zh, this message translates to:
+  /// **'Windows 便携版'**
+  String get aboutStorageModeWindowsPortable;
+
+  /// No description provided for @aboutStorageModeAndroidPrivate.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 私有目录'**
+  String get aboutStorageModeAndroidPrivate;
+
+  /// No description provided for @aboutOfflineUpgradeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线升级指引'**
+  String get aboutOfflineUpgradeTitle;
+
+  /// No description provided for @aboutOfflineUpgradeBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'• 本版本为纯离线局域网架构，不会发起任何公网更新检查或云端数据请求。\n• 升级前建议先在「设置 → 备份与恢复」中手动导出一份 .jmbak 备份文件留存。\n• Windows 安装版：直接运行新版安装程序覆盖安装，数据目录保留在 %LOCALAPPDATA%\\JiuMi-Inventory 下不会丢失。\n• Windows 便携版：将新版便携包解压覆盖程序文件，并完整保留同级 portable.flag 与 ./data/ 目录。\n• Android 版：直接覆盖安装同签名的新版 APK 即可平滑保留本机私有库存数据。\n• 若新版包含数据库结构升级，启动前会自动在 backups/pre-migration/ 生成迁移前保护快照。'**
+  String get aboutOfflineUpgradeBody;
+
+  /// No description provided for @aboutZeroInternetBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'纯离线运行 · 零公网请求'**
+  String get aboutZeroInternetBadge;
 }
 
 class _AppLocalizationsDelegate

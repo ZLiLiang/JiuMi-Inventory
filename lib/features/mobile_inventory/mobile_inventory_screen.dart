@@ -1,3 +1,4 @@
+import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
@@ -24,6 +25,8 @@ class MobileInventoryScreen extends StatefulWidget {
     required this.inventoryService,
     required this.storageMode,
     required this.deviceId,
+    this.appBuildInfo = AppBuildInfo.current,
+    this.schemaVersion = AppDatabase.currentSchemaVersion,
     this.lanSyncService,
     this.exportService,
     this.backupRestoreService,
@@ -36,6 +39,8 @@ class MobileInventoryScreen extends StatefulWidget {
   final InventoryService inventoryService;
   final StorageMode storageMode;
   final String deviceId;
+  final AppBuildInfo appBuildInfo;
+  final int schemaVersion;
   final LanSyncService? lanSyncService;
   final ExportService? exportService;
   final BackupRestoreService? backupRestoreService;
@@ -356,6 +361,8 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
           initialWarehouses: _warehouses,
           storageMode: widget.storageMode,
           deviceId: widget.deviceId,
+          appBuildInfo: widget.appBuildInfo,
+          schemaVersion: widget.schemaVersion,
           onWarehousesChanged: () {
             changed = true;
           },
