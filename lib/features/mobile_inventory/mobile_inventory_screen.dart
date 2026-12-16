@@ -1,5 +1,6 @@
 import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/features/export/export_excel_dialog.dart';
@@ -166,22 +167,15 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
     _refreshInventory();
   }
 
-  void _showSnackBar(String message) {
+  void _showSnackBar(String message, {bool isError = false}) {
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    showAppToast(context, message, isError: isError);
   }
 
   void _showErrorSnackBar(Object error) {
     if (!mounted) return;
     final l10n = AppLocalizations.of(context)!;
-    _showSnackBar(l10n.localizeInventoryError(error));
+    _showSnackBar(l10n.localizeInventoryError(error), isError: true);
   }
 
   Future<void> _stepSkuQuantity(SkuWithQuantity skuEntry, int step) async {

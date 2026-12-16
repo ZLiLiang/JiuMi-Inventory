@@ -1,3 +1,4 @@
+import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/domain/export/export_models.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
@@ -55,7 +56,7 @@ Future<void> openExportExcelFlow({
     messenger.showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 8),
+        duration: kToastAttentionDuration,
         content: Text(
           result.shared
               ? l10n.exportSuccessAndroidSnack(result.fileName)
@@ -75,7 +76,7 @@ Future<void> openExportExcelFlow({
     SnackBar(
       behavior: SnackBarBehavior.floating,
       width: 520,
-      duration: const Duration(seconds: 8),
+      duration: kToastAttentionDuration,
       content: Row(
         children: [
           Expanded(
