@@ -556,4 +556,179 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get exportErrorShareFailed => '调起系统分享失败，您仍可尝试用本机应用打开。';
+
+  @override
+  String get backupPageTitle => '备份与恢复';
+
+  @override
+  String get backupManualSectionTitle => '手动备份与外部恢复';
+
+  @override
+  String get backupManualSubtitle =>
+      '生成自包含 .jmbak 备份文件，可在 Windows 与 Android 之间互通恢复。';
+
+  @override
+  String get backupNowButton => '立即导出备份 (.jmbak)';
+
+  @override
+  String get backupSaveToFolderButton => '保存到本机文件夹';
+
+  @override
+  String get backupRestoreExternalButton => '从外部 .jmbak 文件恢复';
+
+  @override
+  String get backupSaveDialogTitle => '保存库存备份文件 (.jmbak)';
+
+  @override
+  String get backupPickDialogTitle => '选择要恢复的 .jmbak 备份文件';
+
+  @override
+  String get backupShareSubject => '久米库存本备份文件';
+
+  @override
+  String get backupCreatingLabel => '正在生成备份…';
+
+  @override
+  String get backupValidatingLabel => '正在校验备份文件…';
+
+  @override
+  String get backupRestoringTitle => '正在恢复库存数据…';
+
+  @override
+  String get backupRestoringSubtitle => '请勿关闭应用，系统正在安全备份当前数据并热重载数据库。';
+
+  @override
+  String backupSuccessWindowsSnack(String fileName) {
+    return '已导出备份：$fileName';
+  }
+
+  @override
+  String backupSuccessAndroidSnack(String fileName) {
+    return '已生成备份：$fileName';
+  }
+
+  @override
+  String get backupOpenFolderAction => '打开所在文件夹';
+
+  @override
+  String get backupSnapshotsSectionTitle => '本机快照（自动 / 恢复前保护）';
+
+  @override
+  String get backupSnapshotsRetentionHint =>
+      '每日首次数据变动自动保留最近 7 份快照；覆盖恢复前自动保留最近 3 份保护快照。';
+
+  @override
+  String get backupSnapshotsEmpty => '暂无本机快照，发生数据变动或恢复操作后将自动生成。';
+
+  @override
+  String get backupSnapshotKindAuto => '自动快照';
+
+  @override
+  String get backupSnapshotKindPreRestore => '恢复前保护';
+
+  @override
+  String backupSnapshotCountsSummary(
+    int styleCount,
+    int skuCount,
+    int movementCount,
+  ) {
+    return '$styleCount 款式 · $skuCount 规格 · $movementCount 条库存变动记录';
+  }
+
+  @override
+  String get backupSnapshotRestoreButton => '还原';
+
+  @override
+  String get backupSnapshotExportButton => '导出';
+
+  @override
+  String get backupSnapshotShareButton => '分享';
+
+  @override
+  String get backupCompareDialogTitle => '确认覆盖恢复备份';
+
+  @override
+  String get backupCompareDialogWarning =>
+      '恢复操作将使用备份中的全部仓库与库存数据覆盖本机当前数据（不会修改本机设备 ID 与局域网已记住设备）。';
+
+  @override
+  String get backupCompareCurrentHeading => '当前本机数据';
+
+  @override
+  String get backupCompareBackupHeading => '待恢复备份数据';
+
+  @override
+  String get backupCompareTimeLabel => '备份时间';
+
+  @override
+  String get backupCompareAppVersionLabel => '软件版本';
+
+  @override
+  String get backupCompareStylesLabel => '款式数';
+
+  @override
+  String get backupCompareSkusLabel => '规格数';
+
+  @override
+  String get backupCompareMovementsLabel => '库存变动记录';
+
+  @override
+  String get backupCompareConfirmCheckbox => '我已核对以上数据差异，确认覆盖当前本机库存数据';
+
+  @override
+  String get backupCompareConfirmButton => '确认覆盖恢复';
+
+  @override
+  String get backupRestoreSuccessSnack => '恢复成功，已热重载最新库存数据';
+
+  @override
+  String get backupErrorInvalidZip => '所选文件不是有效的 .jmbak 备份压缩包，请检查文件是否完整。';
+
+  @override
+  String get backupErrorMissingManifest => '备份文件缺少有效的 manifest.json 清单信息，无法恢复。';
+
+  @override
+  String get backupErrorEncryptedUnsupported => '当前版本暂不支持恢复加密的 .jmbak 备份文件。';
+
+  @override
+  String get backupErrorAppIdMismatch => '该备份文件不属于「久米库存本」，已拒绝恢复。';
+
+  @override
+  String get backupErrorMissingDatabase =>
+      '备份文件中缺少 database.sqlite 数据库文件，无法恢复。';
+
+  @override
+  String get backupErrorChecksumMismatch =>
+      '备份文件校验失败（SHA-256 不一致），文件可能已损坏或被篡改。';
+
+  @override
+  String get backupErrorCorruptedDatabase =>
+      '备份中的 SQLite 数据库已损坏（完整性校验未通过），已中止恢复。';
+
+  @override
+  String get backupErrorMissingSchema => '备份数据库缺少核心数据表或只增不改触发器，无法安全恢复。';
+
+  @override
+  String backupErrorNewerSchema(int backupVersion, int appVersion) {
+    return '该备份由更高版本软件生成（数据版本 v$backupVersion，当前软件仅支持 v$appVersion），请先升级软件后再恢复。';
+  }
+
+  @override
+  String get backupErrorPreRestoreFailed => '创建恢复前保护快照失败，为保障数据安全已中止恢复。';
+
+  @override
+  String get backupErrorRestoreRolledBack => '恢复或数据迁移失败，已自动从恢复前保护快照完整还原原数据。';
+
+  @override
+  String get backupErrorRestoreRollbackFailed =>
+      '恢复失败且自动还原也遇到异常，请从本机 backups/pre-restore 目录手动找回快照。';
+
+  @override
+  String get backupErrorCacheDirUnavailable => '无法访问应用备份缓存目录。';
+
+  @override
+  String get backupErrorCreateFailed => '生成备份文件失败，请重试。';
+
+  @override
+  String get backupErrorDatabaseUnavailable => '当前数据库不可用，无法执行备份或恢复。';
 }

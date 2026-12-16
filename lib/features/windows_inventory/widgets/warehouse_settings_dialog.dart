@@ -13,12 +13,14 @@ class WarehouseSettingsDialog extends StatefulWidget {
     required this.initialWarehouses,
     required this.storageMode,
     required this.deviceId,
+    this.onOpenBackupRestore,
   });
 
   final InventoryService inventoryService;
   final List<Warehouse> initialWarehouses;
   final StorageMode storageMode;
   final String deviceId;
+  final VoidCallback? onOpenBackupRestore;
 
   @override
   State<WarehouseSettingsDialog> createState() =>
@@ -156,6 +158,27 @@ class _WarehouseSettingsDialogState extends State<WarehouseSettingsDialog> {
                   ],
                 ),
               ),
+            if (widget.onOpenBackupRestore != null) ...[
+              const SizedBox(height: 8),
+              Material(
+                color: colorScheme.surfaceContainerLow,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: const Key('windows_settings_backup_tile'),
+                  leading: const Icon(Icons.backup_outlined),
+                  title: Text(l10n.backupRestoreSectionTitle),
+                  subtitle: Text(l10n.backupRestoreSubtitle),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: widget.onOpenBackupRestore,
+                ),
+              ),
+            ],
             const Divider(height: 24),
             Text(
               '${l10n.storageModeLabel}：${l10n.localizeStorageMode(widget.storageMode)}',

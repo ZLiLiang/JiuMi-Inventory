@@ -17,6 +17,7 @@ class InventoryService {
     required this._deviceId,
     Clock? clock,
     Uuid? uuid,
+    this._onDataMutated,
   })  : _clock = clock ?? const SystemClock(),
         _uuid = uuid ?? const Uuid();
 
@@ -24,6 +25,7 @@ class InventoryService {
   final String _deviceId;
   final Clock _clock;
   final Uuid _uuid;
+  final void Function()? _onDataMutated;
 
   String _nextUuidV7(int nowUtcEpochMs) {
     return _uuid.v7(config: V7Options(nowUtcEpochMs, null));
@@ -78,7 +80,7 @@ class InventoryService {
 
     final now = _clock.nowUtcEpochMs();
 
-    return _db.transaction(() async {
+    final result = await _db.transaction(() async {
       final warehouse = await (_db.select(_db.warehouses)
             ..where((t) => t.id.equals(warehouseId)))
           .getSingleOrNull();
@@ -242,6 +244,8 @@ class InventoryService {
         wasSkuRestored: wasSkuRestored,
       );
     });
+    _onDataMutated?.call();
+    return result;
   }
 
   /// Sets an active SKU's On-Hand Quantity directly to [targetQuantity] (>= 0).
@@ -289,7 +293,7 @@ class InventoryService {
   ) async {
     final now = _clock.nowUtcEpochMs();
 
-    return _db.transaction(() async {
+    final result = await _db.transaction(() async {
       await _requireActiveSkuWithActiveStyle(skuId);
       final currentQty = await _getSkuOnHandQuantity(skuId);
       final targetQuantity = computeTarget(currentQty);
@@ -315,6 +319,10 @@ class InventoryService {
         movementRecorded: delta != 0,
       );
     });
+    if (result.movementRecorded) {
+      _onDataMutated?.call();
+    }
+    return result;
   }
 
   Future<SkusData> _requireActiveSkuWithActiveStyle(String skuId) async {
@@ -585,7 +593,7 @@ class InventoryService {
   }) async {
     final now = _clock.nowUtcEpochMs();
 
-    return _db.transaction(() async {
+    final result = await _db.transaction(() async {
       final existing = await (_db.select(_db.styles)
             ..where((t) => t.id.equals(styleId) & t.deletedAt.isNull()))
           .getSingleOrNull();
@@ -646,6 +654,8 @@ class InventoryService {
       return (_db.select(_db.styles)..where((t) => t.id.equals(styleId)))
           .getSingle();
     });
+    _onDataMutated?.call();
+    return result;
   }
 
   /// Updates an active SKU's Color and/or Size, blocking same-style duplicates.
@@ -656,7 +666,7 @@ class InventoryService {
   }) async {
     final now = _clock.nowUtcEpochMs();
 
-    return _db.transaction(() async {
+    final result = await _db.transaction(() async {
       final existing = await _requireActiveSkuWithActiveStyle(skuId);
 
       var newColor = existing.color;
@@ -723,6 +733,8 @@ class InventoryService {
       return (_db.select(_db.skus)..where((t) => t.id.equals(skuId)))
           .getSingle();
     });
+    _onDataMutated?.call();
+    return result;
   }
 
   /// Soft-deletes a single SKU by stamping `deleted_at` (preserving append-only
@@ -730,6 +742,7 @@ class InventoryService {
   Future<void> softDeleteSku(String skuId) async {
     final now = _clock.nowUtcEpochMs();
 
+    var mutated = false;
     await _db.transaction(() async {
       final existing = await (_db.select(_db.skus)
             ..where((t) => t.id.equals(skuId)))
@@ -746,7 +759,11 @@ class InventoryService {
           updatedByDeviceId: Value(_deviceId),
         ),
       );
+      mutated = true;
     });
+    if (mutated) {
+      _onDataMutated?.call();
+    }
   }
 
   /// Soft-deletes a Style and all of its active SKUs by stamping `deleted_at`.
@@ -786,6 +803,7 @@ class InventoryService {
         ),
       );
     });
+    _onDataMutated?.call();
   }
 
   /// Lists all Warehouses ordered by `sort_order`.
@@ -820,7 +838,7 @@ class InventoryService {
 
     final now = _clock.nowUtcEpochMs();
 
-    return _db.transaction(() async {
+    final result = await _db.transaction(() async {
       final all = await _db.listWarehouses();
       final target = all.where((w) => w.id == warehouseId).firstOrNull;
       if (target == null) {
@@ -856,13 +874,16 @@ class InventoryService {
             ..where((t) => t.id.equals(warehouseId)))
           .getSingle();
     });
+    _onDataMutated?.call();
+    return result;
   }
 
   /// Switches the Default Warehouse to [warehouseId] atomically.
   Future<Warehouse> setDefaultWarehouse(String warehouseId) async {
     final now = _clock.nowUtcEpochMs();
 
-    return _db.transaction(() async {
+    var changed = false;
+    final result = await _db.transaction(() async {
       final target = await (_db.select(_db.warehouses)
             ..where((t) => t.id.equals(warehouseId)))
           .getSingleOrNull();
@@ -894,11 +915,16 @@ class InventoryService {
           updatedByDeviceId: Value(_deviceId),
         ),
       );
+      changed = true;
 
       return (_db.select(_db.warehouses)
             ..where((t) => t.id.equals(warehouseId)))
           .getSingle();
     });
+    if (changed) {
+      _onDataMutated?.call();
+    }
+    return result;
   }
 
   Future<int> _getSkuOnHandQuantity(String skuId) async {

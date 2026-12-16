@@ -1,8 +1,10 @@
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/features/backup/backup_restore_page.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
+import 'package:jiumi_inventory/services/backup/backup_restore_service.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,6 +16,7 @@ class MobileSettingsPage extends StatefulWidget {
     required this.storageMode,
     required this.deviceId,
     this.onWarehousesChanged,
+    this.backupRestoreService,
     this.onBackupRestore,
     this.onAbout,
   });
@@ -23,6 +26,7 @@ class MobileSettingsPage extends StatefulWidget {
   final StorageMode storageMode;
   final String deviceId;
   final VoidCallback? onWarehousesChanged;
+  final BackupRestoreService? backupRestoreService;
   final VoidCallback? onBackupRestore;
   final VoidCallback? onAbout;
 
@@ -81,14 +85,21 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
       widget.onBackupRestore!();
       return;
     }
-    final l10n = AppLocalizations.of(context)!;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(l10n.featureComingSoonBackupRestore),
-        behavior: SnackBarBehavior.floating,
-      ),
+    openBackupRestorePage(
+      context: context,
+      backupRestoreService: widget.backupRestoreService,
+      isAndroid: true,
+      onShowMessage: (message) {
+        if (!mounted) return;
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(message),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      },
     );
   }
 

@@ -1,4 +1,5 @@
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/domain/backup/backup_exceptions.dart';
 import 'package:jiumi_inventory/domain/export/export_exceptions.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_exceptions.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
@@ -130,6 +131,47 @@ extension AppErrorLocalizer on AppLocalizations {
         return exportErrorEncodeFailed;
       case ExportErrorCode.exportCacheDirUnavailable:
         return exportErrorCacheDirUnavailable;
+    }
+  }
+
+  String localizeBackupError(Object error) {
+    if (error is! BackupException) {
+      return error.toString();
+    }
+    switch (error.code) {
+      case BackupErrorCode.invalidZipArchive:
+        return backupErrorInvalidZip;
+      case BackupErrorCode.missingOrInvalidManifest:
+        return backupErrorMissingManifest;
+      case BackupErrorCode.encryptedBackupNotSupported:
+        return backupErrorEncryptedUnsupported;
+      case BackupErrorCode.appIdMismatch:
+        return backupErrorAppIdMismatch;
+      case BackupErrorCode.missingDatabaseEntry:
+        return backupErrorMissingDatabase;
+      case BackupErrorCode.checksumMismatch:
+        return backupErrorChecksumMismatch;
+      case BackupErrorCode.corruptedDatabase:
+        return backupErrorCorruptedDatabase;
+      case BackupErrorCode.missingSchemaOrTriggers:
+        return backupErrorMissingSchema;
+      case BackupErrorCode.newerSchemaVersionUnsupported:
+        return backupErrorNewerSchema(
+          error.backupSchemaVersion ?? 0,
+          error.appSchemaVersion ?? 0,
+        );
+      case BackupErrorCode.preRestoreSnapshotFailed:
+        return backupErrorPreRestoreFailed;
+      case BackupErrorCode.restoreFailedRolledBack:
+        return backupErrorRestoreRolledBack;
+      case BackupErrorCode.restoreFailedRollbackError:
+        return backupErrorRestoreRollbackFailed;
+      case BackupErrorCode.backupCacheDirUnavailable:
+        return backupErrorCacheDirUnavailable;
+      case BackupErrorCode.backupCreateFailed:
+        return backupErrorCreateFailed;
+      case BackupErrorCode.databaseUnavailable:
+        return backupErrorDatabaseUnavailable;
     }
   }
 }

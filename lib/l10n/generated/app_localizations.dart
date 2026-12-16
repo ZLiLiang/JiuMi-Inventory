@@ -1074,6 +1074,322 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'调起系统分享失败，您仍可尝试用本机应用打开。'**
   String get exportErrorShareFailed;
+
+  /// No description provided for @backupPageTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份与恢复'**
+  String get backupPageTitle;
+
+  /// No description provided for @backupManualSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'手动备份与外部恢复'**
+  String get backupManualSectionTitle;
+
+  /// No description provided for @backupManualSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成自包含 .jmbak 备份文件，可在 Windows 与 Android 之间互通恢复。'**
+  String get backupManualSubtitle;
+
+  /// No description provided for @backupNowButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'立即导出备份 (.jmbak)'**
+  String get backupNowButton;
+
+  /// No description provided for @backupSaveToFolderButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存到本机文件夹'**
+  String get backupSaveToFolderButton;
+
+  /// No description provided for @backupRestoreExternalButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'从外部 .jmbak 文件恢复'**
+  String get backupRestoreExternalButton;
+
+  /// No description provided for @backupSaveDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存库存备份文件 (.jmbak)'**
+  String get backupSaveDialogTitle;
+
+  /// No description provided for @backupPickDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择要恢复的 .jmbak 备份文件'**
+  String get backupPickDialogTitle;
+
+  /// No description provided for @backupShareSubject.
+  ///
+  /// In zh, this message translates to:
+  /// **'久米库存本备份文件'**
+  String get backupShareSubject;
+
+  /// No description provided for @backupCreatingLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在生成备份…'**
+  String get backupCreatingLabel;
+
+  /// No description provided for @backupValidatingLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在校验备份文件…'**
+  String get backupValidatingLabel;
+
+  /// No description provided for @backupRestoringTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在恢复库存数据…'**
+  String get backupRestoringTitle;
+
+  /// No description provided for @backupRestoringSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'请勿关闭应用，系统正在安全备份当前数据并热重载数据库。'**
+  String get backupRestoringSubtitle;
+
+  /// No description provided for @backupSuccessWindowsSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已导出备份：{fileName}'**
+  String backupSuccessWindowsSnack(String fileName);
+
+  /// No description provided for @backupSuccessAndroidSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已生成备份：{fileName}'**
+  String backupSuccessAndroidSnack(String fileName);
+
+  /// No description provided for @backupOpenFolderAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开所在文件夹'**
+  String get backupOpenFolderAction;
+
+  /// No description provided for @backupSnapshotsSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机快照（自动 / 恢复前保护）'**
+  String get backupSnapshotsSectionTitle;
+
+  /// No description provided for @backupSnapshotsRetentionHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'每日首次数据变动自动保留最近 7 份快照；覆盖恢复前自动保留最近 3 份保护快照。'**
+  String get backupSnapshotsRetentionHint;
+
+  /// No description provided for @backupSnapshotsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无本机快照，发生数据变动或恢复操作后将自动生成。'**
+  String get backupSnapshotsEmpty;
+
+  /// No description provided for @backupSnapshotKindAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动快照'**
+  String get backupSnapshotKindAuto;
+
+  /// No description provided for @backupSnapshotKindPreRestore.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复前保护'**
+  String get backupSnapshotKindPreRestore;
+
+  /// No description provided for @backupSnapshotCountsSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'{styleCount} 款式 · {skuCount} 规格 · {movementCount} 条库存变动记录'**
+  String backupSnapshotCountsSummary(
+    int styleCount,
+    int skuCount,
+    int movementCount,
+  );
+
+  /// No description provided for @backupSnapshotRestoreButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'还原'**
+  String get backupSnapshotRestoreButton;
+
+  /// No description provided for @backupSnapshotExportButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出'**
+  String get backupSnapshotExportButton;
+
+  /// No description provided for @backupSnapshotShareButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'分享'**
+  String get backupSnapshotShareButton;
+
+  /// No description provided for @backupCompareDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认覆盖恢复备份'**
+  String get backupCompareDialogTitle;
+
+  /// No description provided for @backupCompareDialogWarning.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复操作将使用备份中的全部仓库与库存数据覆盖本机当前数据（不会修改本机设备 ID 与局域网已记住设备）。'**
+  String get backupCompareDialogWarning;
+
+  /// No description provided for @backupCompareCurrentHeading.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前本机数据'**
+  String get backupCompareCurrentHeading;
+
+  /// No description provided for @backupCompareBackupHeading.
+  ///
+  /// In zh, this message translates to:
+  /// **'待恢复备份数据'**
+  String get backupCompareBackupHeading;
+
+  /// No description provided for @backupCompareTimeLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份时间'**
+  String get backupCompareTimeLabel;
+
+  /// No description provided for @backupCompareAppVersionLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'软件版本'**
+  String get backupCompareAppVersionLabel;
+
+  /// No description provided for @backupCompareStylesLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'款式数'**
+  String get backupCompareStylesLabel;
+
+  /// No description provided for @backupCompareSkusLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'规格数'**
+  String get backupCompareSkusLabel;
+
+  /// No description provided for @backupCompareMovementsLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'库存变动记录'**
+  String get backupCompareMovementsLabel;
+
+  /// No description provided for @backupCompareConfirmCheckbox.
+  ///
+  /// In zh, this message translates to:
+  /// **'我已核对以上数据差异，确认覆盖当前本机库存数据'**
+  String get backupCompareConfirmCheckbox;
+
+  /// No description provided for @backupCompareConfirmButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认覆盖恢复'**
+  String get backupCompareConfirmButton;
+
+  /// No description provided for @backupRestoreSuccessSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复成功，已热重载最新库存数据'**
+  String get backupRestoreSuccessSnack;
+
+  /// No description provided for @backupErrorInvalidZip.
+  ///
+  /// In zh, this message translates to:
+  /// **'所选文件不是有效的 .jmbak 备份压缩包，请检查文件是否完整。'**
+  String get backupErrorInvalidZip;
+
+  /// No description provided for @backupErrorMissingManifest.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份文件缺少有效的 manifest.json 清单信息，无法恢复。'**
+  String get backupErrorMissingManifest;
+
+  /// No description provided for @backupErrorEncryptedUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前版本暂不支持恢复加密的 .jmbak 备份文件。'**
+  String get backupErrorEncryptedUnsupported;
+
+  /// No description provided for @backupErrorAppIdMismatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'该备份文件不属于「久米库存本」，已拒绝恢复。'**
+  String get backupErrorAppIdMismatch;
+
+  /// No description provided for @backupErrorMissingDatabase.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份文件中缺少 database.sqlite 数据库文件，无法恢复。'**
+  String get backupErrorMissingDatabase;
+
+  /// No description provided for @backupErrorChecksumMismatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份文件校验失败（SHA-256 不一致），文件可能已损坏或被篡改。'**
+  String get backupErrorChecksumMismatch;
+
+  /// No description provided for @backupErrorCorruptedDatabase.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份中的 SQLite 数据库已损坏（完整性校验未通过），已中止恢复。'**
+  String get backupErrorCorruptedDatabase;
+
+  /// No description provided for @backupErrorMissingSchema.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份数据库缺少核心数据表或只增不改触发器，无法安全恢复。'**
+  String get backupErrorMissingSchema;
+
+  /// No description provided for @backupErrorNewerSchema.
+  ///
+  /// In zh, this message translates to:
+  /// **'该备份由更高版本软件生成（数据版本 v{backupVersion}，当前软件仅支持 v{appVersion}），请先升级软件后再恢复。'**
+  String backupErrorNewerSchema(int backupVersion, int appVersion);
+
+  /// No description provided for @backupErrorPreRestoreFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建恢复前保护快照失败，为保障数据安全已中止恢复。'**
+  String get backupErrorPreRestoreFailed;
+
+  /// No description provided for @backupErrorRestoreRolledBack.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复或数据迁移失败，已自动从恢复前保护快照完整还原原数据。'**
+  String get backupErrorRestoreRolledBack;
+
+  /// No description provided for @backupErrorRestoreRollbackFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复失败且自动还原也遇到异常，请从本机 backups/pre-restore 目录手动找回快照。'**
+  String get backupErrorRestoreRollbackFailed;
+
+  /// No description provided for @backupErrorCacheDirUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法访问应用备份缓存目录。'**
+  String get backupErrorCacheDirUnavailable;
+
+  /// No description provided for @backupErrorCreateFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成备份文件失败，请重试。'**
+  String get backupErrorCreateFailed;
+
+  /// No description provided for @backupErrorDatabaseUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前数据库不可用，无法执行备份或恢复。'**
+  String get backupErrorDatabaseUnavailable;
 }
 
 class _AppLocalizationsDelegate

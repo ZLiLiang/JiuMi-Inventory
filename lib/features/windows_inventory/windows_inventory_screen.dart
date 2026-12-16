@@ -1,6 +1,7 @@
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/features/backup/backup_restore_page.dart';
 import 'package:jiumi_inventory/features/export/export_excel_dialog.dart';
 import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.dart';
@@ -9,6 +10,7 @@ import 'package:jiumi_inventory/features/windows_inventory/widgets/style_group_c
 import 'package:jiumi_inventory/features/windows_inventory/widgets/warehouse_settings_dialog.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
+import 'package:jiumi_inventory/services/backup/backup_restore_service.dart';
 import 'package:jiumi_inventory/services/export/export_service.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
@@ -22,6 +24,7 @@ class WindowsInventoryScreen extends StatefulWidget {
     required this.deviceId,
     this.lanSyncService,
     this.exportService,
+    this.backupRestoreService,
   });
 
   final InventoryService inventoryService;
@@ -29,6 +32,7 @@ class WindowsInventoryScreen extends StatefulWidget {
   final String deviceId;
   final LanSyncService? lanSyncService;
   final ExportService? exportService;
+  final BackupRestoreService? backupRestoreService;
 
   @override
   State<WindowsInventoryScreen> createState() => _WindowsInventoryScreenState();
@@ -289,6 +293,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
 
   Future<void> _openSettings() async {
     if (_warehouses.isEmpty) return;
+    var openBackupAfterClose = false;
     final changed = await showDialog<bool>(
       context: context,
       builder: (context) => WarehouseSettingsDialog(
@@ -296,10 +301,26 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
         initialWarehouses: _warehouses,
         storageMode: widget.storageMode,
         deviceId: widget.deviceId,
+        onOpenBackupRestore: widget.backupRestoreService != null
+            ? () {
+                openBackupAfterClose = true;
+                Navigator.of(context).pop(false);
+              }
+            : null,
       ),
     );
+    if (!mounted) return;
     if (changed == true) {
       await _refreshInventory(reloadWarehouses: true);
+    }
+    if (!mounted) return;
+    if (openBackupAfterClose) {
+      await openBackupRestorePage(
+        context: context,
+        backupRestoreService: widget.backupRestoreService,
+        isAndroid: false,
+        onShowMessage: _showSnackBar,
+      );
     }
   }
 

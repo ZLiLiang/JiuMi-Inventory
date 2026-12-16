@@ -48,6 +48,14 @@ abstract interface class PlatformIO {
     String mimeType = 'application/octet-stream',
   });
 
+  /// Opens the platform file picker and returns the chosen local file path,
+  /// or `null` if the user cancelled.
+  Future<String?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    List<String> allowedExtensions = const [],
+  });
+
   /// Invokes the OS share sheet for [path] (used on Android).
   Future<void> shareFile({
     required String path,
@@ -177,6 +185,30 @@ class DartPlatformIO implements PlatformIO {
       return savedUri.toFilePath();
     }
     return savedUri.path;
+  }
+
+  @override
+  Future<String?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    List<String> allowedExtensions = const [],
+  }) async {
+    final effectiveInitialDir =
+        (initialDirectory != null && await Directory(initialDirectory).exists())
+            ? initialDirectory
+            : null;
+    // Android SAF often rejects unregistered custom extensions like `.jmbak`
+    // when filtered via FileType.custom, so allow any file on Android and let
+    // the backup validator verify the container.
+    final useCustomFilter =
+        allowedExtensions.isNotEmpty && !Platform.isAndroid;
+    final picked = await FilePicker.pickFile(
+      dialogTitle: dialogTitle,
+      initialDirectory: effectiveInitialDir,
+      type: useCustomFilter ? FileType.custom : FileType.any,
+      allowedExtensions: useCustomFilter ? allowedExtensions : null,
+    );
+    return picked?.path;
   }
 
   @override
