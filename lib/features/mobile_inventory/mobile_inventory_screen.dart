@@ -635,21 +635,15 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
                 ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 18),
-              if (hasQuery)
+              if (hasQuery) ...[
+                const SizedBox(height: 18),
                 OutlinedButton.icon(
                   key: const Key('mobile_empty_clear_search_button'),
                   onPressed: _clearSearch,
                   icon: const Icon(Icons.close, size: 18),
                   label: Text(l10n.clearSearchButton),
-                )
-              else
-                FilledButton.tonalIcon(
-                  key: const Key('mobile_empty_register_cta'),
-                  onPressed: _openRegisterPage,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: Text(l10n.registerFirstStockButton),
                 ),
+              ],
             ],
           ),
         ),

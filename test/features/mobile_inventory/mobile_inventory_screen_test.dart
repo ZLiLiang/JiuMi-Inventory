@@ -85,7 +85,7 @@ void main() {
         expect(find.byKey(const Key('mobile_warehouse_switcher')), findsOneWidget);
         expect(find.text('仓库 A'), findsOneWidget);
         expect(find.text('当前仓库暂无库存记录'), findsOneWidget);
-        expect(find.text('登记第一件库存'), findsOneWidget);
+        expect(find.text('登记第一件库存'), findsNothing);
         expect(find.byKey(const Key('mobile_register_button')), findsOneWidget);
         expect(find.byType(FloatingActionButton), findsNothing);
 
