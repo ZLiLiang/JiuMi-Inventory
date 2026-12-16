@@ -39,6 +39,7 @@ class FakePlatformIO implements PlatformIO {
     Set<String>? unwritablePaths,
     Map<String, String>? failEnsureDirPaths,
     this.onSaveFileWithDialog,
+    this.onPickFile,
     this.openFileResult = true,
     this.openContainingFolderResult = true,
     this.throwOnShare,
@@ -56,12 +57,17 @@ class FakePlatformIO implements PlatformIO {
     Uint8List bytes,
     String? initialDirectory,
   )? onSaveFileWithDialog;
+  Future<String?> Function(
+    String? dialogTitle,
+    List<String> allowedExtensions,
+  )? onPickFile;
   bool openFileResult;
   bool openContainingFolderResult;
   Object? throwOnShare;
   final Map<String, DateTime> _fileModifiedOverridesUtc;
 
   final List<SaveDialogCall> saveDialogCalls = [];
+  final List<List<String>> pickFileCalls = [];
   final List<ShareFileCall> shareFileCalls = [];
   final List<String> openedFiles = [];
   final List<String> openedFolders = [];
@@ -145,6 +151,18 @@ class FakePlatformIO implements PlatformIO {
       await _delegate.writeBytesFileAtomic(savedPath, bytes);
     }
     return savedPath;
+  }
+
+  @override
+  Future<String?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    List<String> allowedExtensions = const [],
+  }) async {
+    pickFileCalls.add(List.unmodifiable(allowedExtensions));
+    final handler = onPickFile;
+    if (handler == null) return null;
+    return handler(dialogTitle, allowedExtensions);
   }
 
   @override

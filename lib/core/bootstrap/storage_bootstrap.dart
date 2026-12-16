@@ -52,6 +52,7 @@ class StorageLayout {
     required this.syncPeersJsonPath,
     required this.exportPrefsJsonPath,
     required this.exportCacheDir,
+    required this.backupCacheDir,
     required this.backupsDir,
     required this.autoBackupsDir,
     required this.preRestoreBackupsDir,
@@ -74,6 +75,7 @@ class StorageLayout {
       syncPeersJsonPath: p.join(rootDir, 'sync_peers.json'),
       exportPrefsJsonPath: p.join(rootDir, 'export_prefs.json'),
       exportCacheDir: p.join(rootDir, 'export_cache'),
+      backupCacheDir: p.join(rootDir, 'backup_cache'),
       backupsDir: backupsDir,
       autoBackupsDir: p.join(backupsDir, 'auto'),
       preRestoreBackupsDir: p.join(backupsDir, 'pre-restore'),
@@ -89,6 +91,7 @@ class StorageLayout {
   final String syncPeersJsonPath;
   final String exportPrefsJsonPath;
   final String exportCacheDir;
+  final String backupCacheDir;
   final String backupsDir;
   final String autoBackupsDir;
   final String preRestoreBackupsDir;
@@ -209,6 +212,7 @@ class StorageBootstrap {
       layout.rootDir,
       layout.dataDir,
       layout.exportCacheDir,
+      layout.backupCacheDir,
       layout.backupsDir,
       layout.autoBackupsDir,
       layout.preRestoreBackupsDir,

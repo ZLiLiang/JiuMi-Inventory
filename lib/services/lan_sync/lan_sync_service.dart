@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:jiumi_inventory/core/platform/clock.dart';
@@ -19,6 +20,7 @@ class LanSyncService {
     Future<String?> Function()? localIpResolver,
     this.hostBindAddress,
     this.hostAdvertisedIp,
+    this._onDataMutated,
   })  : _server = LanSyncServer(
           db: db,
           deviceId: deviceId,
@@ -33,13 +35,23 @@ class LanSyncService {
           deviceName: deviceName,
           peerStore: peerStore,
           clock: clock,
-        );
+        ) {
+    if (_onDataMutated != null) {
+      _hostSyncSubscription = _server.onSyncCompleted.listen((summary) {
+        if (summary.receivedCount > 0) {
+          _onDataMutated();
+        }
+      });
+    }
+  }
 
   final SyncPeerStore peerStore;
   final InternetAddress? hostBindAddress;
   final String? hostAdvertisedIp;
+  final void Function()? _onDataMutated;
   final LanSyncServer _server;
   final LanSyncClient _client;
+  StreamSubscription<LanSyncSummary>? _hostSyncSubscription;
 
   Stream<LanSyncSummary> get onHostSyncCompleted => _server.onSyncCompleted;
 
@@ -67,28 +79,44 @@ class LanSyncService {
     required String host,
     required int port,
     required String pairCode,
-  }) {
-    return _client.syncWithPairCode(
+  }) async {
+    final summary = await _client.syncWithPairCode(
       host: host,
       port: port,
       pairCode: pairCode,
     );
+    if (summary.receivedCount > 0) {
+      _onDataMutated?.call();
+    }
+    return summary;
   }
 
-  Future<LanSyncSummary> syncWithQrPayload(String rawQr) {
+  Future<LanSyncSummary> syncWithQrPayload(String rawQr) async {
     final parsed = LanSyncQrPayload.parse(rawQr);
-    return _client.syncWithPairCode(
+    final summary = await _client.syncWithPairCode(
       host: parsed.host,
       port: parsed.port,
       pairCode: parsed.pairCode,
     );
+    if (summary.receivedCount > 0) {
+      _onDataMutated?.call();
+    }
+    return summary;
   }
 
-  Future<LanSyncSummary> syncWithPeer(SyncPeerRecord peer) {
-    return _client.syncWithPeer(peer);
+  Future<LanSyncSummary> syncWithPeer(SyncPeerRecord peer) async {
+    final summary = await _client.syncWithPeer(peer);
+    if (summary.receivedCount > 0) {
+      _onDataMutated?.call();
+    }
+    return summary;
   }
 
-  Future<void> dispose() => _server.dispose();
+  Future<void> dispose() async {
+    await _hostSyncSubscription?.cancel();
+    _hostSyncSubscription = null;
+    await _server.dispose();
+  }
 
   static String resolveDefaultDeviceName({required String fallbackName}) {
     try {

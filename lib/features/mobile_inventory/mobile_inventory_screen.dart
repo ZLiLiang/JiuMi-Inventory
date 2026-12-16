@@ -10,6 +10,7 @@ import 'package:jiumi_inventory/features/mobile_inventory/widgets/warehouse_swit
 import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
+import 'package:jiumi_inventory/services/backup/backup_restore_service.dart';
 import 'package:jiumi_inventory/services/export/export_service.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
@@ -25,6 +26,7 @@ class MobileInventoryScreen extends StatefulWidget {
     required this.deviceId,
     this.lanSyncService,
     this.exportService,
+    this.backupRestoreService,
     this.onLanSync,
     this.onExportExcel,
     this.onBackupRestore,
@@ -36,6 +38,7 @@ class MobileInventoryScreen extends StatefulWidget {
   final String deviceId;
   final LanSyncService? lanSyncService;
   final ExportService? exportService;
+  final BackupRestoreService? backupRestoreService;
   final VoidCallback? onLanSync;
   final VoidCallback? onExportExcel;
   final VoidCallback? onBackupRestore;
@@ -356,6 +359,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
           onWarehousesChanged: () {
             changed = true;
           },
+          backupRestoreService: widget.backupRestoreService,
           onBackupRestore: widget.onBackupRestore,
           onAbout: widget.onAbout,
         ),

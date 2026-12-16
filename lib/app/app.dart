@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
@@ -9,6 +10,7 @@ import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_scree
 import 'package:jiumi_inventory/features/windows_inventory/windows_inventory_screen.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
+import 'package:jiumi_inventory/services/backup/backup_restore_service.dart';
 import 'package:jiumi_inventory/services/export/export_service.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
@@ -21,24 +23,30 @@ class AppSession {
     required this.storageMode,
     required this.deviceId,
     this.clock = const SystemClock(),
+    this.storageLayout,
     this.syncPeersJsonPath,
     this.exportPrefsJsonPath,
     this.exportCacheDir,
     this.platformIO = const DartPlatformIO(),
     this.lanSyncService,
     this.exportService,
+    this.backupRestoreService,
+    this.databaseOpener,
   });
 
   final AppDatabase database;
   final StorageMode storageMode;
   final String deviceId;
   final Clock clock;
+  final StorageLayout? storageLayout;
   final String? syncPeersJsonPath;
   final String? exportPrefsJsonPath;
   final String? exportCacheDir;
   final PlatformIO platformIO;
   final LanSyncService? lanSyncService;
   final ExportService? exportService;
+  final BackupRestoreService? backupRestoreService;
+  final Future<AppDatabase> Function(File dbFile)? databaseOpener;
 }
 
 class JiuMiInventoryApp extends StatelessWidget {
@@ -105,9 +113,13 @@ class _BootstrapGate extends StatefulWidget {
 
 class _BootstrapGateState extends State<_BootstrapGate> {
   AppSession? _boundSession;
+  AppDatabase? _activeDatabase;
   InventoryService? _inventoryService;
   LanSyncService? _ownedLanSyncService;
   ExportService? _ownedExportService;
+  BackupRestoreService? _ownedBackupRestoreService;
+  AppLocalizations? _lastL10n;
+  int _sessionEpoch = 0;
 
   @override
   void dispose() {
@@ -116,20 +128,71 @@ class _BootstrapGateState extends State<_BootstrapGate> {
   }
 
   void _ensureServices(AppSession session, AppLocalizations l10n) {
+    _lastL10n = l10n;
     if (identical(_boundSession, session)) return;
+    _boundSession = session;
+    _activeDatabase = session.database;
+
+    if (session.backupRestoreService == null && session.storageLayout != null) {
+      _ownedBackupRestoreService = BackupRestoreService(
+        layout: session.storageLayout!,
+        platformIO: session.platformIO,
+        clock: session.clock,
+        getDatabase: () => _activeDatabase!,
+        openDatabase: session.databaseOpener ??
+            (file) async => AppDatabase.forFile(
+                  file,
+                  deviceId: session.deviceId,
+                  clock: session.clock,
+                ),
+        onBeforeDatabaseClose: () async {
+          await _ownedLanSyncService?.stopHost();
+        },
+        onDatabaseReplaced: (newDb) async {
+          _replaceActiveDatabase(newDb);
+        },
+      );
+    } else {
+      _ownedBackupRestoreService = null;
+    }
+
+    _rebuildDbBoundServices(session, l10n);
+
+    final resolvedExportService = session.exportService ?? _ownedExportService;
+    if (resolvedExportService != null) {
+      unawaited(
+        resolvedExportService.cleanupExpiredCache().catchError((_) => 0),
+      );
+    }
+    final resolvedBackupService =
+        session.backupRestoreService ?? _ownedBackupRestoreService;
+    if (resolvedBackupService != null) {
+      unawaited(
+        resolvedBackupService.cleanupExpiredBackupCache().catchError((_) => 0),
+      );
+    }
+  }
+
+  void _rebuildDbBoundServices(AppSession session, AppLocalizations l10n) {
     _ownedLanSyncService?.dispose();
     _ownedLanSyncService = null;
     _ownedExportService = null;
-    _boundSession = session;
+
+    final db = _activeDatabase!;
+    final resolvedBackupService =
+        session.backupRestoreService ?? _ownedBackupRestoreService;
+    final onDataMutated = resolvedBackupService?.notifyDataMutated;
+
     _inventoryService = InventoryService(
-      db: session.database,
+      db: db,
       deviceId: session.deviceId,
       clock: session.clock,
+      onDataMutated: onDataMutated,
     );
     if (session.lanSyncService == null && session.syncPeersJsonPath != null) {
       final isAndroid = widget.targetPlatform == TargetPlatform.android;
       _ownedLanSyncService = LanSyncService(
-        db: session.database,
+        db: db,
         deviceId: session.deviceId,
         deviceName: LanSyncService.resolveDefaultDeviceName(
           fallbackName: isAndroid
@@ -141,17 +204,31 @@ class _BootstrapGateState extends State<_BootstrapGate> {
           platformIO: session.platformIO,
         ),
         clock: session.clock,
+        onDataMutated: onDataMutated,
       );
     }
-    final resolvedExportService = session.exportService ??
-        (_ownedExportService = ExportService(
-          inventoryService: _inventoryService!,
-          platformIO: session.platformIO,
-          clock: session.clock,
-          exportPrefsJsonPath: session.exportPrefsJsonPath,
-          exportCacheDir: session.exportCacheDir,
-        ));
-    unawaited(resolvedExportService.cleanupExpiredCache().catchError((_) => 0));
+    if (session.exportService == null) {
+      _ownedExportService = ExportService(
+        inventoryService: _inventoryService!,
+        platformIO: session.platformIO,
+        clock: session.clock,
+        exportPrefsJsonPath: session.exportPrefsJsonPath,
+        exportCacheDir: session.exportCacheDir,
+      );
+    }
+  }
+
+  void _replaceActiveDatabase(AppDatabase newDb) {
+    final session = _boundSession;
+    final l10n = _lastL10n;
+    if (session == null || l10n == null) return;
+    _activeDatabase = newDb;
+    _rebuildDbBoundServices(session, l10n);
+    if (mounted) {
+      setState(() {
+        _sessionEpoch++;
+      });
+    }
   }
 
   @override
@@ -193,23 +270,29 @@ class _BootstrapGateState extends State<_BootstrapGate> {
         _ensureServices(session, l10n);
         final lanSyncService = session.lanSyncService ?? _ownedLanSyncService;
         final exportService = session.exportService ?? _ownedExportService;
+        final backupRestoreService =
+            session.backupRestoreService ?? _ownedBackupRestoreService;
 
         if (widget.targetPlatform == TargetPlatform.android) {
           return MobileInventoryScreen(
+            key: ValueKey('mobile_session_$_sessionEpoch'),
             inventoryService: _inventoryService!,
             storageMode: session.storageMode,
             deviceId: session.deviceId,
             lanSyncService: lanSyncService,
             exportService: exportService,
+            backupRestoreService: backupRestoreService,
           );
         }
 
         return WindowsInventoryScreen(
+          key: ValueKey('windows_session_$_sessionEpoch'),
           inventoryService: _inventoryService!,
           storageMode: session.storageMode,
           deviceId: session.deviceId,
           lanSyncService: lanSyncService,
           exportService: exportService,
+          backupRestoreService: backupRestoreService,
         );
       },
     );

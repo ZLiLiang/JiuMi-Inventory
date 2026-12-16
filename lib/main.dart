@@ -27,6 +27,7 @@ Future<AppSession> _bootstrapSession() async {
     database: database,
     storageMode: result.layout.mode,
     deviceId: result.deviceId,
+    storageLayout: result.layout,
     syncPeersJsonPath: result.layout.syncPeersJsonPath,
     exportPrefsJsonPath: result.layout.exportPrefsJsonPath,
     exportCacheDir: result.layout.exportCacheDir,
