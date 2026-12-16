@@ -1,5 +1,7 @@
+import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/features/about/about_page.dart';
 import 'package:jiumi_inventory/features/backup/backup_restore_page.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
@@ -15,6 +17,8 @@ class MobileSettingsPage extends StatefulWidget {
     required this.initialWarehouses,
     required this.storageMode,
     required this.deviceId,
+    this.appBuildInfo = AppBuildInfo.current,
+    this.schemaVersion = AppDatabase.currentSchemaVersion,
     this.onWarehousesChanged,
     this.backupRestoreService,
     this.onBackupRestore,
@@ -25,6 +29,8 @@ class MobileSettingsPage extends StatefulWidget {
   final List<Warehouse> initialWarehouses;
   final StorageMode storageMode;
   final String deviceId;
+  final AppBuildInfo appBuildInfo;
+  final int schemaVersion;
   final VoidCallback? onWarehousesChanged;
   final BackupRestoreService? backupRestoreService;
   final VoidCallback? onBackupRestore;
@@ -103,6 +109,20 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
     );
   }
 
+  void _handleAbout() {
+    if (widget.onAbout != null) {
+      widget.onAbout!();
+      return;
+    }
+    openAboutPage(
+      context: context,
+      appBuildInfo: widget.appBuildInfo,
+      schemaVersion: widget.schemaVersion,
+      deviceId: widget.deviceId,
+      storageMode: widget.storageMode,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -169,7 +189,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
             _SettingsCard(
               child: InkWell(
                 key: const Key('mobile_settings_about_card'),
-                onTap: widget.onAbout,
+                onTap: _handleAbout,
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -183,11 +203,28 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                             size: 20,
                           ),
                           const SizedBox(width: 8),
-                          Text(
-                            l10n.appTitle,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
+                          Expanded(
+                            child: Text(
+                              l10n.appTitle,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
+                          ),
+                          Text(
+                            widget.appBuildInfo.formattedVersion,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.chevron_right,
+                            color: colorScheme.onSurfaceVariant,
+                            size: 20,
                           ),
                         ],
                       ),

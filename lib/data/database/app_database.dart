@@ -57,8 +57,10 @@ class AppDatabase extends _$AppDatabase {
   final String _deviceId;
   final Clock _clock;
 
+  static const int currentSchemaVersion = 1;
+
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => currentSchemaVersion;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(

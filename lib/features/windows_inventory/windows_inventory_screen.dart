@@ -1,6 +1,8 @@
+import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/features/about/about_page.dart';
 import 'package:jiumi_inventory/features/backup/backup_restore_page.dart';
 import 'package:jiumi_inventory/features/export/export_excel_dialog.dart';
 import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
@@ -22,6 +24,8 @@ class WindowsInventoryScreen extends StatefulWidget {
     required this.inventoryService,
     required this.storageMode,
     required this.deviceId,
+    this.appBuildInfo = AppBuildInfo.current,
+    this.schemaVersion = AppDatabase.currentSchemaVersion,
     this.lanSyncService,
     this.exportService,
     this.backupRestoreService,
@@ -30,6 +34,8 @@ class WindowsInventoryScreen extends StatefulWidget {
   final InventoryService inventoryService;
   final StorageMode storageMode;
   final String deviceId;
+  final AppBuildInfo appBuildInfo;
+  final int schemaVersion;
   final LanSyncService? lanSyncService;
   final ExportService? exportService;
   final BackupRestoreService? backupRestoreService;
@@ -294,6 +300,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   Future<void> _openSettings() async {
     if (_warehouses.isEmpty) return;
     var openBackupAfterClose = false;
+    var openAboutAfterClose = false;
     final changed = await showDialog<bool>(
       context: context,
       builder: (context) => WarehouseSettingsDialog(
@@ -307,6 +314,10 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                 Navigator.of(context).pop(false);
               }
             : null,
+        onOpenAbout: () {
+          openAboutAfterClose = true;
+          Navigator.of(context).pop(false);
+        },
       ),
     );
     if (!mounted) return;
@@ -320,6 +331,14 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
         backupRestoreService: widget.backupRestoreService,
         isAndroid: false,
         onShowMessage: _showSnackBar,
+      );
+    } else if (openAboutAfterClose) {
+      await openAboutPage(
+        context: context,
+        appBuildInfo: widget.appBuildInfo,
+        schemaVersion: widget.schemaVersion,
+        deviceId: widget.deviceId,
+        storageMode: widget.storageMode,
       );
     }
   }

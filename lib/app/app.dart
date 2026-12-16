@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:jiumi_inventory/core/app_info.dart';
+import 'package:jiumi_inventory/core/bootstrap/migration_guard.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/core/platform/platform_io.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/features/migration/migration_blocked_screen.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
 import 'package:jiumi_inventory/features/windows_inventory/windows_inventory_screen.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
@@ -32,6 +35,7 @@ class AppSession {
     this.exportService,
     this.backupRestoreService,
     this.databaseOpener,
+    this.appBuildInfo = AppBuildInfo.current,
   });
 
   final AppDatabase database;
@@ -47,6 +51,7 @@ class AppSession {
   final ExportService? exportService;
   final BackupRestoreService? backupRestoreService;
   final Future<AppDatabase> Function(File dbFile)? databaseOpener;
+  final AppBuildInfo appBuildInfo;
 }
 
 class JiuMiInventoryApp extends StatelessWidget {
@@ -55,11 +60,13 @@ class JiuMiInventoryApp extends StatelessWidget {
     required this.sessionFuture,
     this.targetPlatformOverride,
     this.themeMode = ThemeMode.system,
+    this.platformIO = const DartPlatformIO(),
   });
 
   final Future<AppSession> sessionFuture;
   final TargetPlatform? targetPlatformOverride;
   final ThemeMode themeMode;
+  final PlatformIO platformIO;
 
   static const _seedColor = Color(0xFF1F6F5F);
 
@@ -93,6 +100,7 @@ class JiuMiInventoryApp extends StatelessWidget {
       home: _BootstrapGate(
         sessionFuture: sessionFuture,
         targetPlatform: resolvedPlatform,
+        platformIO: platformIO,
       ),
     );
   }
@@ -102,10 +110,12 @@ class _BootstrapGate extends StatefulWidget {
   const _BootstrapGate({
     required this.sessionFuture,
     required this.targetPlatform,
+    required this.platformIO,
   });
 
   final Future<AppSession> sessionFuture;
   final TargetPlatform targetPlatform;
+  final PlatformIO platformIO;
 
   @override
   State<_BootstrapGate> createState() => _BootstrapGateState();
@@ -254,7 +264,15 @@ class _BootstrapGateState extends State<_BootstrapGate> {
         }
 
         if (snapshot.hasError) {
-          final message = l10n.localizeBootstrapError(snapshot.error!);
+          final error = snapshot.error!;
+          if (error is MigrationBlockedException) {
+            return MigrationBlockedScreen(
+              error: error,
+              isAndroid: widget.targetPlatform == TargetPlatform.android,
+              platformIO: widget.platformIO,
+            );
+          }
+          final message = l10n.localizeBootstrapError(error);
           return Scaffold(
             appBar: AppBar(title: Text(l10n.bootstrapFailedTitle)),
             body: Center(
@@ -279,6 +297,8 @@ class _BootstrapGateState extends State<_BootstrapGate> {
             inventoryService: _inventoryService!,
             storageMode: session.storageMode,
             deviceId: session.deviceId,
+            appBuildInfo: session.appBuildInfo,
+            schemaVersion: _activeDatabase!.schemaVersion,
             lanSyncService: lanSyncService,
             exportService: exportService,
             backupRestoreService: backupRestoreService,
@@ -290,6 +310,8 @@ class _BootstrapGateState extends State<_BootstrapGate> {
           inventoryService: _inventoryService!,
           storageMode: session.storageMode,
           deviceId: session.deviceId,
+          appBuildInfo: session.appBuildInfo,
+          schemaVersion: _activeDatabase!.schemaVersion,
           lanSyncService: lanSyncService,
           exportService: exportService,
           backupRestoreService: backupRestoreService,
