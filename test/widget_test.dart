@@ -31,7 +31,7 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      expect(find.text('久米库存本'), findsOneWidget);
+      expect(find.text('JiuMi库存本'), findsOneWidget);
       expect(find.text('仓库 A'), findsOneWidget);
       expect(find.text('仓库 B'), findsOneWidget);
       expect(find.text('当前仓库暂无库存记录'), findsOneWidget);

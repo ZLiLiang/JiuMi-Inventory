@@ -94,7 +94,7 @@ abstract class AppLocalizations {
   /// Application display name
   ///
   /// In zh, this message translates to:
-  /// **'久米库存本'**
+  /// **'JiuMi库存本'**
   String get appTitle;
 
   /// Loading text shown while initializing storage and database
@@ -1126,7 +1126,7 @@ abstract class AppLocalizations {
   /// No description provided for @backupShareSubject.
   ///
   /// In zh, this message translates to:
-  /// **'久米库存本备份文件'**
+  /// **'JiuMi库存本备份文件'**
   String get backupShareSubject;
 
   /// No description provided for @backupCreatingLabel.
@@ -1322,7 +1322,7 @@ abstract class AppLocalizations {
   /// No description provided for @backupErrorAppIdMismatch.
   ///
   /// In zh, this message translates to:
-  /// **'该备份文件不属于「久米库存本」，已拒绝恢复。'**
+  /// **'该备份文件不属于「JiuMi库存本」，已拒绝恢复。'**
   String get backupErrorAppIdMismatch;
 
   /// No description provided for @backupErrorMissingDatabase.
@@ -1400,7 +1400,7 @@ abstract class AppLocalizations {
   /// No description provided for @migrationDowngradeHeadline.
   ///
   /// In zh, this message translates to:
-  /// **'当前本机数据库来自更新版本的久米库存本'**
+  /// **'当前本机数据库来自更新版本的JiuMi库存本'**
   String get migrationDowngradeHeadline;
 
   /// No description provided for @migrationDowngradeDescription.
@@ -1418,7 +1418,7 @@ abstract class AppLocalizations {
   /// No description provided for @migrationDowngradeGuidanceBody.
   ///
   /// In zh, this message translates to:
-  /// **'请安装更新版本的久米库存本（Windows 安装包 / 便携包，或 Android 新版 APK）后再重新启动。请勿降级覆盖安装或手动删除本地数据库文件。'**
+  /// **'请安装更新版本的JiuMi库存本（Windows 安装包 / 便携包，或 Android 新版 APK）后再重新启动。请勿降级覆盖安装或手动删除本地数据库文件。'**
   String get migrationDowngradeGuidanceBody;
 
   /// No description provided for @migrationRecoveryTitle.
@@ -1478,7 +1478,7 @@ abstract class AppLocalizations {
   /// No description provided for @migrationSnapshotAbortedGuidanceBody.
   ///
   /// In zh, this message translates to:
-  /// **'1. 请检查本机磁盘剩余空间与数据目录写入权限；\n2. 退出当前程序后可重新启动重试，或重新安装此前使用的旧版本久米库存本继续使用原数据库。'**
+  /// **'1. 请检查本机磁盘剩余空间与数据目录写入权限；\n2. 退出当前程序后可重新启动重试，或重新安装此前使用的旧版本JiuMi库存本继续使用原数据库。'**
   String get migrationSnapshotAbortedGuidanceBody;
 
   /// No description provided for @migrationExportSnapshotButton.
@@ -1496,7 +1496,7 @@ abstract class AppLocalizations {
   /// No description provided for @migrationExportSnapshotShareSubject.
   ///
   /// In zh, this message translates to:
-  /// **'久米库存本迁移前保护快照'**
+  /// **'JiuMi库存本迁移前保护快照'**
   String get migrationExportSnapshotShareSubject;
 
   /// No description provided for @migrationExportSnapshotSuccessWindows.
@@ -1526,7 +1526,7 @@ abstract class AppLocalizations {
   /// No description provided for @migrationRollbackGuidanceBody.
   ///
   /// In zh, this message translates to:
-  /// **'1. 点击上方按钮导出迁移前 .jmbak 快照并妥善保存；\n2. 退出当前程序，重新安装您此前正常使用的旧版本久米库存本；\n3. 启动旧版本即可继续使用已还原的原数据库（或在「设置 → 备份与恢复」中导入刚刚导出的 .jmbak 快照）。'**
+  /// **'1. 点击上方按钮导出迁移前 .jmbak 快照并妥善保存；\n2. 退出当前程序，重新安装您此前正常使用的旧版本JiuMi库存本；\n3. 启动旧版本即可继续使用已还原的原数据库（或在「设置 → 备份与恢复」中导入刚刚导出的 .jmbak 快照）。'**
   String get migrationRollbackGuidanceBody;
 
   /// No description provided for @migrationTechnicalDetailLabel.
@@ -1538,7 +1538,7 @@ abstract class AppLocalizations {
   /// No description provided for @aboutPageTitle.
   ///
   /// In zh, this message translates to:
-  /// **'关于久米库存本'**
+  /// **'关于JiuMi库存本'**
   String get aboutPageTitle;
 
   /// No description provided for @aboutSubtitle.

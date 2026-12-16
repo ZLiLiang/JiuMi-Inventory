@@ -81,7 +81,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_android_rele
 
 ### 3.2 Android 离线 APK 安装与隐私核验
 
-- [ ] **离线侧载安装**：将 `JiuMi-Inventory-v<semver>-android-arm64-v8a.apk` 传输至离线 Android 手机完成安装，确认应用图标与名称为「久米库存本」，无任何公网连接提示或联网报错。
+- [ ] **离线侧载安装**：将 `JiuMi-Inventory-v<semver>-android-arm64-v8a.apk` 传输至离线 Android 手机完成安装，确认应用图标与名称为「JiuMi库存本」，无任何公网连接提示或联网报错。
 - [ ] **同签名覆盖升级保数据**：使用递增 `+<build>` 的新版 APK 覆盖安装，确认原有库存数据、`device_id` 与同步历史完整保留。
 - [ ] **权限与零公网验证**：拒绝相机权限时，仍可通过「手动输入 IP + 6 位配对码」完成局域网同步；飞行模式（仅开局域网 Wi-Fi）下全部核心功能正常。
 

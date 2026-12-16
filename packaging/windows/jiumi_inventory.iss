@@ -18,7 +18,7 @@
   #define OutputDir "..\..\dist"
 #endif
 
-#define AppName "久米库存本"
+#define AppName "JiuMi库存本"
 #define AppExeName "jiumi_inventory.exe"
 #define AppPublisher "JiuMi"
 

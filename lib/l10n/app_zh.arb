@@ -1,6 +1,6 @@
 {
   "@@locale": "zh",
-  "appTitle": "久米库存本",
+  "appTitle": "JiuMi库存本",
   "@appTitle": {
     "description": "Application display name"
   },
@@ -395,7 +395,7 @@
   "backupRestoreExternalButton": "从外部 .jmbak 文件恢复",
   "backupSaveDialogTitle": "保存库存备份文件 (.jmbak)",
   "backupPickDialogTitle": "选择要恢复的 .jmbak 备份文件",
-  "backupShareSubject": "久米库存本备份文件",
+  "backupShareSubject": "JiuMi库存本备份文件",
   "backupCreatingLabel": "正在生成备份…",
   "backupValidatingLabel": "正在校验备份文件…",
   "backupRestoringTitle": "正在恢复库存数据…",
@@ -454,7 +454,7 @@
   "backupErrorInvalidZip": "所选文件不是有效的 .jmbak 备份压缩包，请检查文件是否完整。",
   "backupErrorMissingManifest": "备份文件缺少有效的 manifest.json 清单信息，无法恢复。",
   "backupErrorEncryptedUnsupported": "当前版本暂不支持恢复加密的 .jmbak 备份文件。",
-  "backupErrorAppIdMismatch": "该备份文件不属于「久米库存本」，已拒绝恢复。",
+  "backupErrorAppIdMismatch": "该备份文件不属于「JiuMi库存本」，已拒绝恢复。",
   "backupErrorMissingDatabase": "备份文件中缺少 database.sqlite 数据库文件，无法恢复。",
   "backupErrorChecksumMismatch": "备份文件校验失败（SHA-256 不一致），文件可能已损坏或被篡改。",
   "backupErrorCorruptedDatabase": "备份中的 SQLite 数据库已损坏（完整性校验未通过），已中止恢复。",
@@ -477,7 +477,7 @@
   "backupErrorCreateFailed": "生成备份文件失败，请重试。",
   "backupErrorDatabaseUnavailable": "当前数据库不可用，无法执行备份或恢复。",
   "migrationDowngradeTitle": "无法使用旧版本打开数据",
-  "migrationDowngradeHeadline": "当前本机数据库来自更新版本的久米库存本",
+  "migrationDowngradeHeadline": "当前本机数据库来自更新版本的JiuMi库存本",
   "migrationDowngradeDescription": "检测到本机数据库结构版本为 v{dbVersion}，而当前客户端仅支持至 v{appVersion}。为防止数据损坏，应用已停止打开数据库且未对原文件做任何修改。",
   "@migrationDowngradeDescription": {
     "placeholders": {
@@ -490,7 +490,7 @@
     }
   },
   "migrationDowngradeGuidanceTitle": "如何处理",
-  "migrationDowngradeGuidanceBody": "请安装更新版本的久米库存本（Windows 安装包 / 便携包，或 Android 新版 APK）后再重新启动。请勿降级覆盖安装或手动删除本地数据库文件。",
+  "migrationDowngradeGuidanceBody": "请安装更新版本的JiuMi库存本（Windows 安装包 / 便携包，或 Android 新版 APK）后再重新启动。请勿降级覆盖安装或手动删除本地数据库文件。",
   "migrationRecoveryTitle": "数据库升级失败",
   "migrationRecoveryHeadline": "升级本机数据库时发生异常，已禁止继续写入",
   "migrationRecoveryVersionSummary": "升级路径：数据库结构 v{fromVersion} → v{toVersion}",
@@ -510,10 +510,10 @@
   "migrationRollbackRestoredNotice": "已自动从迁移前保护快照完整还原原数据库文件，您的历史库存数据安全无损。",
   "migrationRollbackFailedNotice": "自动还原原数据库时遇到异常，请务必先导出下方迁移前 .jmbak 快照妥善保存，再联系排查。",
   "migrationSnapshotAbortedNotice": "本次升级已在迁移前安全中止，原数据库文件未被修改，您的历史库存数据保持原样。",
-  "migrationSnapshotAbortedGuidanceBody": "1. 请检查本机磁盘剩余空间与数据目录写入权限；\n2. 退出当前程序后可重新启动重试，或重新安装此前使用的旧版本久米库存本继续使用原数据库。",
+  "migrationSnapshotAbortedGuidanceBody": "1. 请检查本机磁盘剩余空间与数据目录写入权限；\n2. 退出当前程序后可重新启动重试，或重新安装此前使用的旧版本JiuMi库存本继续使用原数据库。",
   "migrationExportSnapshotButton": "一键导出迁移前快照 (.jmbak)",
   "migrationExportSnapshotDialogTitle": "导出迁移前保护快照 (.jmbak)",
-  "migrationExportSnapshotShareSubject": "久米库存本迁移前保护快照",
+  "migrationExportSnapshotShareSubject": "JiuMi库存本迁移前保护快照",
   "migrationExportSnapshotSuccessWindows": "已导出迁移前快照：{fileName}",
   "@migrationExportSnapshotSuccessWindows": {
     "placeholders": {
@@ -539,9 +539,9 @@
     }
   },
   "migrationRollbackGuidanceTitle": "退回旧版本指引",
-  "migrationRollbackGuidanceBody": "1. 点击上方按钮导出迁移前 .jmbak 快照并妥善保存；\n2. 退出当前程序，重新安装您此前正常使用的旧版本久米库存本；\n3. 启动旧版本即可继续使用已还原的原数据库（或在「设置 → 备份与恢复」中导入刚刚导出的 .jmbak 快照）。",
+  "migrationRollbackGuidanceBody": "1. 点击上方按钮导出迁移前 .jmbak 快照并妥善保存；\n2. 退出当前程序，重新安装您此前正常使用的旧版本JiuMi库存本；\n3. 启动旧版本即可继续使用已还原的原数据库（或在「设置 → 备份与恢复」中导入刚刚导出的 .jmbak 快照）。",
   "migrationTechnicalDetailLabel": "失败详情",
-  "aboutPageTitle": "关于久米库存本",
+  "aboutPageTitle": "关于JiuMi库存本",
   "aboutSubtitle": "离线优先极简服装库存本 · 本机版本与离线升级指引",
   "aboutAppVersionLabel": "应用版本",
   "aboutSchemaVersionLabel": "数据库结构版本",

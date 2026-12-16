@@ -36,7 +36,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
-  if (!window.Create(L"\u4E45\u7C73\u5E93\u5B58\u672C", origin, size)) {
+  if (!window.Create(L"JiuMi\u5E93\u5B58\u672C", origin, size)) {
     single_instance_guard.Release();
     ::CoUninitialize();
     return EXIT_FAILURE;
