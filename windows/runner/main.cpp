@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include "flutter_window.h"
+#include "single_instance.h"
 #include "utils.h"
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
@@ -17,6 +18,14 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
+  // Enforce single instance per normalized data directory before starting the
+  // Flutter engine. Duplicate launches wake the existing window and exit.
+  single_instance::SingleInstanceGuard single_instance_guard;
+  if (!single_instance_guard.Acquire()) {
+    ::CoUninitialize();
+    return EXIT_SUCCESS;
+  }
+
   flutter::DartProject project(L"data");
 
   std::vector<std::string> command_line_arguments =
@@ -28,8 +37,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(L"\u4E45\u7C73\u5E93\u5B58\u672C", origin, size)) {
+    single_instance_guard.Release();
+    ::CoUninitialize();
     return EXIT_FAILURE;
   }
+  single_instance_guard.AttachToWindow(window.GetHandle());
   window.SetQuitOnClose(true);
 
   ::MSG msg;
@@ -38,6 +50,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
+  single_instance_guard.Release();
   ::CoUninitialize();
   return EXIT_SUCCESS;
 }

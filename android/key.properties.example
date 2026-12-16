@@ -1,0 +1,18 @@
+# Copy this file to android/key.properties (git-ignored) and fill in your
+# offline release keystore details. NEVER commit android/key.properties or
+# any .jks/.keystore file to Git (ADR 0003).
+#
+# Generate an offline release keystore once and back it up safely outside Git:
+#   keytool -genkeypair -v -keystore D:\Secrets\jiumi-release.jks ^
+#     -alias jiumi-release -keyalg RSA -keysize 2048 -validity 10000
+#
+# Alternatively, provide the same four values via environment variables:
+#   JIUMI_KEYSTORE_PATH
+#   JIUMI_KEYSTORE_PASSWORD
+#   JIUMI_KEY_ALIAS
+#   JIUMI_KEY_PASSWORD
+
+storeFile=D:/Secrets/jiumi-release.jks
+storePassword=CHANGE_ME
+keyAlias=jiumi-release
+keyPassword=CHANGE_ME

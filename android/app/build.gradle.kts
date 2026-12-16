@@ -1,8 +1,40 @@
+import java.io.FileInputStream
+import java.util.Properties
+import org.gradle.api.GradleException
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+}
+
+fun resolveSigningValue(propKey: String, envKey: String): String? {
+    val fromProp = keystoreProperties.getProperty(propKey)?.trim()
+    if (!fromProp.isNullOrEmpty()) return fromProp
+    val fromEnv = System.getenv(envKey)?.trim()
+    if (!fromEnv.isNullOrEmpty()) return fromEnv
+    return null
+}
+
+val releaseStoreFile = resolveSigningValue("storeFile", "JIUMI_KEYSTORE_PATH")
+val releaseStorePassword = resolveSigningValue("storePassword", "JIUMI_KEYSTORE_PASSWORD")
+val releaseKeyAlias = resolveSigningValue("keyAlias", "JIUMI_KEY_ALIAS")
+val releaseKeyPassword = resolveSigningValue("keyPassword", "JIUMI_KEY_PASSWORD")
+
+val hasReleaseSigningConfig = listOf(
+    releaseStoreFile,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).all { !it.isNullOrEmpty() }
+
+val allowDebugSigning = (project.findProperty("allowDebugSigning") as? String)?.toBoolean() == true
 
 android {
     namespace = "com.jiumi.inventory"
@@ -15,25 +47,58 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // Locked per ADR 0003. Never change once installed on store devices.
         applicationId = "com.jiumi.inventory"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
+        // Derived from pubspec.yaml `version: <semver>+<build>`.
+        // Strictly increment `+<build>` on every release (ADR 0003).
+        // With `--split-per-abi`, Flutter adds `1000 * ABI_VERSION` automatically.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseSigningConfig) {
+            create("release") {
+                val resolvedFile = rootProject.file(releaseStoreFile!!)
+                if (!resolvedFile.exists()) {
+                    throw GradleException(
+                        "Android release keystore file not found: ${resolvedFile.absolutePath}",
+                    )
+                }
+                storeFile = resolvedFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            if (hasReleaseSigningConfig) {
+                signingConfig = signingConfigs.getByName("release")
+            } else if (allowDebugSigning) {
+                logger.warn(
+                    "WARNING: Building release APK with debug signing (-PallowDebugSigning=true). " +
+                        "Do NOT distribute this APK to store devices.",
+                )
+                signingConfig = signingConfigs.getByName("debug")
+            } else {
+                val isReleaseTask = gradle.startParameter.taskNames.any {
+                    it.contains("Release", ignoreCase = true)
+                }
+                if (isReleaseTask) {
+                    throw GradleException(
+                        "Missing Android release signing credentials. " +
+                            "Create android/key.properties (see android/key.properties.example) " +
+                            "or set JIUMI_KEYSTORE_PATH, JIUMI_KEYSTORE_PASSWORD, " +
+                            "JIUMI_KEY_ALIAS, and JIUMI_KEY_PASSWORD. " +
+                            "For local unsigned dry-runs only, pass -PallowDebugSigning=true.",
+                    )
+                }
+            }
         }
     }
 }
