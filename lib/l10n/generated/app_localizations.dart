@@ -481,6 +481,40 @@ abstract class AppLocalizations {
   /// **'已新增仓库「{warehouseName}」'**
   String warehouseCreatedSnack(String warehouseName);
 
+  /// No description provided for @deleteWarehouseTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除仓库'**
+  String get deleteWarehouseTooltip;
+
+  /// No description provided for @deleteWarehouseDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认删除仓库？'**
+  String get deleteWarehouseDialogTitle;
+
+  /// No description provided for @deleteWarehouseNonEmptyMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'将删除仓库「{warehouseName}」及其下 {styleCount} 个货号（共 {totalQuantity} 件在库库存），历史库存变动记录仍会保留以支持同步。'**
+  String deleteWarehouseNonEmptyMessage(
+    String warehouseName,
+    int styleCount,
+    int totalQuantity,
+  );
+
+  /// No description provided for @deleteWarehouseEmptyMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'将删除空仓库「{warehouseName}」，删除后不会影响其他仓库的库存。'**
+  String deleteWarehouseEmptyMessage(String warehouseName);
+
+  /// No description provided for @warehouseDeletedSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已删除仓库「{warehouseName}」'**
+  String warehouseDeletedSnack(String warehouseName);
+
   /// No description provided for @warehouseNameLabel.
   ///
   /// In zh, this message translates to:
@@ -696,6 +730,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已存在同名仓库「{warehouseName}」'**
   String inventoryErrorWarehouseNameConflict(String warehouseName);
+
+  /// No description provided for @inventoryErrorCannotDeleteLastWarehouse.
+  ///
+  /// In zh, this message translates to:
+  /// **'至少需要保留 1 个仓库，无法删除最后一个仓库'**
+  String get inventoryErrorCannotDeleteLastWarehouse;
 
   /// No description provided for @lanSyncPageTitle.
   ///

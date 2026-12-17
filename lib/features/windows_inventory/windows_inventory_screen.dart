@@ -100,7 +100,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
 
   Future<void> _refreshInventory({bool reloadWarehouses = false}) async {
     final activeId = _activeWarehouseId;
-    if (activeId == null) return;
+    if (activeId == null && !reloadWarehouses) return;
     final seq = ++_refreshRequestSeq;
     final query = _searchController.text;
 
@@ -108,13 +108,32 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
       final warehouses = reloadWarehouses
           ? await widget.inventoryService.listWarehouses()
           : _warehouses;
+      if (warehouses.isEmpty) {
+        if (!mounted || seq != _refreshRequestSeq) return;
+        setState(() {
+          _warehouses = warehouses;
+          _activeWarehouseId = null;
+          _styles = const [];
+          _loadError = null;
+        });
+        return;
+      }
+
+      final resolvedActiveId =
+          activeId != null && warehouses.any((w) => w.id == activeId)
+              ? activeId
+              : (warehouses.where((w) => w.isDefault == 1).firstOrNull ??
+                      warehouses.first)
+                  .id;
+
       final styles = await widget.inventoryService.listWarehouseInventory(
-        warehouseId: activeId,
+        warehouseId: resolvedActiveId,
         query: query,
       );
       if (!mounted || seq != _refreshRequestSeq) return;
       setState(() {
         _warehouses = warehouses;
+        _activeWarehouseId = resolvedActiveId;
         _styles = styles;
         _loadError = null;
       });

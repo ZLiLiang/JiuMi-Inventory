@@ -147,6 +147,7 @@ class SyncWarehouseDto {
     required this.createdAt,
     required this.updatedAt,
     required this.updatedByDeviceId,
+    this.deletedAt,
   });
 
   final String id;
@@ -156,6 +157,7 @@ class SyncWarehouseDto {
   final int createdAt;
   final int updatedAt;
   final String updatedByDeviceId;
+  final int? deletedAt;
 
   Map<String, Object?> toJson() => {
         'id': id,
@@ -165,6 +167,7 @@ class SyncWarehouseDto {
         'createdAt': createdAt,
         'updatedAt': updatedAt,
         'updatedByDeviceId': updatedByDeviceId,
+        'deletedAt': deletedAt,
       };
 
   factory SyncWarehouseDto.fromJson(Map<String, dynamic> json) {
@@ -176,6 +179,7 @@ class SyncWarehouseDto {
       createdAt: json['createdAt'] as int,
       updatedAt: json['updatedAt'] as int,
       updatedByDeviceId: json['updatedByDeviceId'] as String,
+      deletedAt: json['deletedAt'] as int?,
     );
   }
 }

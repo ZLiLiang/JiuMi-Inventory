@@ -50,7 +50,7 @@ class _UpgradedAppDatabase extends AppDatabase {
   final void Function(int from, int to) onUpgraded;
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => AppDatabase.currentSchemaVersion + 1;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -350,7 +350,11 @@ void main() {
                 BackupErrorCode.newerSchemaVersionUnsupported,
               )
               .having((e) => e.backupSchemaVersion, 'backupSchemaVersion', 99)
-              .having((e) => e.appSchemaVersion, 'appSchemaVersion', 1),
+              .having(
+                (e) => e.appSchemaVersion,
+                'appSchemaVersion',
+                AppDatabase.currentSchemaVersion,
+              ),
         ),
       );
     });
@@ -394,8 +398,17 @@ void main() {
       );
 
       final result = await v2BackupService.restoreFromBackup(v1Archive);
-      expect(result.restoredManifest.schemaVersion, 1);
-      expect(upgrades, contains((1, 2)));
+      expect(
+        result.restoredManifest.schemaVersion,
+        AppDatabase.currentSchemaVersion,
+      );
+      expect(
+        upgrades,
+        contains((
+          AppDatabase.currentSchemaVersion,
+          AppDatabase.currentSchemaVersion + 1,
+        )),
+      );
 
       final inv = InventoryService(db: db, deviceId: deviceId, clock: clock);
       final styles = await inv.listWarehouseInventory(

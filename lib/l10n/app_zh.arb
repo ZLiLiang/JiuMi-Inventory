@@ -148,6 +148,38 @@
       }
     }
   },
+  "deleteWarehouseTooltip": "删除仓库",
+  "deleteWarehouseDialogTitle": "确认删除仓库？",
+  "deleteWarehouseNonEmptyMessage": "将删除仓库「{warehouseName}」及其下 {styleCount} 个货号（共 {totalQuantity} 件在库库存），历史库存变动记录仍会保留以支持同步。",
+  "@deleteWarehouseNonEmptyMessage": {
+    "placeholders": {
+      "warehouseName": {
+        "type": "String"
+      },
+      "styleCount": {
+        "type": "int"
+      },
+      "totalQuantity": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteWarehouseEmptyMessage": "将删除空仓库「{warehouseName}」，删除后不会影响其他仓库的库存。",
+  "@deleteWarehouseEmptyMessage": {
+    "placeholders": {
+      "warehouseName": {
+        "type": "String"
+      }
+    }
+  },
+  "warehouseDeletedSnack": "已删除仓库「{warehouseName}」",
+  "@warehouseDeletedSnack": {
+    "placeholders": {
+      "warehouseName": {
+        "type": "String"
+      }
+    }
+  },
   "warehouseNameLabel": "仓库名称",
   "deviceIdLabel": "本机设备 ID",
   "storageModeLabel": "存储模式",
@@ -252,6 +284,7 @@
       }
     }
   },
+  "inventoryErrorCannotDeleteLastWarehouse": "至少需要保留 1 个仓库，无法删除最后一个仓库",
   "lanSyncPageTitle": "局域网同步",
   "lanSyncTabConnect": "连接另一端",
   "lanSyncTabHost": "作为被连接端",

@@ -87,6 +87,41 @@ class _WarehouseSettingsDialogState extends State<WarehouseSettingsDialog> {
     }
   }
 
+  Future<void> _deleteWarehouse(Warehouse warehouse) async {
+    setState(() => _errorMessage = null);
+    try {
+      final summary = await widget.inventoryService.getWarehouseDeleteSummary(
+        warehouse.id,
+      );
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
+      final message =
+          summary.activeStyleCount > 0 || summary.totalOnHandQuantity > 0
+              ? l10n.deleteWarehouseNonEmptyMessage(
+                  summary.warehouseName,
+                  summary.activeStyleCount,
+                  summary.totalOnHandQuantity,
+                )
+              : l10n.deleteWarehouseEmptyMessage(summary.warehouseName);
+
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => ConfirmDeleteDialog(
+          title: l10n.deleteWarehouseDialogTitle,
+          message: message,
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+
+      await widget.inventoryService.softDeleteWarehouse(warehouse.id);
+      await _reloadWarehouses();
+    } catch (error) {
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
+      setState(() => _errorMessage = l10n.localizeInventoryError(error));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -168,6 +203,20 @@ class _WarehouseSettingsDialogState extends State<WarehouseSettingsDialog> {
                       onPressed: () => _renameWarehouse(w),
                       tooltip: l10n.renameWarehouseTooltip,
                       icon: const Icon(Icons.edit_outlined, size: 18),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    IconButton(
+                      key: Key('settings_delete_${w.id}'),
+                      onPressed: _warehouses.length > 1
+                          ? () => _deleteWarehouse(w)
+                          : null,
+                      tooltip: l10n.deleteWarehouseTooltip,
+                      icon: Icon(
+                        Icons.delete_outline,
+                        size: 18,
+                        color:
+                            _warehouses.length > 1 ? colorScheme.error : null,
+                      ),
                       visualDensity: VisualDensity.compact,
                     ),
                   ],

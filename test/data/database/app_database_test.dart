@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../../support/fake_clock.dart';
@@ -339,6 +343,195 @@ void main() {
         final planText = planRows.map((r) => r.data.values.join(' ')).join('\n');
         expect(planText, contains('idx_stock_movements_sku_delta'));
         expect(planText, contains('COVERING INDEX'));
+      },
+    );
+
+    test(
+      'migrates pre-existing v1 database to v2 by adding warehouses.deleted_at with zero data loss',
+      () async {
+        expect(AppDatabase.currentSchemaVersion, 2);
+
+        final tempDir = await Directory.systemTemp.createTemp('jiumi_v1_mig_');
+        addTearDown(() async {
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+
+        final dbFile = File(p.join(tempDir.path, 'legacy_v1.sqlite'));
+        final now = clock.nowUtcEpochMs();
+
+        // Build an authentic v1 database without warehouses.deleted_at.
+        final rawDb = sqlite.sqlite3.open(dbFile.path);
+        try {
+          rawDb.execute('PRAGMA foreign_keys = ON;');
+          rawDb.execute('''
+            CREATE TABLE warehouses (
+              id TEXT NOT NULL PRIMARY KEY,
+              name TEXT NOT NULL,
+              sort_order INTEGER NOT NULL,
+              is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL,
+              updated_by_device_id TEXT NOT NULL
+            );
+          ''');
+          rawDb.execute('''
+            CREATE TABLE styles (
+              id TEXT NOT NULL PRIMARY KEY,
+              warehouse_id TEXT NOT NULL REFERENCES warehouses(id),
+              item_code TEXT NOT NULL,
+              item_code_norm TEXT NOT NULL,
+              note TEXT,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL,
+              updated_by_device_id TEXT NOT NULL,
+              deleted_at INTEGER,
+              UNIQUE (warehouse_id, item_code_norm)
+            );
+          ''');
+          rawDb.execute('''
+            CREATE TABLE skus (
+              id TEXT NOT NULL PRIMARY KEY,
+              style_id TEXT NOT NULL REFERENCES styles(id),
+              color TEXT NOT NULL,
+              color_norm TEXT NOT NULL,
+              size TEXT NOT NULL,
+              size_norm TEXT NOT NULL,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL,
+              updated_by_device_id TEXT NOT NULL,
+              deleted_at INTEGER,
+              UNIQUE (style_id, color_norm, size_norm)
+            );
+          ''');
+          rawDb.execute('''
+            CREATE TABLE stock_movements (
+              id TEXT NOT NULL PRIMARY KEY,
+              sku_id TEXT NOT NULL REFERENCES skus(id),
+              delta INTEGER NOT NULL CHECK (delta != 0),
+              device_id TEXT NOT NULL,
+              created_at INTEGER NOT NULL
+            );
+          ''');
+          rawDb.execute('''
+            CREATE UNIQUE INDEX idx_warehouses_single_default
+            ON warehouses (is_default)
+            WHERE is_default = 1;
+          ''');
+          rawDb.execute('''
+            CREATE INDEX idx_stock_movements_sku_delta
+            ON stock_movements (sku_id, delta);
+          ''');
+          rawDb.execute('''
+            CREATE TRIGGER trg_stock_movements_no_update
+            BEFORE UPDATE ON stock_movements
+            BEGIN
+              SELECT RAISE(ABORT, 'stock_movements is append-only: UPDATE is forbidden');
+            END;
+          ''');
+          rawDb.execute('''
+            CREATE TRIGGER trg_stock_movements_no_delete
+            BEFORE DELETE ON stock_movements
+            BEGIN
+              SELECT RAISE(ABORT, 'stock_movements is append-only: DELETE is forbidden');
+            END;
+          ''');
+
+          rawDb.execute(
+            'INSERT INTO warehouses (id, name, sort_order, is_default, created_at, updated_at, updated_by_device_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [WarehouseIds.warehouseA, '仓库 A', 0, 1, now, now, kTestDeviceId],
+          );
+          rawDb.execute(
+            'INSERT INTO warehouses (id, name, sort_order, is_default, created_at, updated_at, updated_by_device_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [WarehouseIds.warehouseB, '仓库 B', 1, 0, now, now, kTestDeviceId],
+          );
+          rawDb.execute(
+            'INSERT INTO styles (id, warehouse_id, item_code, item_code_norm, note, created_at, updated_at, updated_by_device_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+              '01900000-0000-7000-8000-000000000901',
+              WarehouseIds.warehouseA,
+              'V1-6112',
+              'v1-6112',
+              '保留备注',
+              now,
+              now,
+              kTestDeviceId,
+            ],
+          );
+          rawDb.execute(
+            'INSERT INTO skus (id, style_id, color, color_norm, size, size_norm, created_at, updated_at, updated_by_device_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+              '01900000-0000-7000-8000-000000000902',
+              '01900000-0000-7000-8000-000000000901',
+              '黑色',
+              '黑色',
+              'M',
+              'm',
+              now,
+              now,
+              kTestDeviceId,
+            ],
+          );
+          rawDb.execute(
+            'INSERT INTO stock_movements (id, sku_id, delta, device_id, created_at) VALUES (?, ?, ?, ?, ?)',
+            [
+              '01900000-0000-7000-8000-000000000903',
+              '01900000-0000-7000-8000-000000000902',
+              12,
+              kTestDeviceId,
+              now,
+            ],
+          );
+          rawDb.execute('PRAGMA user_version = 1;');
+        } finally {
+          rawDb.close();
+        }
+
+        // Open with AppDatabase to trigger v1 -> v2 migration.
+        final migratedDb = AppDatabase.forFile(
+          dbFile,
+          deviceId: kTestDeviceId,
+          clock: clock,
+        );
+        addTearDown(migratedDb.close);
+
+        final warehouses = await migratedDb.listWarehouses();
+        expect(warehouses, hasLength(2));
+        expect(warehouses[0].id, WarehouseIds.warehouseA);
+        expect(warehouses[1].id, WarehouseIds.warehouseB);
+
+        final cols = await migratedDb
+            .customSelect('PRAGMA table_info(warehouses);')
+            .get();
+        final colNames = cols.map((r) => r.read<String>('name')).toList();
+        expect(colNames, contains('deleted_at'));
+
+        final versionRow =
+            await migratedDb.customSelect('PRAGMA user_version;').getSingle();
+        expect(versionRow.data.values.first, 2);
+
+        final styles = await migratedDb.select(migratedDb.styles).get();
+        expect(styles, hasLength(1));
+        expect(styles.single.itemCode, 'V1-6112');
+        expect(styles.single.note, '保留备注');
+
+        final skus = await migratedDb.select(migratedDb.skus).get();
+        expect(skus, hasLength(1));
+        expect(skus.single.color, '黑色');
+
+        final movements =
+            await migratedDb.select(migratedDb.stockMovements).get();
+        expect(movements, hasLength(1));
+        expect(movements.single.delta, 12);
+
+        // Soft-deleted warehouses are excluded from listWarehouses().
+        await migratedDb.customStatement(
+          'UPDATE warehouses SET deleted_at = ? WHERE id = ?',
+          [now, WarehouseIds.warehouseB],
+        );
+        final activeWarehouses = await migratedDb.listWarehouses();
+        expect(activeWarehouses.map((w) => w.id), [WarehouseIds.warehouseA]);
       },
     );
   });

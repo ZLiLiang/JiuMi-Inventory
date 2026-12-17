@@ -313,7 +313,8 @@ class LanSyncServer {
       if (c == null ||
           c.updatedAt != w.updatedAt ||
           c.updatedByDeviceId != w.updatedByDeviceId ||
-          c.isDefault != w.isDefault) {
+          c.isDefault != w.isDefault ||
+          c.deletedAt != w.deletedAt) {
         missingWarehouses.add(w);
       }
     }

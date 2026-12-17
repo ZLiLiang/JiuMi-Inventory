@@ -103,6 +103,43 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
     }
   }
 
+  Future<void> _deleteWarehouse(Warehouse warehouse) async {
+    setState(() => _errorMessage = null);
+    try {
+      final summary = await widget.inventoryService.getWarehouseDeleteSummary(
+        warehouse.id,
+      );
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
+      final message =
+          summary.activeStyleCount > 0 || summary.totalOnHandQuantity > 0
+              ? l10n.deleteWarehouseNonEmptyMessage(
+                  summary.warehouseName,
+                  summary.activeStyleCount,
+                  summary.totalOnHandQuantity,
+                )
+              : l10n.deleteWarehouseEmptyMessage(summary.warehouseName);
+
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => ConfirmDeleteDialog(
+          title: l10n.deleteWarehouseDialogTitle,
+          message: message,
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+
+      await widget.inventoryService.softDeleteWarehouse(warehouse.id);
+      await _reloadWarehouses();
+      if (!mounted) return;
+      showAppToast(context, l10n.warehouseDeletedSnack(warehouse.name));
+    } catch (error) {
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
+      setState(() => _errorMessage = l10n.localizeInventoryError(error));
+    }
+  }
+
   void _handleBackupRestore() {
     if (widget.onBackupRestore != null) {
       widget.onBackupRestore!();
@@ -176,6 +213,9 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                       warehouse: _warehouses[i],
                       onRename: () => _renameWarehouse(_warehouses[i]),
                       onSetDefault: () => _setDefaultWarehouse(_warehouses[i]),
+                      onDelete: _warehouses.length > 1
+                          ? () => _deleteWarehouse(_warehouses[i])
+                          : null,
                     ),
                   ],
                   Divider(
@@ -349,11 +389,13 @@ class _WarehouseSettingsRow extends StatelessWidget {
     required this.warehouse,
     required this.onRename,
     required this.onSetDefault,
+    required this.onDelete,
   });
 
   final Warehouse warehouse;
   final VoidCallback onRename;
   final VoidCallback onSetDefault;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -412,6 +454,20 @@ class _WarehouseSettingsRow extends StatelessWidget {
             onPressed: onRename,
             tooltip: l10n.renameWarehouseTooltip,
             icon: const Icon(Icons.edit_outlined, size: 20),
+            constraints: const BoxConstraints(
+              minWidth: 48,
+              minHeight: 48,
+            ),
+          ),
+          IconButton(
+            key: Key('mobile_settings_delete_${warehouse.id}'),
+            onPressed: onDelete,
+            tooltip: l10n.deleteWarehouseTooltip,
+            icon: Icon(
+              Icons.delete_outline,
+              size: 20,
+              color: onDelete != null ? colorScheme.error : null,
+            ),
             constraints: const BoxConstraints(
               minWidth: 48,
               minHeight: 48,
