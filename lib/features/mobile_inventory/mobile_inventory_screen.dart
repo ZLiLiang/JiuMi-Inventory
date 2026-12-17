@@ -63,6 +63,13 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
   bool _isLoading = true;
   Object? _loadError;
   int _refreshRequestSeq = 0;
+  bool _isDeleteMode = false;
+
+  void _toggleDeleteMode() {
+    setState(() {
+      _isDeleteMode = !_isDeleteMode;
+    });
+  }
 
   @override
   void initState() {
@@ -160,6 +167,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
     }
     setState(() {
       _activeWarehouseId = selectedId;
+      _isDeleteMode = false;
     });
     await _refreshInventory();
   }
@@ -408,6 +416,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
       body: Column(
         children: [
           _buildTopHeader(context, l10n, theme, colorScheme),
+          if (_isDeleteMode) _buildDeleteModeBanner(l10n, theme, colorScheme),
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
@@ -510,6 +519,30 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
                       ),
                     ),
                     const Spacer(),
+                    if (_isDeleteMode)
+                      FilledButton(
+                        key: const Key('mobile_manage_mode_button'),
+                        onPressed: _toggleDeleteMode,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: colorScheme.error,
+                          foregroundColor: colorScheme.onError,
+                          minimumSize: const Size(52, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                        ),
+                        child: Text(l10n.mobileManageModeDoneButton),
+                      )
+                    else
+                      TextButton(
+                        key: const Key('mobile_manage_mode_button'),
+                        onPressed: _toggleDeleteMode,
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(52, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                        ),
+                        child: Text(l10n.mobileManageModeButton),
+                      ),
                     IconButton(
                       key: const Key('mobile_lan_sync_button'),
                       onPressed: _handleLanSync,
@@ -616,6 +649,33 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
     );
   }
 
+  Widget _buildDeleteModeBanner(
+    AppLocalizations l10n,
+    ThemeData theme,
+    ColorScheme colorScheme,
+  ) {
+    return Container(
+      key: const Key('mobile_delete_mode_banner'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: colorScheme.errorContainer,
+        border: Border(
+          bottom: BorderSide(
+            color: colorScheme.error.withValues(alpha: 0.25),
+          ),
+        ),
+      ),
+      child: Text(
+        l10n.mobileDeleteModeBanner,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: colorScheme.onErrorContainer,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
   Widget _buildBody(
     BuildContext context,
     AppLocalizations l10n,
@@ -695,6 +755,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
         final detail = _styles[index - 1];
         return MobileStyleCard(
           detail: detail,
+          isDeleteMode: _isDeleteMode,
           onAddToStyle: () => _openRegisterPage(
             initialItemCode: detail.style.itemCode,
             initialNote: detail.style.note,

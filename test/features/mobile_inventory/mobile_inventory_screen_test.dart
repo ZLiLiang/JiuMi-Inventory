@@ -910,4 +910,301 @@ void main() {
       );
     });
   });
+
+  group('MobileInventoryScreen delete mode', () {
+    testWidgets(
+      'toggles top-bar manage/done button and shows a red text-only banner without any exit button',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'M',
+          quantity: 5,
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        final toggleButton = find.byKey(const Key('mobile_manage_mode_button'));
+        final bannerFinder = find.byKey(const Key('mobile_delete_mode_banner'));
+
+        // Normal mode: top bar shows "管理", no delete-mode banner
+        expect(toggleButton, findsOneWidget);
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('管理')),
+          findsOneWidget,
+        );
+        expect(bannerFinder, findsNothing);
+
+        // Enter delete mode
+        await tester.tap(toggleButton);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('完成')),
+          findsOneWidget,
+        );
+        expect(bannerFinder, findsOneWidget);
+
+        // Banner is text-only: no "退出" text and no buttons inside the banner
+        expect(
+          find.descendant(of: bannerFinder, matching: find.textContaining('退出')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: bannerFinder, matching: find.byType(TextButton)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: bannerFinder, matching: find.byType(IconButton)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: bannerFinder, matching: find.byType(FilledButton)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: bannerFinder, matching: find.byType(OutlinedButton)),
+          findsNothing,
+        );
+
+        // Exit delete mode via "完成"
+        await tester.tap(toggleButton);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('管理')),
+          findsOneWidget,
+        );
+        expect(bannerFinder, findsNothing);
+      },
+    );
+
+    testWidgets(
+      'shows style and SKU delete buttons in delete mode with secondary confirmation (cancel preserves data, confirm soft deletes) and restores steppers on exit',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        final s1M = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'M',
+          quantity: 5,
+        );
+        final s1L = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'L',
+          quantity: 3,
+        );
+        final s2 = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '7200',
+          color: '米白',
+          size: 'S',
+          quantity: 4,
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        // Normal mode: steppers visible, delete-mode buttons hidden
+        expect(find.byKey(Key('mobile_sku_dec_${s1M.skuId}')), findsOneWidget);
+        expect(
+          find.byKey(Key('mobile_sku_qty_input_${s1M.skuId}')),
+          findsOneWidget,
+        );
+        expect(find.byKey(Key('mobile_sku_inc_${s1M.skuId}')), findsOneWidget);
+        expect(
+          find.byKey(Key('mobile_style_delete_mode_btn_${s1M.styleId}')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(Key('mobile_sku_delete_mode_btn_${s1M.skuId}')),
+          findsNothing,
+        );
+
+        // Enter delete mode
+        await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+        await tester.pumpAndSettle();
+
+        // Steppers replaced by "删除", Style headers show "删款"
+        expect(find.byKey(Key('mobile_sku_dec_${s1M.skuId}')), findsNothing);
+        expect(
+          find.byKey(Key('mobile_sku_qty_input_${s1M.skuId}')),
+          findsNothing,
+        );
+        expect(find.byKey(Key('mobile_sku_inc_${s1M.skuId}')), findsNothing);
+
+        final style1DeleteBtn =
+            find.byKey(Key('mobile_style_delete_mode_btn_${s1M.styleId}'));
+        final style2DeleteBtn =
+            find.byKey(Key('mobile_style_delete_mode_btn_${s2.styleId}'));
+        final sku1MDeleteBtn =
+            find.byKey(Key('mobile_sku_delete_mode_btn_${s1M.skuId}'));
+        final sku1LDeleteBtn =
+            find.byKey(Key('mobile_sku_delete_mode_btn_${s1L.skuId}'));
+
+        expect(style1DeleteBtn, findsOneWidget);
+        expect(style2DeleteBtn, findsOneWidget);
+        expect(
+          find.descendant(of: style1DeleteBtn, matching: find.text('删款')),
+          findsOneWidget,
+        );
+        expect(sku1MDeleteBtn, findsOneWidget);
+        expect(sku1LDeleteBtn, findsOneWidget);
+        expect(
+          find.descendant(of: sku1MDeleteBtn, matching: find.text('删除')),
+          findsOneWidget,
+        );
+
+        // 1. Tap SKU "删除" -> cancel keeps data unchanged
+        await tester.tap(sku1MDeleteBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('确认删除规格？'), findsOneWidget);
+        expect(find.textContaining('黑色 · M'), findsAtLeastNWidgets(1));
+
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(find.text('黑色 · M'), findsOneWidget);
+        var styles = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(
+          styles.firstWhere((d) => d.style.id == s1M.styleId).skus.length,
+          2,
+        );
+
+        // 2. Tap SKU "删除" -> confirm soft deletes SKU
+        await tester.tap(sku1MDeleteBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirm_delete_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('黑色 · M'), findsNothing);
+        expect(find.text('黑色 · L'), findsOneWidget);
+        styles = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(
+          styles.firstWhere((d) => d.style.id == s1M.styleId).skus.single.sku.id,
+          s1L.skuId,
+        );
+
+        // 3. Tap Style "删款" -> cancel keeps Style intact
+        await tester.tap(style1DeleteBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('确认删除整款？'), findsOneWidget);
+        expect(find.textContaining('6112'), findsAtLeastNWidgets(1));
+
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(find.text('6112'), findsOneWidget);
+
+        // 4. Tap Style "删款" -> confirm soft deletes Style
+        await tester.tap(style1DeleteBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirm_delete_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('6112'), findsNothing);
+        expect(find.text('7200'), findsOneWidget);
+        styles = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(styles.map((d) => d.style.itemCode), ['7200']);
+
+        // 5. Tap "完成" -> restores normal quantity steppers on remaining SKU
+        await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(Key('mobile_sku_dec_${s2.skuId}')), findsOneWidget);
+        expect(
+          find.byKey(Key('mobile_sku_qty_input_${s2.skuId}')),
+          findsOneWidget,
+        );
+        expect(find.byKey(Key('mobile_sku_inc_${s2.skuId}')), findsOneWidget);
+        expect(
+          find.byKey(Key('mobile_sku_delete_mode_btn_${s2.skuId}')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'automatically exits delete mode and restores normal steppers when switching warehouses',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A100',
+          color: '黑色',
+          size: 'M',
+          quantity: 5,
+        );
+        final wBSku = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseB,
+          itemCode: 'B200',
+          color: '白色',
+          size: 'L',
+          quantity: 6,
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        // Enter delete mode in Warehouse A
+        final toggleButton = find.byKey(const Key('mobile_manage_mode_button'));
+        await tester.tap(toggleButton);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('mobile_delete_mode_banner')), findsOneWidget);
+
+        // Switch to Warehouse B
+        await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('warehouse_sheet_item_${WarehouseIds.warehouseB}')),
+        );
+        await tester.pumpAndSettle();
+
+        // Delete mode exited automatically, normal steppers restored in Warehouse B
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('管理')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('mobile_delete_mode_banner')), findsNothing);
+        expect(find.byKey(Key('mobile_sku_dec_${wBSku.skuId}')), findsOneWidget);
+        expect(
+          find.byKey(Key('mobile_sku_qty_input_${wBSku.skuId}')),
+          findsOneWidget,
+        );
+        expect(find.byKey(Key('mobile_sku_inc_${wBSku.skuId}')), findsOneWidget);
+        expect(
+          find.byKey(Key('mobile_sku_delete_mode_btn_${wBSku.skuId}')),
+          findsNothing,
+        );
+      },
+    );
+  });
 }
