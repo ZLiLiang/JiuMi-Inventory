@@ -841,6 +841,12 @@ abstract class AppLocalizations {
   /// **'同步服务已开启（仅限局域网）'**
   String get lanSyncHostRunningBadge;
 
+  /// No description provided for @lanSyncHostBackgroundRunningBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'后台同步服务运行中（仅限局域网，关闭此页后保持运行）'**
+  String get lanSyncHostBackgroundRunningBadge;
+
   /// No description provided for @lanSyncQrCaption.
   ///
   /// In zh, this message translates to:

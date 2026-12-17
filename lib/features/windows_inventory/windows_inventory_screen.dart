@@ -353,6 +353,8 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
       context: context,
       lanSyncService: widget.lanSyncService,
       enableQrScanner: false,
+      defaultToHostTab: true,
+      stopHostOnDispose: false,
       onRefreshInventory: () => _refreshInventory(reloadWarehouses: true),
       onShowMessage: _showSnackBar,
     );

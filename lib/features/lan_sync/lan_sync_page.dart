@@ -20,6 +20,8 @@ Future<LanSyncSummary?> openLanSyncPage({
   required BuildContext context,
   required LanSyncService? lanSyncService,
   required bool enableQrScanner,
+  bool? defaultToHostTab,
+  bool? stopHostOnDispose,
   required Future<void> Function() onRefreshInventory,
   required ValueChanged<String> onShowMessage,
 }) async {
@@ -35,6 +37,8 @@ Future<LanSyncSummary?> openLanSyncPage({
       builder: (context) => LanSyncPage(
         lanSyncService: lanSyncService,
         enableQrScanner: enableQrScanner,
+        defaultToHostTab: defaultToHostTab,
+        stopHostOnDispose: stopHostOnDispose,
         onSyncCompleted: (summary) {
           liveSummary = summary;
         },
@@ -58,12 +62,17 @@ class LanSyncPage extends StatefulWidget {
     super.key,
     required this.lanSyncService,
     required this.enableQrScanner,
+    bool? defaultToHostTab,
+    bool? stopHostOnDispose,
     this.onSyncCompleted,
     this.scanQrOverride,
-  });
+  })  : defaultToHostTab = defaultToHostTab ?? !enableQrScanner,
+        stopHostOnDispose = stopHostOnDispose ?? enableQrScanner;
 
   final LanSyncService lanSyncService;
   final bool enableQrScanner;
+  final bool defaultToHostTab;
+  final bool stopHostOnDispose;
   final ValueChanged<LanSyncSummary>? onSyncCompleted;
   final Future<String?> Function(BuildContext context)? scanQrOverride;
 
@@ -76,7 +85,7 @@ class _LanSyncPageState extends State<LanSyncPage> {
   final TextEditingController _portController = TextEditingController();
   final TextEditingController _pairCodeController = TextEditingController();
 
-  _LanSyncMode _mode = _LanSyncMode.connect;
+  late _LanSyncMode _mode;
   List<SyncPeerRecord> _peers = const [];
   bool _isLoadingPeers = true;
   bool _isSyncing = false;
@@ -86,11 +95,21 @@ class _LanSyncPageState extends State<LanSyncPage> {
   bool _showReconnectFallbackHint = false;
   LanSyncSummary? _lastSummary;
   StreamSubscription<LanSyncSummary>? _hostSyncSub;
+  StreamSubscription<LanSyncHostSession?>? _hostSessionSub;
 
   @override
   void initState() {
     super.initState();
+    _mode = widget.defaultToHostTab ? _LanSyncMode.host : _LanSyncMode.connect;
     _hostSession = widget.lanSyncService.currentHostSession;
+    _hostSessionSub = widget.lanSyncService.onHostSessionChanged.listen((
+      session,
+    ) {
+      if (!mounted) return;
+      setState(() {
+        _hostSession = session;
+      });
+    });
     _hostSyncSub = widget.lanSyncService.onHostSyncCompleted.listen((summary) {
       if (!mounted) return;
       setState(() {
@@ -106,11 +125,14 @@ class _LanSyncPageState extends State<LanSyncPage> {
   @override
   void dispose() {
     _hostSyncSub?.cancel();
+    _hostSessionSub?.cancel();
     _hostController.dispose();
     _portController.dispose();
     _pairCodeController.dispose();
-    // Stop temporary LAN server when leaving the sync page.
-    unawaited(widget.lanSyncService.stopHost());
+    if (widget.stopHostOnDispose) {
+      // Stop temporary LAN server when leaving the sync page.
+      unawaited(widget.lanSyncService.stopHost());
+    }
     super.dispose();
   }
 
@@ -584,7 +606,9 @@ class _LanSyncPageState extends State<LanSyncPage> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  l10n.lanSyncHostRunningBadge,
+                  widget.stopHostOnDispose
+                      ? l10n.lanSyncHostRunningBadge
+                      : l10n.lanSyncHostBackgroundRunningBadge,
                   style: theme.textTheme.titleSmall?.copyWith(
                     color: colorScheme.primary,
                     fontWeight: FontWeight.w700,
