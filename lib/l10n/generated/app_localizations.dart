@@ -1684,6 +1684,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'删款'**
   String get mobileDeleteStyleShortButton;
+
+  /// No description provided for @lanSyncManagementMenuLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网同步管理'**
+  String get lanSyncManagementMenuLabel;
+
+  /// No description provided for @lanSyncOpenPageAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开同步页'**
+  String get lanSyncOpenPageAction;
 }
 
 class _AppLocalizationsDelegate

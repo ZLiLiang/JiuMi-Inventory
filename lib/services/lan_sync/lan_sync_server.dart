@@ -7,6 +7,7 @@ import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_network_utils.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_merge_engine.dart';
 import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
@@ -41,6 +42,7 @@ class LanSyncServer {
     required this.peerStore,
     Clock? clock,
     Future<String?> Function()? localIpResolver,
+    this.discoveryTransport,
   })  : _clock = clock ?? const SystemClock(),
         _localIpResolver = localIpResolver ?? discoverLocalLanIpv4,
         _mergeEngine = LanSyncMergeEngine(
@@ -58,6 +60,7 @@ class LanSyncServer {
   final SyncPeerStore peerStore;
   final Clock _clock;
   final Future<String?> Function() _localIpResolver;
+  final LanDiscoveryTransport? discoveryTransport;
   final LanSyncMergeEngine _mergeEngine;
 
   final StreamController<LanSyncSummary> _syncCompletedController =
@@ -167,8 +170,34 @@ class LanSyncServer {
       deviceName: deviceName,
       qrPayload: qrPayload,
     );
+    await _startDiscoveryResponderSafe(
+      LanDiscoveryHostInfo(
+        deviceId: deviceId,
+        deviceName: deviceName,
+        host: hostIp,
+        port: server.port,
+        protocolVersion: LanSyncProtocol.protocolVersion,
+      ),
+    );
+    if (_disposed) {
+      await discoveryTransport?.stopResponder();
+      await server.close(force: true);
+      throw StateError('LanSyncServer has been disposed');
+    }
     _emitHostSession(_session);
     return _session!;
+  }
+
+  Future<void> _startDiscoveryResponderSafe(
+    LanDiscoveryHostInfo hostInfo,
+  ) async {
+    final transport = discoveryTransport;
+    if (transport == null) return;
+    try {
+      await transport.startResponder(hostInfo: hostInfo);
+    } on SocketException {
+      // Discovery responder failure must never block HTTP LAN sync hosting.
+    }
   }
 
   Future<HttpServer> _serveWithFallback(
@@ -212,8 +241,10 @@ class LanSyncServer {
     _httpServer = null;
     _session = null;
     _activePairCode = null;
-    if (server != null) {
-      await server.close(force: true);
+    final closeServerFuture = server?.close(force: true);
+    await discoveryTransport?.stopResponder();
+    if (closeServerFuture != null) {
+      await closeServerFuture;
     }
     if (hadSession) {
       _emitHostSession(null);

@@ -6,6 +6,7 @@ import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_network_utils.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_merge_engine.dart';
 import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
@@ -21,6 +22,8 @@ class LanSyncClient {
     Clock? clock,
     this.connectionTimeout = const Duration(seconds: 5),
     this.requestTimeout = const Duration(seconds: 15),
+    this.discoveryTransport,
+    this.discoveryTimeout = LanSyncProtocol.defaultDiscoveryTimeout,
   })  : _clock = clock ?? const SystemClock(),
         _mergeEngine = LanSyncMergeEngine(
           db: db,
@@ -35,6 +38,8 @@ class LanSyncClient {
   final Clock _clock;
   final Duration connectionTimeout;
   final Duration requestTimeout;
+  final LanDiscoveryTransport? discoveryTransport;
+  final Duration discoveryTimeout;
   final LanSyncMergeEngine _mergeEngine;
 
   Future<LanSyncSummary> syncWithPairCode({
@@ -61,15 +66,49 @@ class LanSyncClient {
 
   Future<LanSyncSummary> syncWithPeer(SyncPeerRecord peer) async {
     final trimmedHost = _validateLanHost(peer.lastHost, peer.lastPort);
-    return _performSync(
-      host: trimmedHost,
-      port: peer.lastPort,
-      handshakeBody: {
-        'peerDeviceId': deviceId,
-        'peerName': deviceName,
-        'pairToken': peer.pairToken,
-      },
-    );
+    final handshakeBody = <String, Object?>{
+      'peerDeviceId': deviceId,
+      'peerName': deviceName,
+      'pairToken': peer.pairToken,
+    };
+
+    try {
+      return await _performSync(
+        host: trimmedHost,
+        port: peer.lastPort,
+        handshakeBody: handshakeBody,
+      );
+    } on LanSyncException catch (e) {
+      if (e.code != LanSyncErrorCode.serverUnavailable ||
+          discoveryTransport == null) {
+        rethrow;
+      }
+
+      final discovered = await discoveryTransport!.discoverPeer(
+        targetDeviceId: peer.peerDeviceId,
+        timeout: discoveryTimeout,
+      );
+      if (discovered == null) {
+        rethrow;
+      }
+
+      final String discoveredHost;
+      try {
+        discoveredHost = _validateLanHost(discovered.host, discovered.port);
+      } on LanSyncException {
+        throw e;
+      }
+
+      if (discoveredHost == trimmedHost && discovered.port == peer.lastPort) {
+        rethrow;
+      }
+
+      return _performSync(
+        host: discoveredHost,
+        port: discovered.port,
+        handshakeBody: handshakeBody,
+      );
+    }
   }
 
   Future<LanSyncSummary> _performSync({

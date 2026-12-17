@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/ui/app_toast.dart';
@@ -18,7 +20,7 @@ import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
 import 'package:material_ui/material_ui.dart';
 
-enum _MobileMoreAction { exportExcel, settings }
+enum _MobileMoreAction { lanSyncManagement, exportExcel, settings }
 
 class MobileInventoryScreen extends StatefulWidget {
   const MobileInventoryScreen({
@@ -64,6 +66,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
   Object? _loadError;
   int _refreshRequestSeq = 0;
   bool _isDeleteMode = false;
+  bool _isQuickSyncing = false;
 
   void _toggleDeleteMode() {
     setState(() {
@@ -304,11 +307,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
     }
   }
 
-  Future<void> _handleLanSync() async {
-    if (widget.onLanSync != null) {
-      widget.onLanSync!();
-      return;
-    }
+  Future<void> _openLanSyncManagement() async {
     await openLanSyncPage(
       context: context,
       lanSyncService: widget.lanSyncService,
@@ -316,6 +315,62 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
       onRefreshInventory: () => _refreshInventory(reloadWarehouses: true),
       onShowMessage: _showSnackBar,
     );
+  }
+
+  Future<void> _handleLanSync() async {
+    if (widget.onLanSync != null) {
+      widget.onLanSync!();
+      return;
+    }
+    if (_isQuickSyncing) return;
+
+    final service = widget.lanSyncService;
+    if (service == null) {
+      await _openLanSyncManagement();
+      return;
+    }
+
+    final peers = await service.listRememberedPeers();
+    if (!mounted) return;
+    if (peers.isEmpty) {
+      await _openLanSyncManagement();
+      return;
+    }
+
+    setState(() {
+      _isQuickSyncing = true;
+    });
+
+    try {
+      final summary = await service.syncWithPeer(peers.first);
+      if (!mounted) return;
+      await _refreshInventory(reloadWarehouses: true);
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
+      _showSnackBar(
+        l10n.lanSyncCompletedSnack(summary.sentCount, summary.receivedCount),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
+      showAppToast(
+        context,
+        l10n.localizeLanSyncError(error),
+        isError: true,
+        action: SnackBarAction(
+          label: l10n.lanSyncOpenPageAction,
+          onPressed: () {
+            unawaited(_openLanSyncManagement());
+          },
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isQuickSyncing = false;
+        });
+      }
+    }
   }
 
   Future<void> _handleExportExcel() async {
@@ -545,9 +600,17 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
                       ),
                     IconButton(
                       key: const Key('mobile_lan_sync_button'),
-                      onPressed: _handleLanSync,
+                      onPressed: _isQuickSyncing ? null : _handleLanSync,
                       tooltip: l10n.lanSyncButton,
-                      icon: const Icon(Icons.sync_outlined),
+                      icon: _isQuickSyncing
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                              ),
+                            )
+                          : const Icon(Icons.sync_outlined),
                       constraints: const BoxConstraints(
                         minWidth: 48,
                         minHeight: 48,
@@ -563,6 +626,8 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
                       ),
                       onSelected: (action) {
                         switch (action) {
+                          case _MobileMoreAction.lanSyncManagement:
+                            _openLanSyncManagement();
                           case _MobileMoreAction.exportExcel:
                             _handleExportExcel();
                           case _MobileMoreAction.settings:
@@ -570,6 +635,17 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
                         }
                       },
                       itemBuilder: (context) => [
+                        PopupMenuItem(
+                          key: const Key('mobile_menu_lan_sync_management'),
+                          value: _MobileMoreAction.lanSyncManagement,
+                          child: Row(
+                            children: [
+                              const Icon(Icons.sync_outlined, size: 18),
+                              const SizedBox(width: 10),
+                              Text(l10n.lanSyncManagementMenuLabel),
+                            ],
+                          ),
+                        ),
                         PopupMenuItem(
                           key: const Key('mobile_menu_export'),
                           value: _MobileMoreAction.exportExcel,
