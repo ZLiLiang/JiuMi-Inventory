@@ -6,7 +6,8 @@ class LanSyncProtocol {
   const LanSyncProtocol._();
 
   static const int protocolVersion = 1;
-  static const Duration defaultTokenTtl = Duration(days: 30);
+  static const int defaultHostPort = 45890;
+  static const Duration defaultTokenTtl = Duration(days: 365);
   static final RegExp pairCodePattern = RegExp(r'^\d{6}$');
 }
 

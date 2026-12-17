@@ -62,12 +62,19 @@ class LanSyncServer {
 
   final StreamController<LanSyncSummary> _syncCompletedController =
       StreamController<LanSyncSummary>.broadcast();
+  final StreamController<LanSyncHostSession?> _hostSessionController =
+      StreamController<LanSyncHostSession?>.broadcast();
 
   HttpServer? _httpServer;
   LanSyncHostSession? _session;
   String? _activePairCode;
+  Future<LanSyncHostSession>? _startingFuture;
+  bool _disposed = false;
 
   Stream<LanSyncSummary> get onSyncCompleted => _syncCompletedController.stream;
+
+  Stream<LanSyncHostSession?> get onHostSessionChanged =>
+      _hostSessionController.stream;
 
   LanSyncHostSession? get currentSession => _session;
 
@@ -75,24 +82,74 @@ class LanSyncServer {
 
   Future<LanSyncHostSession> start({
     InternetAddress? bindAddress,
-    int port = 0,
+    int? port,
+    int? preferredPort,
     String? advertisedHost,
   }) async {
+    if (_disposed) {
+      throw StateError('LanSyncServer has been disposed');
+    }
     if (_httpServer != null && _session != null) {
       return _session!;
     }
+    if (_startingFuture != null) {
+      return _startingFuture!;
+    }
 
+    final future = _startInternal(
+      bindAddress: bindAddress,
+      port: port,
+      preferredPort: preferredPort,
+      advertisedHost: advertisedHost,
+    );
+    _startingFuture = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_startingFuture, future)) {
+        _startingFuture = null;
+      }
+    }
+  }
+
+  Future<LanSyncHostSession> _startInternal({
+    InternetAddress? bindAddress,
+    int? port,
+    int? preferredPort,
+    String? advertisedHost,
+  }) async {
     final hostIp = advertisedHost ?? await _localIpResolver();
+    if (_disposed) {
+      throw StateError('LanSyncServer has been disposed');
+    }
     if (hostIp == null || hostIp.trim().isEmpty) {
       throw const LanSyncException(LanSyncErrorCode.localNetworkUnavailable);
     }
 
+    final effectiveBindAddress = bindAddress ?? InternetAddress.anyIPv4;
+    final handler = buildHandler();
+    final HttpServer server;
+    if (port != null) {
+      server = await shelf_io.serve(handler, effectiveBindAddress, port);
+    } else {
+      final targetPort = preferredPort ?? LanSyncProtocol.defaultHostPort;
+      if (targetPort <= 0) {
+        server = await shelf_io.serve(handler, effectiveBindAddress, 0);
+      } else {
+        server = await _serveWithFallback(
+          handler,
+          effectiveBindAddress,
+          targetPort,
+        );
+      }
+    }
+
+    if (_disposed) {
+      await server.close(force: true);
+      throw StateError('LanSyncServer has been disposed');
+    }
+
     _activePairCode = _generatePairCode();
-    final server = await shelf_io.serve(
-      buildHandler(),
-      bindAddress ?? InternetAddress.anyIPv4,
-      port,
-    );
     _httpServer = server;
 
     final qrPayload = LanSyncQrPayload(
@@ -110,7 +167,20 @@ class LanSyncServer {
       deviceName: deviceName,
       qrPayload: qrPayload,
     );
+    _emitHostSession(_session);
     return _session!;
+  }
+
+  Future<HttpServer> _serveWithFallback(
+    Handler handler,
+    InternetAddress bindAddress,
+    int preferredPort,
+  ) async {
+    try {
+      return await shelf_io.serve(handler, bindAddress, preferredPort);
+    } on SocketException {
+      return shelf_io.serve(handler, bindAddress, 0);
+    }
   }
 
   LanSyncHostSession? regeneratePairCode() {
@@ -132,22 +202,35 @@ class LanSyncServer {
       deviceName: current.deviceName,
       qrPayload: qrPayload,
     );
+    _emitHostSession(_session);
     return _session;
   }
 
   Future<void> stop() async {
     final server = _httpServer;
+    final hadSession = _session != null || server != null;
     _httpServer = null;
     _session = null;
     _activePairCode = null;
     if (server != null) {
       await server.close(force: true);
     }
+    if (hadSession) {
+      _emitHostSession(null);
+    }
   }
 
   Future<void> dispose() async {
+    _disposed = true;
     await stop();
     await _syncCompletedController.close();
+    await _hostSessionController.close();
+  }
+
+  void _emitHostSession(LanSyncHostSession? session) {
+    if (!_hostSessionController.isClosed) {
+      _hostSessionController.add(session);
+    }
   }
 
   /// Builds the `shelf` [Handler] with RFC1918/loopback network guard and

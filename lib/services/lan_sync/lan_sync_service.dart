@@ -20,6 +20,7 @@ class LanSyncService {
     Future<String?> Function()? localIpResolver,
     this.hostBindAddress,
     this.hostAdvertisedIp,
+    this.hostPreferredPort,
     this._onDataMutated,
   })  : _server = LanSyncServer(
           db: db,
@@ -48,12 +49,16 @@ class LanSyncService {
   final SyncPeerStore peerStore;
   final InternetAddress? hostBindAddress;
   final String? hostAdvertisedIp;
+  final int? hostPreferredPort;
   final void Function()? _onDataMutated;
   final LanSyncServer _server;
   final LanSyncClient _client;
   StreamSubscription<LanSyncSummary>? _hostSyncSubscription;
 
   Stream<LanSyncSummary> get onHostSyncCompleted => _server.onSyncCompleted;
+
+  Stream<LanSyncHostSession?> get onHostSessionChanged =>
+      _server.onHostSessionChanged;
 
   LanSyncHostSession? get currentHostSession => _server.currentSession;
 
@@ -64,9 +69,11 @@ class LanSyncService {
   Future<void> removeRememberedPeer(String peerDeviceId) =>
       peerStore.removePeer(peerDeviceId);
 
-  Future<LanSyncHostSession> startHost() {
+  Future<LanSyncHostSession> startHost({int? port, int? preferredPort}) {
     return _server.start(
       bindAddress: hostBindAddress,
+      port: port,
+      preferredPort: preferredPort ?? hostPreferredPort,
       advertisedHost: hostAdvertisedIp,
     );
   }

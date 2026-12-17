@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_client.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_merge_engine.dart';
@@ -136,7 +137,7 @@ void main() {
       final peers = await peerStoreB.listPeers();
       expect(peers, hasLength(1));
 
-      clockA.advance(const Duration(days: 31));
+      clockA.advance(const Duration(days: 366));
       await expectLater(
         () => clientB.syncWithPeer(peers.first),
         throwsA(
@@ -499,5 +500,132 @@ void main() {
         expect(repeat.receivedCount, 0);
       },
     );
+  });
+
+  group('Persistent host fixed-port binding and fallback', () {
+    test('binds preferred fixed port when free and falls back to ephemeral port when occupied',
+        () async {
+      expect(LanSyncProtocol.defaultHostPort, greaterThan(1024));
+      expect(LanSyncProtocol.defaultHostPort, lessThanOrEqualTo(65535));
+
+      // Reserve an ephemeral port, then release it to get a known-free preferred port.
+      final probeSocket = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final freePreferredPort = probeSocket.port;
+      await probeSocket.close();
+
+      final session = await serverA.start(
+        bindAddress: InternetAddress.loopbackIPv4,
+        preferredPort: freePreferredPort,
+        advertisedHost: '127.0.0.1',
+      );
+      expect(session.port, freePreferredPort);
+      await serverA.stop();
+
+      // Now occupy a port and verify serverA falls back cleanly to a different ephemeral port.
+      final occupier = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(occupier.close);
+
+      final fallbackSession = await serverA.start(
+        bindAddress: InternetAddress.loopbackIPv4,
+        preferredPort: occupier.port,
+        advertisedHost: '127.0.0.1',
+      );
+      expect(fallbackSession.port, greaterThan(0));
+      expect(fallbackSession.port, isNot(occupier.port));
+
+      // Verify the fallback port is actually serving sync requests.
+      final summary = await clientB.syncWithPairCode(
+        host: '127.0.0.1',
+        port: fallbackSession.port,
+        pairCode: fallbackSession.pairCode,
+      );
+      expect(summary.peerName, 'Windows-PC');
+    });
+
+    test(
+        'issues 365-day token, slides TTL on handshake, and reconnects across host restart without re-scanning',
+        () async {
+      final probeSocket = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final fixedPort = probeSocket.port;
+      await probeSocket.close();
+
+      // 1) Initial pairing on fixedPort.
+      final firstSession = await serverA.start(
+        bindAddress: InternetAddress.loopbackIPv4,
+        preferredPort: fixedPort,
+        advertisedHost: '127.0.0.1',
+      );
+      expect(firstSession.port, fixedPort);
+
+      await clientB.syncWithPairCode(
+        host: '127.0.0.1',
+        port: firstSession.port,
+        pairCode: firstSession.pairCode,
+      );
+      final initialPeer = (await peerStoreB.listPeers()).single;
+      final expectedInitialExpiry =
+          clockA.nowUtcEpochMs() + const Duration(days: 365).inMilliseconds;
+      expect(initialPeer.tokenExpiresAtUtc, expectedInitialExpiry);
+
+      // 2) Simulate Windows PC restart: stop old server, create brand-new LanSyncServer
+      // backed by the same persisted sync_peers.json on the same fixed port.
+      await serverA.stop();
+      clockA.advance(const Duration(days: 200));
+      clockB.advance(const Duration(days: 200));
+
+      final restartedServerA = LanSyncServer(
+        db: tempA.db,
+        deviceId: '11111111-1111-4111-8111-111111111111',
+        deviceName: 'Windows-PC',
+        peerStore: SyncPeerStore(
+          filePath: p.join(tempA.directory.path, 'sync_peers.json'),
+        ),
+        clock: clockA,
+      );
+      addTearDown(restartedServerA.dispose);
+
+      final restartedSession = await restartedServerA.start(
+        bindAddress: InternetAddress.loopbackIPv4,
+        preferredPort: fixedPort,
+        advertisedHost: '127.0.0.1',
+      );
+      expect(restartedSession.port, fixedPort);
+
+      // Add inventory on restarted host, then reconnect from client using ONLY the saved peer token.
+      await inventoryA.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: '2026',
+        color: '米白',
+        size: 'L',
+        quantity: 8,
+      );
+      final reconnectSummary = await clientB.syncWithPeer(initialPeer);
+      expect(reconnectSummary.receivedCount, greaterThan(0));
+
+      // Verify sliding renewal extended expiry to (now + 365 days) and rotated the token.
+      final renewedPeer = (await peerStoreB.listPeers()).single;
+      final expectedRenewedExpiry =
+          clockA.nowUtcEpochMs() + const Duration(days: 365).inMilliseconds;
+      expect(renewedPeer.tokenExpiresAtUtc, expectedRenewedExpiry);
+      expect(renewedPeer.pairToken, isNot(initialPeer.pairToken));
+
+      // 3) Advance another 200 days (400 days total since initial pair) -> still valid due to sliding renewal!
+      clockA.advance(const Duration(days: 200));
+      clockB.advance(const Duration(days: 200));
+      await clientB.syncWithPeer(renewedPeer);
+
+      // 4) Manual forget removes the remembered peer cleanly.
+      await peerStoreB.removePeer(renewedPeer.peerDeviceId);
+      expect(await peerStoreB.listPeers(), isEmpty);
+    });
   });
 }

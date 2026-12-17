@@ -453,6 +453,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanSyncHostRunningBadge => '同步服务已开启（仅限局域网）';
 
   @override
+  String get lanSyncHostBackgroundRunningBadge => '后台同步服务运行中（仅限局域网，关闭此页后保持运行）';
+
+  @override
   String get lanSyncQrCaption => '另一端扫码即可自动配对并同步';
 
   @override
