@@ -872,4 +872,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aboutZeroInternetBadge => '纯离线运行 · 零公网请求';
+
+  @override
+  String get mobileManageModeButton => '管理';
+
+  @override
+  String get mobileManageModeDoneButton => '完成';
+
+  @override
+  String get mobileDeleteModeBanner => '删除模式：点击「删款」或「删除」移除货号与规格，每次删除均需二次确认';
+
+  @override
+  String get mobileDeleteStyleShortButton => '删款';
 }

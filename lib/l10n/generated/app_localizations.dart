@@ -1630,6 +1630,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'纯离线运行 · 零公网请求'**
   String get aboutZeroInternetBadge;
+
+  /// No description provided for @mobileManageModeButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'管理'**
+  String get mobileManageModeButton;
+
+  /// No description provided for @mobileManageModeDoneButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'完成'**
+  String get mobileManageModeDoneButton;
+
+  /// No description provided for @mobileDeleteModeBanner.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除模式：点击「删款」或「删除」移除货号与规格，每次删除均需二次确认'**
+  String get mobileDeleteModeBanner;
+
+  /// No description provided for @mobileDeleteStyleShortButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'删款'**
+  String get mobileDeleteStyleShortButton;
 }
 
 class _AppLocalizationsDelegate
