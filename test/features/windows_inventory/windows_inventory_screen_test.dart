@@ -1157,6 +1157,84 @@ void main() {
           expect(find.text('WIN-A1'), findsNothing);
         },
       );
+
+      testWidgets(
+        'reloads warehouses and switches away from deleted active Warehouse even when settings dialog is dismissed via backdrop or About tile',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 15)),
+          );
+
+          final whC = await service.createWarehouse(name: '仓库 C');
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'DEL-A',
+            color: '黑色',
+            size: 'M',
+            quantity: 2,
+          );
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseB,
+            itemCode: 'KEEP-B',
+            color: '白色',
+            size: 'L',
+            quantity: 5,
+          );
+          await service.registerStock(
+            warehouseId: whC.id,
+            itemCode: 'KEEP-C',
+            color: '卡其',
+            size: 'XL',
+            quantity: 1,
+          );
+
+          await _pumpDesktopScreen(tester, service: service);
+          expect(find.text('DEL-A'), findsOneWidget);
+
+          // 1. Delete active Warehouse A and dismiss dialog via backdrop tap (pop null).
+          await tester.tap(find.byKey(const Key('top_settings_button')));
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const Key('settings_delete_${WarehouseIds.warehouseA}')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('confirm_delete_button')));
+          await tester.pumpAndSettle();
+
+          // Dismiss via backdrop outside AlertDialog.
+          await tester.tapAt(const Offset(10, 10));
+          await tester.pumpAndSettle();
+
+          expect(find.text('KEEP-B'), findsOneWidget);
+          expect(find.text('DEL-A'), findsNothing);
+
+          // 2. Delete active Warehouse B and leave via About tile (pop false).
+          await tester.tap(find.byKey(const Key('top_settings_button')));
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const Key('settings_delete_${WarehouseIds.warehouseB}')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('confirm_delete_button')));
+          await tester.pumpAndSettle();
+
+          await tester.tap(
+            find.byKey(const Key('windows_settings_about_tile')),
+          );
+          await tester.pumpAndSettle();
+
+          // Pop About page back to main screen.
+          await tester.tap(find.byIcon(Icons.arrow_back));
+          await tester.pumpAndSettle();
+
+          expect(find.text('KEEP-C'), findsOneWidget);
+          expect(find.text('KEEP-B'), findsNothing);
+        },
+      );
     });
   });
 }

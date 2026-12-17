@@ -11,6 +11,7 @@ import 'package:jiumi_inventory/features/mobile_inventory/mobile_settings_page.d
 import 'package:jiumi_inventory/features/mobile_inventory/register_stock_page.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/widgets/mobile_style_card.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/widgets/warehouse_switcher_sheet.dart';
+import 'package:jiumi_inventory/features/shared/warehouse_actions.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
@@ -132,9 +133,13 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
       final warehouses = reloadWarehouses
           ? await widget.inventoryService.listWarehouses()
           : _warehouses;
-      if (warehouses.isEmpty) {
+      final resolvedActiveId = resolveActiveWarehouseId(warehouses, activeId);
+      if (resolvedActiveId == null) {
         if (!mounted || seq != _refreshRequestSeq) return;
         setState(() {
+          if (_activeWarehouseId != null) {
+            _isDeleteMode = false;
+          }
           _warehouses = warehouses;
           _activeWarehouseId = null;
           _styles = const [];
@@ -143,19 +148,15 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
         return;
       }
 
-      final resolvedActiveId =
-          activeId != null && warehouses.any((w) => w.id == activeId)
-              ? activeId
-              : (warehouses.where((w) => w.isDefault == 1).firstOrNull ??
-                      warehouses.first)
-                  .id;
-
       final styles = await widget.inventoryService.listWarehouseInventory(
         warehouseId: resolvedActiveId,
         query: query,
       );
       if (!mounted || seq != _refreshRequestSeq) return;
       setState(() {
+        if (resolvedActiveId != _activeWarehouseId) {
+          _isDeleteMode = false;
+        }
         _warehouses = warehouses;
         _activeWarehouseId = resolvedActiveId;
         _styles = styles;
@@ -169,7 +170,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
 
   Future<void> _openWarehouseSwitcher() async {
     if (_warehouses.isEmpty) return;
-    final selectedId = await showModalBottomSheet<String>(
+    final result = await showModalBottomSheet<WarehouseSwitcherResult>(
       context: context,
       isScrollControlled: true,
       builder: (context) => WarehouseSwitcherSheet(
@@ -177,33 +178,33 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
         activeWarehouseId: _activeWarehouseId,
       ),
     );
-    if (!mounted || selectedId == null) {
+    if (!mounted || result == null) {
       return;
     }
-    if (selectedId == WarehouseSwitcherSheet.addWarehouseAction) {
-      await _openAddWarehouseDialog();
-      return;
+    switch (result) {
+      case CreateWarehouse():
+        await _openAddWarehouseDialog();
+      case SelectWarehouse(:final warehouseId):
+        if (warehouseId == _activeWarehouseId) {
+          return;
+        }
+        setState(() {
+          _activeWarehouseId = warehouseId;
+          _isDeleteMode = false;
+        });
+        await _refreshInventory();
     }
-    if (selectedId == _activeWarehouseId) {
-      return;
-    }
-    setState(() {
-      _activeWarehouseId = selectedId;
-      _isDeleteMode = false;
-    });
-    await _refreshInventory();
   }
 
   Future<void> _openAddWarehouseDialog() async {
-    final created = await showDialog<Warehouse>(
+    final created = await showCreateWarehouseDialog(
       context: context,
-      builder: (context) => CreateWarehouseDialog(
-        inventoryService: widget.inventoryService,
-      ),
+      inventoryService: widget.inventoryService,
     );
     if (!mounted || created == null) return;
     setState(() {
       _activeWarehouseId = created.id;
+      _isDeleteMode = false;
     });
     await _refreshInventory(reloadWarehouses: true);
     if (!mounted) return;
@@ -437,6 +438,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
     if (last != null && last.warehouseId != _activeWarehouseId) {
       setState(() {
         _activeWarehouseId = last.warehouseId;
+        _isDeleteMode = false;
       });
     }
     await _refreshInventory();

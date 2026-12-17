@@ -124,38 +124,64 @@ class LanSyncMergeEngine {
 
     if (merged.isEmpty) return received;
 
-    // Enforce unique single-default warehouse invariant strictly among active
-    // (non-deleted) warehouses before writing.
+    // Enforce >=1 active warehouse and unique single-default warehouse
+    // invariants strictly among active (non-deleted) warehouses before writing.
     final activeWarehouses =
         merged.values.where((w) => w.deletedAt == null).toList();
-    String? winningDefaultId;
-    if (activeWarehouses.isNotEmpty) {
-      final defaults =
-          activeWarehouses.where((w) => w.isDefault == 1).toList();
-      if (defaults.isEmpty) {
-        activeWarehouses.sort((a, b) {
+    if (activeWarehouses.isEmpty) {
+      // Concurrent cross-device soft deletes would leave zero active warehouses.
+      // Deterministically revive the warehouse with lowest (sortOrder, id) and
+      // bump updatedAt past the max warehouse updatedAt so the revival wins LWW
+      // identically across both devices.
+      final allSorted = merged.values.toList()
+        ..sort((a, b) {
           final sortCmp = a.sortOrder.compareTo(b.sortOrder);
           if (sortCmp != 0) return sortCmp;
           return a.id.compareTo(b.id);
         });
-        winningDefaultId = activeWarehouses.first.id;
-      } else if (defaults.length == 1) {
-        winningDefaultId = defaults.single.id;
-      } else {
-        defaults.sort((a, b) {
-          final cmp = _compareLww(
-            b.updatedAt,
-            b.updatedByDeviceId,
-            a.updatedAt,
-            a.updatedByDeviceId,
-          );
-          if (cmp != 0) return cmp;
-          final sortCmp = a.sortOrder.compareTo(b.sortOrder);
-          if (sortCmp != 0) return sortCmp;
-          return a.id.compareTo(b.id);
-        });
-        winningDefaultId = defaults.first.id;
-      }
+      final maxUpdatedAt = merged.values
+          .map((w) => w.updatedAt)
+          .reduce((a, b) => a > b ? a : b);
+      final candidate = allSorted.first;
+      final revived = SyncWarehouseDto(
+        id: candidate.id,
+        name: candidate.name,
+        sortOrder: candidate.sortOrder,
+        isDefault: 1,
+        createdAt: candidate.createdAt,
+        updatedAt: maxUpdatedAt + 1,
+        updatedByDeviceId: candidate.updatedByDeviceId,
+        deletedAt: null,
+      );
+      merged[revived.id] = revived;
+      activeWarehouses.add(revived);
+    }
+
+    String winningDefaultId;
+    final defaults = activeWarehouses.where((w) => w.isDefault == 1).toList();
+    if (defaults.isEmpty) {
+      activeWarehouses.sort((a, b) {
+        final sortCmp = a.sortOrder.compareTo(b.sortOrder);
+        if (sortCmp != 0) return sortCmp;
+        return a.id.compareTo(b.id);
+      });
+      winningDefaultId = activeWarehouses.first.id;
+    } else if (defaults.length == 1) {
+      winningDefaultId = defaults.single.id;
+    } else {
+      defaults.sort((a, b) {
+        final cmp = _compareLww(
+          b.updatedAt,
+          b.updatedByDeviceId,
+          a.updatedAt,
+          a.updatedByDeviceId,
+        );
+        if (cmp != 0) return cmp;
+        final sortCmp = a.sortOrder.compareTo(b.sortOrder);
+        if (sortCmp != 0) return sortCmp;
+        return a.id.compareTo(b.id);
+      });
+      winningDefaultId = defaults.first.id;
     }
 
     // Clear existing default flag first so partial unique index never collides.
@@ -164,8 +190,7 @@ class LanSyncMergeEngine {
         );
 
     for (final w in merged.values) {
-      final isDefaultVal =
-          (winningDefaultId != null && w.id == winningDefaultId) ? 1 : 0;
+      final isDefaultVal = w.id == winningDefaultId ? 1 : 0;
       await db.into(db.warehouses).insertOnConflictUpdate(
             WarehousesCompanion.insert(
               id: w.id,

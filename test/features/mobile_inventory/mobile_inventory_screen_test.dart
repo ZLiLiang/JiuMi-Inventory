@@ -1215,6 +1215,86 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'automatically exits delete mode when creating a new warehouse or switching away from a deleted warehouse',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A100',
+          color: '黑色',
+          size: 'M',
+          quantity: 5,
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        final toggleButton = find.byKey(const Key('mobile_manage_mode_button'));
+        final bannerFinder = find.byKey(const Key('mobile_delete_mode_banner'));
+
+        // 1. Enter delete mode, then create & switch to a new warehouse via switcher sheet.
+        await tester.tap(toggleButton);
+        await tester.pumpAndSettle();
+        expect(bannerFinder, findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('warehouse_sheet_add_button')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('create_warehouse_field')),
+          '临时分仓',
+        );
+        await tester.tap(find.byKey(const Key('create_warehouse_save_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('临时分仓'), findsOneWidget);
+        expect(bannerFinder, findsNothing);
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('管理')),
+          findsOneWidget,
+        );
+
+        // 2. Re-enter delete mode in '临时分仓', then delete it in Settings and return.
+        await tester.tap(toggleButton);
+        await tester.pumpAndSettle();
+        expect(bannerFinder, findsOneWidget);
+
+        final createdWarehouse = (await service.listWarehouses())
+            .firstWhere((w) => w.name == '临时分仓');
+
+        await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('设置'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(Key('mobile_settings_delete_${createdWarehouse.id}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirm_delete_button')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('mobile_settings_back_button')));
+        await tester.pumpAndSettle();
+
+        // Switched back to default Warehouse A and exited delete mode.
+        expect(find.text('仓库 A'), findsOneWidget);
+        expect(bannerFinder, findsNothing);
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('管理')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 
   group('MobileInventoryScreen — warehouse soft delete', () {
