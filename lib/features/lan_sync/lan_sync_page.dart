@@ -120,6 +120,13 @@ class _LanSyncPageState extends State<LanSyncPage> {
       _loadPeers();
     });
     _loadPeers();
+    if (widget.defaultToHostTab && _hostSession == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _hostSession == null) {
+          unawaited(_startHost());
+        }
+      });
+    }
   }
 
   @override

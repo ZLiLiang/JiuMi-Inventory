@@ -9,6 +9,7 @@ import 'package:jiumi_inventory/features/about/about_page.dart';
 import 'package:jiumi_inventory/features/backup/backup_restore_page.dart';
 import 'package:jiumi_inventory/features/export/export_excel_dialog.dart';
 import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
+import 'package:jiumi_inventory/features/shared/warehouse_actions.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/register_stock_dialog.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/style_group_card.dart';
@@ -108,7 +109,8 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
       final warehouses = reloadWarehouses
           ? await widget.inventoryService.listWarehouses()
           : _warehouses;
-      if (warehouses.isEmpty) {
+      final resolvedActiveId = resolveActiveWarehouseId(warehouses, activeId);
+      if (resolvedActiveId == null) {
         if (!mounted || seq != _refreshRequestSeq) return;
         setState(() {
           _warehouses = warehouses;
@@ -118,13 +120,6 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
         });
         return;
       }
-
-      final resolvedActiveId =
-          activeId != null && warehouses.any((w) => w.id == activeId)
-              ? activeId
-              : (warehouses.where((w) => w.isDefault == 1).firstOrNull ??
-                      warehouses.first)
-                  .id;
 
       final styles = await widget.inventoryService.listWarehouseInventory(
         warehouseId: resolvedActiveId,
@@ -313,6 +308,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
 
   Future<void> _openSettings() async {
     if (_warehouses.isEmpty) return;
+    var didMutateWarehouses = false;
     var openBackupAfterClose = false;
     var openAboutAfterClose = false;
     final changed = await showDialog<bool>(
@@ -322,6 +318,9 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
         initialWarehouses: _warehouses,
         storageMode: widget.storageMode,
         deviceId: widget.deviceId,
+        onWarehousesChanged: () {
+          didMutateWarehouses = true;
+        },
         onOpenBackupRestore: widget.backupRestoreService != null
             ? () {
                 openBackupAfterClose = true;
@@ -335,7 +334,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
       ),
     );
     if (!mounted) return;
-    if (changed == true) {
+    if (didMutateWarehouses || changed == true) {
       await _refreshInventory(reloadWarehouses: true);
     }
     if (!mounted) return;
@@ -405,11 +404,9 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   }
 
   Future<void> _openAddWarehouseDialog() async {
-    final created = await showDialog<Warehouse>(
+    final created = await showCreateWarehouseDialog(
       context: context,
-      builder: (context) => CreateWarehouseDialog(
-        inventoryService: widget.inventoryService,
-      ),
+      inventoryService: widget.inventoryService,
     );
     if (!mounted || created == null) return;
     setState(() {

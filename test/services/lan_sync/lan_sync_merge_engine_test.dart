@@ -303,4 +303,44 @@ void main() {
       expect(movementsAfterB.length, movementsBeforeB.length);
     },
   );
+
+  test(
+    'concurrent cross-device soft delete of all warehouses deterministically revives one active default warehouse',
+    () async {
+      // Device B deletes default Warehouse A (promoting B at t+2m);
+      // Device A concurrently deletes Warehouse B at t+3m (leaving A untouched at t0).
+      // LWW marks both A (t+2m > t0) and B (t+3m > t+2m) deleted unless merge revives one.
+      clockB.advance(const Duration(minutes: 2));
+      await serviceB.softDeleteWarehouse(WarehouseIds.warehouseA);
+
+      clockA.advance(const Duration(minutes: 3));
+      await serviceA.softDeleteWarehouse(WarehouseIds.warehouseB);
+
+      // Bidirectional sync must preserve >= 1 active warehouse and single default.
+      await _syncPair(engineA, engineB);
+
+      final activeA = await serviceA.listWarehouses();
+      final activeB = await serviceB.listWarehouses();
+      expect(activeA.map((w) => w.id).toList(), [WarehouseIds.warehouseA]);
+      expect(activeB.map((w) => w.id).toList(), [WarehouseIds.warehouseA]);
+
+      final defaultA = await serviceA.getDefaultWarehouse();
+      final defaultB = await serviceB.getDefaultWarehouse();
+      expect(defaultA.id, WarehouseIds.warehouseA);
+      expect(defaultB.id, WarehouseIds.warehouseA);
+      expect(defaultA.deletedAt, isNull);
+      expect(defaultB.deletedAt, isNull);
+
+      // A follow-up sync remains converged and does not re-delete the revived warehouse.
+      await _syncPair(engineA, engineB);
+      expect(
+        (await serviceA.listWarehouses()).map((w) => w.id).toList(),
+        [WarehouseIds.warehouseA],
+      );
+      expect(
+        (await serviceB.listWarehouses()).map((w) => w.id).toList(),
+        [WarehouseIds.warehouseA],
+      );
+    },
+  );
 }

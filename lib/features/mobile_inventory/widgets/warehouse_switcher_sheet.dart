@@ -2,14 +2,26 @@ import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
+sealed class WarehouseSwitcherResult {
+  const WarehouseSwitcherResult();
+}
+
+final class SelectWarehouse extends WarehouseSwitcherResult {
+  const SelectWarehouse(this.warehouseId);
+
+  final String warehouseId;
+}
+
+final class CreateWarehouse extends WarehouseSwitcherResult {
+  const CreateWarehouse();
+}
+
 class WarehouseSwitcherSheet extends StatelessWidget {
   const WarehouseSwitcherSheet({
     super.key,
     required this.warehouses,
     required this.activeWarehouseId,
   });
-
-  static const String addWarehouseAction = '__add_warehouse__';
 
   final List<Warehouse> warehouses;
   final String? activeWarehouseId;
@@ -63,7 +75,9 @@ class WarehouseSwitcherSheet extends StatelessWidget {
                         _WarehouseOptionTile(
                           warehouse: w,
                           selected: w.id == activeWarehouseId,
-                          onTap: () => Navigator.of(context).pop(w.id),
+                          onTap: () => Navigator.of(context).pop(
+                            SelectWarehouse(w.id),
+                          ),
                         ),
                         const SizedBox(height: 8),
                       ],
@@ -74,7 +88,9 @@ class WarehouseSwitcherSheet extends StatelessWidget {
               const SizedBox(height: 4),
               OutlinedButton.icon(
                 key: const Key('warehouse_sheet_add_button'),
-                onPressed: () => Navigator.of(context).pop(addWarehouseAction),
+                onPressed: () => Navigator.of(context).pop(
+                  const CreateWarehouse(),
+                ),
                 icon: const Icon(Icons.add, size: 18),
                 label: Text(l10n.addWarehouseButton),
                 style: OutlinedButton.styleFrom(
