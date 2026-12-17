@@ -365,6 +365,90 @@ void main() {
         ),
       );
     });
+
+    test(
+      'bidirectionally syncs newly created warehouses along with their styles and SKUs',
+      () async {
+        final session = await serverA.start(
+          bindAddress: InternetAddress.loopbackIPv4,
+          port: 0,
+          advertisedHost: '127.0.0.1',
+        );
+
+        // Device A creates a new warehouse and registers stock in it.
+        clockA.advance(const Duration(seconds: 10));
+        final whFromA = await inventoryA.createWarehouse(name: '广州十三行仓');
+        await inventoryA.registerStock(
+          warehouseId: whFromA.id,
+          itemCode: 'A900',
+          color: '米白色',
+          size: 'M',
+          quantity: 15,
+        );
+
+        // Device B independently creates another new warehouse and registers stock.
+        clockB.advance(const Duration(seconds: 20));
+        final whFromB = await inventoryB.createWarehouse(name: '杭州四季青仓');
+        await inventoryB.registerStock(
+          warehouseId: whFromB.id,
+          itemCode: 'B800',
+          color: '黑色',
+          size: 'L',
+          quantity: 9,
+        );
+
+        // Pair & sync B -> A.
+        await clientB.syncWithPairCode(
+          host: session.host,
+          port: session.port,
+          pairCode: session.pairCode,
+        );
+
+        // Both devices must have all 4 warehouses.
+        final warehousesA = await inventoryA.listWarehouses();
+        final warehousesB = await inventoryB.listWarehouses();
+        expect(
+          warehousesA.map((w) => w.id).toSet(),
+          {
+            WarehouseIds.warehouseA,
+            WarehouseIds.warehouseB,
+            whFromA.id,
+            whFromB.id,
+          },
+        );
+        expect(
+          warehousesB.map((w) => w.id).toSet(),
+          {
+            WarehouseIds.warehouseA,
+            WarehouseIds.warehouseB,
+            whFromA.id,
+            whFromB.id,
+          },
+        );
+
+        // Styles & SKUs in both newly created warehouses converged on both devices.
+        final invFromAOnB = await inventoryB.listWarehouseInventory(
+          warehouseId: whFromA.id,
+        );
+        expect(invFromAOnB, hasLength(1));
+        expect(invFromAOnB.single.style.itemCode, 'A900');
+        expect(invFromAOnB.single.skus.single.onHandQuantity, 15);
+
+        final invFromBOnA = await inventoryA.listWarehouseInventory(
+          warehouseId: whFromB.id,
+        );
+        expect(invFromBOnA, hasLength(1));
+        expect(invFromBOnA.single.style.itemCode, 'B800');
+        expect(invFromBOnA.single.skus.single.onHandQuantity, 9);
+
+        // Subsequent sync is idempotent with zero delta.
+        final repeat = await clientB.syncWithPeer(
+          (await peerStoreB.listPeers()).first,
+        );
+        expect(repeat.sentCount, 0);
+        expect(repeat.receivedCount, 0);
+      },
+    );
   });
 
   group('Persistent host fixed-port binding and fallback', () {

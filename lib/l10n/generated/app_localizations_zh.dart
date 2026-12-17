@@ -205,6 +205,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get renameWarehouseDialogTitle => '重命名仓库';
 
   @override
+  String get addWarehouseButton => '新增仓库';
+
+  @override
+  String get addWarehouseDialogTitle => '新增仓库';
+
+  @override
+  String get addWarehouseNameHint => '例如：广州十三行仓';
+
+  @override
+  String warehouseCreatedSnack(String warehouseName) {
+    return '已新增仓库「$warehouseName」';
+  }
+
+  @override
   String get warehouseNameLabel => '仓库名称';
 
   @override
@@ -875,4 +889,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aboutZeroInternetBadge => '纯离线运行 · 零公网请求';
+
+  @override
+  String get mobileManageModeButton => '管理';
+
+  @override
+  String get mobileManageModeDoneButton => '完成';
+
+  @override
+  String get mobileDeleteModeBanner => '删除模式：点击「删款」或「删除」移除货号与规格，每次删除均需二次确认';
+
+  @override
+  String get mobileDeleteStyleShortButton => '删款';
 }

@@ -137,6 +137,17 @@
   "setAsDefaultButton": "设为默认",
   "renameWarehouseTooltip": "重命名仓库",
   "renameWarehouseDialogTitle": "重命名仓库",
+  "addWarehouseButton": "新增仓库",
+  "addWarehouseDialogTitle": "新增仓库",
+  "addWarehouseNameHint": "例如：广州十三行仓",
+  "warehouseCreatedSnack": "已新增仓库「{warehouseName}」",
+  "@warehouseCreatedSnack": {
+    "placeholders": {
+      "warehouseName": {
+        "type": "String"
+      }
+    }
+  },
   "warehouseNameLabel": "仓库名称",
   "deviceIdLabel": "本机设备 ID",
   "storageModeLabel": "存储模式",
@@ -564,5 +575,9 @@
   "aboutStorageModeAndroidPrivate": "Android 私有目录",
   "aboutOfflineUpgradeTitle": "离线升级指引",
   "aboutOfflineUpgradeBody": "• 本版本为纯离线局域网架构，不会发起任何公网更新检查或云端数据请求。\n• 升级前建议先在「设置 → 备份与恢复」中手动导出一份 .jmbak 备份文件留存。\n• Windows 安装版：直接运行新版安装程序覆盖安装，数据目录保留在 %LOCALAPPDATA%\\JiuMi-Inventory 下不会丢失。\n• Windows 便携版：将新版便携包解压覆盖程序文件，并完整保留同级 portable.flag 与 ./data/ 目录。\n• Android 版：直接覆盖安装同签名的新版 APK 即可平滑保留本机私有库存数据。\n• 若新版包含数据库结构升级，启动前会自动在 backups/pre-migration/ 生成迁移前保护快照。",
-  "aboutZeroInternetBadge": "纯离线运行 · 零公网请求"
+  "aboutZeroInternetBadge": "纯离线运行 · 零公网请求",
+  "mobileManageModeButton": "管理",
+  "mobileManageModeDoneButton": "完成",
+  "mobileDeleteModeBanner": "删除模式：点击「删款」或「删除」移除货号与规格，每次删除均需二次确认",
+  "mobileDeleteStyleShortButton": "删款"
 }

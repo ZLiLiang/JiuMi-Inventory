@@ -1222,5 +1222,93 @@ void main() {
         );
       });
     });
+
+    group('warehouse creation', () {
+      test(
+        'creates a new warehouse with UUID v7, normalized name, next sortOrder, non-default flag, and sync metadata',
+        () async {
+          var mutatedCount = 0;
+          final trackedService = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: clock,
+            onDataMutated: () => mutatedCount++,
+          );
+
+          final initial = await trackedService.listWarehouses();
+          expect(initial.map((w) => w.name).toList(), ['仓库 A', '仓库 B']);
+          expect(initial.first.isDefault, 1);
+
+          clock.advance(const Duration(seconds: 10));
+          final created = await trackedService.createWarehouse(
+            name: ' 　广州十三行Ｃ仓 ',
+          );
+
+          expect(created.id, matches(RegExp(r'^[0-9a-f-]{36}$')));
+          expect(created.id[14], '7'); // UUID v7 version nibble
+          expect(created.name, '广州十三行C仓');
+          expect(created.isDefault, 0);
+          expect(created.sortOrder, 2);
+          expect(created.createdAt, clock.nowUtcEpochMs());
+          expect(created.updatedAt, clock.nowUtcEpochMs());
+          expect(created.updatedByDeviceId, kTestDeviceId);
+          expect(mutatedCount, 1);
+
+          clock.advance(const Duration(seconds: 5));
+          final fourth = await trackedService.createWarehouse(name: '退货仓');
+          expect(fourth.sortOrder, 3);
+          expect(mutatedCount, 2);
+
+          final all = await trackedService.listWarehouses();
+          expect(
+            all.map((w) => w.name).toList(),
+            ['仓库 A', '仓库 B', '广州十三行C仓', '退货仓'],
+          );
+          expect(all.where((w) => w.isDefault == 1).single.id, WarehouseIds.warehouseA);
+        },
+      );
+
+      test(
+        'rejects blank name and case-insensitive duplicate active warehouse names',
+        () async {
+          await expectLater(
+            () => service.createWarehouse(name: '   　  '),
+            throwsA(
+              isA<InventoryValidationException>().having(
+                (e) => e.code,
+                'code',
+                InventoryErrorCode.warehouseNameRequired,
+              ),
+            ),
+          );
+
+          await expectLater(
+            () => service.createWarehouse(name: '仓库 a'),
+            throwsA(
+              isA<InventoryConflictException>()
+                  .having(
+                    (e) => e.code,
+                    'code',
+                    InventoryErrorCode.warehouseNameConflict,
+                  )
+                  .having((e) => e.warehouseName, 'warehouseName', '仓库 a'),
+            ),
+          );
+
+          await service.createWarehouse(name: '深圳南油仓');
+
+          await expectLater(
+            () => service.createWarehouse(name: '　深圳南油仓 '),
+            throwsA(
+              isA<InventoryConflictException>().having(
+                (e) => e.code,
+                'code',
+                InventoryErrorCode.warehouseNameConflict,
+              ),
+            ),
+          );
+        },
+      );
+    });
   });
 }

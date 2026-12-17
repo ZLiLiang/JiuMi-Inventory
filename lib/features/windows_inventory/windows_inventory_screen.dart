@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/ui/app_toast.dart';
@@ -383,6 +385,23 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     );
   }
 
+  Future<void> _openAddWarehouseDialog() async {
+    final created = await showDialog<Warehouse>(
+      context: context,
+      builder: (context) => CreateWarehouseDialog(
+        inventoryService: widget.inventoryService,
+      ),
+    );
+    if (!mounted || created == null) return;
+    setState(() {
+      _activeWarehouseId = created.id;
+    });
+    await _refreshInventory(reloadWarehouses: true);
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    _showSnackBar(l10n.warehouseCreatedSnack(created.name));
+  }
+
   Widget _buildTopBar(
     BuildContext context,
     AppLocalizations l10n,
@@ -408,10 +427,15 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
             final actionButtons = _buildActionButtons(l10n);
 
             if (isWide) {
+              final maxTabsWidth = math.min(constraints.maxWidth * 0.36, 460.0);
               return Row(
                 children: [
                   if (_warehouses.isNotEmpty) ...[
-                    _buildWarehouseTabs(colorScheme),
+                    _buildWarehouseTabs(
+                      l10n,
+                      colorScheme,
+                      maxWidth: maxTabsWidth,
+                    ),
                     const SizedBox(width: 16),
                   ],
                   Expanded(child: searchBox),
@@ -431,7 +455,11 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (_warehouses.isNotEmpty)
-                      _buildWarehouseTabs(colorScheme),
+                      _buildWarehouseTabs(
+                        l10n,
+                        colorScheme,
+                        maxWidth: constraints.maxWidth,
+                      ),
                     actionButtons,
                   ],
                 ),
@@ -445,22 +473,61 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     );
   }
 
-  Widget _buildWarehouseTabs(ColorScheme colorScheme) {
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
-        borderRadius: BorderRadius.circular(10),
-      ),
+  Widget _buildWarehouseTabs(
+    AppLocalizations l10n,
+    ColorScheme colorScheme, {
+    required double maxWidth,
+  }) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final warehouse in _warehouses)
-            _WarehouseTabButton(
-              warehouse: warehouse,
-              isSelected: warehouse.id == _activeWarehouseId,
-              onTap: () => _switchWarehouse(warehouse.id),
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color:
+                    colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: SingleChildScrollView(
+                key: const Key('windows_warehouse_tabs_scroll'),
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final warehouse in _warehouses)
+                      _WarehouseTabButton(
+                        warehouse: warehouse,
+                        isSelected: warehouse.id == _activeWarehouseId,
+                        onTap: () => _switchWarehouse(warehouse.id),
+                      ),
+                  ],
+                ),
+              ),
             ),
+          ),
+          const SizedBox(width: 6),
+          Tooltip(
+            message: l10n.addWarehouseButton,
+            child: OutlinedButton.icon(
+              key: const Key('top_add_warehouse_button'),
+              onPressed: _openAddWarehouseDialog,
+              icon: const Icon(Icons.add, size: 16),
+              label: Text(l10n.addWarehouseButton),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );

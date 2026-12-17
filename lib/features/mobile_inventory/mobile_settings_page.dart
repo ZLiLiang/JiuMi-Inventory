@@ -5,6 +5,7 @@ import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/features/about/about_page.dart';
 import 'package:jiumi_inventory/features/backup/backup_restore_page.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
+import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/backup/backup_restore_service.dart';
@@ -60,6 +61,21 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
       _changed = true;
     });
     widget.onWarehousesChanged?.call();
+  }
+
+  Future<void> _addWarehouse() async {
+    final created = await showDialog<Warehouse>(
+      context: context,
+      builder: (context) => CreateWarehouseDialog(
+        inventoryService: widget.inventoryService,
+      ),
+    );
+    if (created != null) {
+      await _reloadWarehouses();
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
+      showAppToast(context, l10n.warehouseCreatedSnack(created.name));
+    }
   }
 
   Future<void> _renameWarehouse(Warehouse warehouse) async {
@@ -162,6 +178,40 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                       onSetDefault: () => _setDefaultWarehouse(_warehouses[i]),
                     ),
                   ],
+                  Divider(
+                    height: 1,
+                    indent: 16,
+                    endIndent: 16,
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+                  ),
+                  InkWell(
+                    key: const Key('mobile_settings_add_warehouse_button'),
+                    onTap: _addWarehouse,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.add,
+                            size: 20,
+                            color: colorScheme.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            l10n.addWarehouseButton,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
