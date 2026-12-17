@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_client.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_server.dart';
 import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
@@ -21,6 +22,8 @@ class LanSyncService {
     this.hostBindAddress,
     this.hostAdvertisedIp,
     this.hostPreferredPort,
+    LanDiscoveryTransport? discoveryTransport,
+    Duration discoveryTimeout = LanSyncProtocol.defaultDiscoveryTimeout,
     this._onDataMutated,
   })  : _server = LanSyncServer(
           db: db,
@@ -29,6 +32,7 @@ class LanSyncService {
           peerStore: peerStore,
           clock: clock,
           localIpResolver: localIpResolver,
+          discoveryTransport: discoveryTransport ?? UdpLanDiscoveryTransport(),
         ),
         _client = LanSyncClient(
           db: db,
@@ -36,6 +40,8 @@ class LanSyncService {
           deviceName: deviceName,
           peerStore: peerStore,
           clock: clock,
+          discoveryTransport: discoveryTransport ?? UdpLanDiscoveryTransport(),
+          discoveryTimeout: discoveryTimeout,
         ) {
     if (_onDataMutated != null) {
       _hostSyncSubscription = _server.onSyncCompleted.listen((summary) {

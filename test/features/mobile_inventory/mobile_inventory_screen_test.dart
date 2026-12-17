@@ -1,12 +1,19 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
+import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/fake_clock.dart';
+import '../../support/fake_platform_io.dart';
 import '../../support/test_database.dart';
 
 void _setPhoneSurface(WidgetTester tester, Size surfaceSize) {
@@ -23,6 +30,7 @@ Future<void> _pumpMobileScreen(
   required InventoryService service,
   Size surfaceSize = const Size(390, 844),
   Brightness brightness = Brightness.light,
+  LanSyncService? lanSyncService,
   VoidCallback? onLanSync,
   VoidCallback? onExportExcel,
   VoidCallback? onBackupRestore,
@@ -49,6 +57,7 @@ Future<void> _pumpMobileScreen(
         inventoryService: service,
         storageMode: StorageMode.androidPrivate,
         deviceId: kTestDeviceId,
+        lanSyncService: lanSyncService,
         onLanSync: onLanSync,
         onExportExcel: onExportExcel,
         onBackupRestore: onBackupRestore,
@@ -1289,4 +1298,331 @@ void main() {
       },
     );
   });
+
+  group('MobileInventoryScreen top-bar one-tap LAN sync and overflow entry',
+      () {
+    HttpOverrides? previousHttpOverrides;
+
+    setUp(() {
+      previousHttpOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+    });
+
+    tearDown(() {
+      HttpOverrides.global = previousHttpOverrides;
+    });
+
+    testWidgets(
+      'unpaired Android tapping top-bar sync icon opens LanSyncPage directly',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final clock = FakeClock(DateTime.utc(2026, 12, 15));
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: clock,
+        );
+        final lanSyncService = LanSyncService(
+          db: db,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/unpaired_peers.json',
+            platformIO: _InMemoryPeerIO(),
+          ),
+          clock: clock,
+          discoveryTransport: _NoopDiscoveryTransport(),
+        );
+        addTearDown(lanSyncService.dispose);
+
+        await _pumpMobileScreen(
+          tester,
+          service: service,
+          lanSyncService: lanSyncService,
+        );
+
+        await tester.tap(find.byKey(const Key('mobile_lan_sync_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LanSyncPage), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'paired Android tapping top-bar sync icon directly triggers one-tap sync, refreshes inventory, and shows completion toast',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-pc-1',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+        await dbHost.listWarehouses();
+        await dbClient.listWarehouses();
+
+        final inventoryHost = InventoryService(
+          db: dbHost,
+          deviceId: 'host-pc-1',
+          clock: clockHost,
+        );
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-pc-1',
+          deviceName: 'Windows-PC',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/host_peers.json',
+            platformIO: _InMemoryPeerIO(),
+          ),
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: _NoopDiscoveryTransport(),
+        );
+        final clientSync = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/client_peers.json',
+            platformIO: _InMemoryPeerIO(),
+          ),
+          clock: clockClient,
+          discoveryTransport: _NoopDiscoveryTransport(),
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync.dispose);
+
+        // Pair once beforehand so Android has a remembered peer.
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
+
+        // Add new stock on host after initial pairing.
+        clockHost.advance(const Duration(minutes: 1));
+        await inventoryHost.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'SYNC-888',
+          color: '黑色',
+          size: 'L',
+          quantity: 14,
+        );
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          lanSyncService: clientSync,
+        );
+        expect(find.text('SYNC-888'), findsNothing);
+
+        // Tap top-bar sync icon -> directly syncs without opening LanSyncPage.
+        await tester.runAsync(() async {
+          await tester.tap(find.byKey(const Key('mobile_lan_sync_button')));
+          final deadline = DateTime.now().add(const Duration(seconds: 4));
+          while (find.text('SYNC-888').evaluate().isEmpty &&
+              DateTime.now().isBefore(deadline)) {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            await tester.pump();
+          }
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LanSyncPage), findsNothing);
+        expect(find.text('SYNC-888'), findsOneWidget);
+        expect(find.textContaining('同步完成：发送'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'paired Android one-tap sync failure shows localized error with quick action to open LanSyncPage',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-pc-err',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+        await dbHost.listWarehouses();
+        await dbClient.listWarehouses();
+
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-pc-err',
+          deviceName: 'Windows-PC',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/host_err_peers.json',
+            platformIO: _InMemoryPeerIO(),
+          ),
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: _NoopDiscoveryTransport(),
+        );
+        final clientSync = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/client_err_peers.json',
+            platformIO: _InMemoryPeerIO(),
+          ),
+          clock: clockClient,
+          discoveryTransport: _NoopDiscoveryTransport(),
+          discoveryTimeout: const Duration(milliseconds: 100),
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync.dispose);
+
+        // Pair once, then stop host so reconnect fails cleanly.
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
+        await tester.runAsync(() => hostSync.stopHost());
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          lanSyncService: clientSync,
+        );
+
+        await tester.runAsync(() async {
+          await tester.tap(find.byKey(const Key('mobile_lan_sync_button')));
+          final deadline = DateTime.now().add(const Duration(seconds: 4));
+          while (find.text('打开同步页').evaluate().isEmpty &&
+              DateTime.now().isBefore(deadline)) {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            await tester.pump();
+          }
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('无法连接到对方同步服务'), findsOneWidget);
+        expect(find.text('打开同步页'), findsOneWidget);
+
+        // Tapping the quick action opens the full LanSyncPage.
+        await tester.tap(find.text('打开同步页'));
+        await tester.pumpAndSettle();
+        expect(find.byType(LanSyncPage), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'overflow menu includes "局域网同步管理" to open LanSyncPage at any time',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final clock = FakeClock(DateTime.utc(2026, 12, 15));
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: clock,
+        );
+        final lanSyncService = LanSyncService(
+          db: db,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/menu_peers.json',
+            platformIO: _InMemoryPeerIO(),
+          ),
+          clock: clock,
+          discoveryTransport: _NoopDiscoveryTransport(),
+        );
+        addTearDown(lanSyncService.dispose);
+
+        await _pumpMobileScreen(
+          tester,
+          service: service,
+          lanSyncService: lanSyncService,
+        );
+
+        await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('mobile_menu_lan_sync_management')),
+          findsOneWidget,
+        );
+        expect(find.text('局域网同步管理'), findsOneWidget);
+
+        await tester.tap(find.text('局域网同步管理'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LanSyncPage), findsOneWidget);
+      },
+    );
+  });
+}
+
+class _InMemoryPeerIO extends FakePlatformIO {
+  final Map<String, String> _files = {};
+
+  @override
+  Future<bool> fileExists(String path) async => _files.containsKey(path);
+
+  @override
+  Future<void> ensureDirectory(String path) async {}
+
+  @override
+  Future<bool> isDirectoryWritable(String path) async => true;
+
+  @override
+  Future<String?> readTextFile(String path) async => _files[path];
+
+  @override
+  Future<void> writeTextFileAtomic(String path, String content) async {
+    _files[path] = content;
+  }
+}
+
+class _NoopDiscoveryTransport implements LanDiscoveryTransport {
+  @override
+  Future<void> startResponder({required LanDiscoveryHostInfo hostInfo}) async {}
+
+  @override
+  Future<void> stopResponder() async {}
+
+  @override
+  Future<LanDiscoveryAnnouncement?> discoverPeer({
+    required String targetDeviceId,
+    required Duration timeout,
+  }) async {
+    return null;
+  }
 }

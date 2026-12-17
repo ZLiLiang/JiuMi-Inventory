@@ -6,6 +6,7 @@ import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_client.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_merge_engine.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_server.dart';
@@ -628,4 +629,259 @@ void main() {
       expect(await peerStoreB.listPeers(), isEmpty);
     });
   });
+
+  group('LAN auto-discovery IP/port change recovery', () {
+    test(
+      'discovers restarted host on a different IP and port, completes bidirectional sync without re-scanning, and updates stored peer address',
+      () async {
+        final bus = _InMemoryDiscoveryBus();
+
+        final host1 = LanSyncServer(
+          db: tempA.db,
+          deviceId: '11111111-1111-4111-8111-111111111111',
+          deviceName: 'Windows-PC',
+          peerStore: peerStoreA,
+          clock: clockA,
+          discoveryTransport: bus.createEndpoint(),
+        );
+        addTearDown(host1.dispose);
+
+        final client = LanSyncClient(
+          db: tempB.db,
+          deviceId: '22222222-2222-4222-8222-222222222222',
+          deviceName: 'Android-Phone',
+          peerStore: peerStoreB,
+          clock: clockB,
+          discoveryTransport: bus.createEndpoint(),
+          discoveryTimeout: const Duration(milliseconds: 500),
+        );
+
+        // 1) Initial pair on initial ephemeral port.
+        final initialSession = await host1.start(
+          bindAddress: InternetAddress.loopbackIPv4,
+          port: 0,
+          advertisedHost: '127.0.0.1',
+        );
+        await client.syncWithPairCode(
+          host: initialSession.host,
+          port: initialSession.port,
+          pairCode: initialSession.pairCode,
+        );
+        final initialPeer = (await peerStoreB.listPeers()).single;
+        expect(initialPeer.lastPort, initialSession.port);
+
+        // 2) Stop initial host and restart a brand-new host on a DIFFERENT port.
+        await host1.stop();
+        // Keep the old port occupied so the restarted host is guaranteed a new port.
+        final oldPortOccupier = await ServerSocket.bind(
+          InternetAddress.loopbackIPv4,
+          initialSession.port,
+        );
+        addTearDown(oldPortOccupier.close);
+
+        final host2 = LanSyncServer(
+          db: tempA.db,
+          deviceId: '11111111-1111-4111-8111-111111111111',
+          deviceName: 'Windows-PC',
+          peerStore: SyncPeerStore(
+            filePath: p.join(tempA.directory.path, 'sync_peers.json'),
+          ),
+          clock: clockA,
+          discoveryTransport: bus.createEndpoint(),
+        );
+        addTearDown(host2.dispose);
+
+        final restartedSession = await host2.start(
+          bindAddress: InternetAddress.loopbackIPv4,
+          port: 0,
+          advertisedHost: '127.0.0.1',
+        );
+        expect(restartedSession.port, isNot(initialSession.port));
+
+        // Simulate both IP and port having changed since the last sync.
+        final stalePeer = SyncPeerRecord(
+          peerDeviceId: initialPeer.peerDeviceId,
+          displayName: initialPeer.displayName,
+          lastHost: '127.0.0.2',
+          lastPort: initialSession.port,
+          pairToken: initialPeer.pairToken,
+          tokenExpiresAtUtc: initialPeer.tokenExpiresAtUtc,
+          lastSyncedAtUtc: initialPeer.lastSyncedAtUtc,
+        );
+        await peerStoreB.upsertPeer(stalePeer);
+
+        // Make bidirectional offline changes on both devices.
+        clockA.advance(const Duration(minutes: 1));
+        await inventoryA.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'PC-901',
+          color: '黑色',
+          size: 'L',
+          quantity: 12,
+        );
+        clockB.advance(const Duration(minutes: 2));
+        await inventoryB.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'AND-902',
+          color: '白色',
+          size: 'M',
+          quantity: 5,
+        );
+
+        // 3) One-tap reconnect with stale IP/port automatically discovers the new endpoint!
+        final summary = await client.syncWithPeer(stalePeer);
+        expect(summary.sentCount, greaterThan(0));
+        expect(summary.receivedCount, greaterThan(0));
+        expect(bus.probedDeviceIds, ['11111111-1111-4111-8111-111111111111']);
+
+        // Both DBs converged bidirectionally.
+        final invA = await inventoryA.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        final invB = await inventoryB.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(invA.map((s) => s.style.itemCode).toSet(), {'PC-901', 'AND-902'});
+        expect(invB.map((s) => s.style.itemCode).toSet(), {'PC-901', 'AND-902'});
+
+        // Stored peer record was updated to the newly discovered host & port.
+        final updatedPeer = (await peerStoreB.listPeers()).single;
+        expect(updatedPeer.lastHost, '127.0.0.1');
+        expect(updatedPeer.lastPort, restartedSession.port);
+
+        // Subsequent one-tap reconnect hits the updated endpoint directly without probing.
+        bus.probedDeviceIds.clear();
+        final nextSummary = await client.syncWithPeer(updatedPeer);
+        expect(nextSummary.sentCount, 0);
+        expect(nextSummary.receivedCount, 0);
+        expect(bus.probedDeviceIds, isEmpty);
+      },
+    );
+
+    test(
+      'ignores non-private discovery announcements and fails cleanly with serverUnavailable',
+      () async {
+        final publicBus = _FixedAnnouncementDiscoveryTransport(
+          const LanDiscoveryAnnouncement(
+            deviceId: '11111111-1111-4111-8111-111111111111',
+            deviceName: 'Malicious-Public',
+            host: '8.8.8.8',
+            port: 45890,
+            protocolVersion: LanSyncProtocol.protocolVersion,
+          ),
+        );
+
+        final client = LanSyncClient(
+          db: tempB.db,
+          deviceId: '22222222-2222-4222-8222-222222222222',
+          deviceName: 'Android-Phone',
+          peerStore: peerStoreB,
+          clock: clockB,
+          discoveryTransport: publicBus,
+          discoveryTimeout: const Duration(milliseconds: 200),
+        );
+
+        // Bind and immediately close a port so it is guaranteed unreachable.
+        final closedProbe = await ServerSocket.bind(
+          InternetAddress.loopbackIPv4,
+          0,
+        );
+        final closedPort = closedProbe.port;
+        await closedProbe.close();
+
+        const peer = SyncPeerRecord(
+          peerDeviceId: '11111111-1111-4111-8111-111111111111',
+          displayName: 'Windows-PC',
+          lastHost: '127.0.0.1',
+          lastPort: 1,
+          pairToken: 'dummy-token',
+          tokenExpiresAtUtc: 9999999999999,
+        );
+
+        await expectLater(
+          () => client.syncWithPeer(
+            SyncPeerRecord(
+              peerDeviceId: peer.peerDeviceId,
+              displayName: peer.displayName,
+              lastHost: '127.0.0.1',
+              lastPort: closedPort,
+              pairToken: peer.pairToken,
+              tokenExpiresAtUtc: peer.tokenExpiresAtUtc,
+            ),
+          ),
+          throwsA(
+            isA<LanSyncException>().having(
+              (e) => e.code,
+              'code',
+              LanSyncErrorCode.serverUnavailable,
+            ),
+          ),
+        );
+      },
+    );
+  });
+}
+
+class _InMemoryDiscoveryBus {
+  final Map<String, LanDiscoveryAnnouncement> _hosts = {};
+  final List<String> probedDeviceIds = [];
+
+  LanDiscoveryTransport createEndpoint() => _InMemoryDiscoveryEndpoint(this);
+}
+
+class _InMemoryDiscoveryEndpoint implements LanDiscoveryTransport {
+  _InMemoryDiscoveryEndpoint(this._bus);
+
+  final _InMemoryDiscoveryBus _bus;
+  String? _registeredDeviceId;
+
+  @override
+  Future<void> startResponder({required LanDiscoveryHostInfo hostInfo}) async {
+    _registeredDeviceId = hostInfo.deviceId;
+    _bus._hosts[hostInfo.deviceId] = LanDiscoveryAnnouncement(
+      deviceId: hostInfo.deviceId,
+      deviceName: hostInfo.deviceName,
+      host: hostInfo.host ?? '127.0.0.1',
+      port: hostInfo.port,
+      protocolVersion: hostInfo.protocolVersion,
+    );
+  }
+
+  @override
+  Future<void> stopResponder() async {
+    final id = _registeredDeviceId;
+    _registeredDeviceId = null;
+    if (id != null) {
+      _bus._hosts.remove(id);
+    }
+  }
+
+  @override
+  Future<LanDiscoveryAnnouncement?> discoverPeer({
+    required String targetDeviceId,
+    required Duration timeout,
+  }) async {
+    _bus.probedDeviceIds.add(targetDeviceId);
+    return _bus._hosts[targetDeviceId];
+  }
+}
+
+class _FixedAnnouncementDiscoveryTransport implements LanDiscoveryTransport {
+  _FixedAnnouncementDiscoveryTransport(this._announcement);
+
+  final LanDiscoveryAnnouncement _announcement;
+
+  @override
+  Future<void> startResponder({required LanDiscoveryHostInfo hostInfo}) async {}
+
+  @override
+  Future<void> stopResponder() async {}
+
+  @override
+  Future<LanDiscoveryAnnouncement?> discoverPeer({
+    required String targetDeviceId,
+    required Duration timeout,
+  }) async {
+    return _announcement;
+  }
 }

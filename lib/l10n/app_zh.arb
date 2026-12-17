@@ -612,5 +612,7 @@
   "mobileManageModeButton": "管理",
   "mobileManageModeDoneButton": "完成",
   "mobileDeleteModeBanner": "删除模式：点击「删款」或「删除」移除货号与规格，每次删除均需二次确认",
-  "mobileDeleteStyleShortButton": "删款"
+  "mobileDeleteStyleShortButton": "删款",
+  "lanSyncManagementMenuLabel": "局域网同步管理",
+  "lanSyncOpenPageAction": "打开同步页"
 }

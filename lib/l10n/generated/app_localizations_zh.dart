@@ -930,4 +930,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mobileDeleteStyleShortButton => '删款';
+
+  @override
+  String get lanSyncManagementMenuLabel => '局域网同步管理';
+
+  @override
+  String get lanSyncOpenPageAction => '打开同步页';
 }

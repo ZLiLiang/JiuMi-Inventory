@@ -7,6 +7,9 @@ class LanSyncProtocol {
 
   static const int protocolVersion = 1;
   static const int defaultHostPort = 45890;
+  static const int discoveryPort = 45891;
+  static const String discoveryMagic = 'jiumi_lan_sync_discover';
+  static const Duration defaultDiscoveryTimeout = Duration(milliseconds: 1200);
   static const Duration defaultTokenTtl = Duration(days: 365);
   static final RegExp pairCodePattern = RegExp(r'^\d{6}$');
 }
