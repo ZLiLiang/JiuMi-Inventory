@@ -1,6 +1,7 @@
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
+import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
@@ -47,6 +48,18 @@ class _WarehouseSettingsDialogState extends State<WarehouseSettingsDialog> {
       _warehouses = updated;
       _changed = true;
     });
+  }
+
+  Future<void> _addWarehouse() async {
+    final created = await showDialog<Warehouse>(
+      context: context,
+      builder: (context) => CreateWarehouseDialog(
+        inventoryService: widget.inventoryService,
+      ),
+    );
+    if (created != null) {
+      await _reloadWarehouses();
+    }
   }
 
   Future<void> _renameWarehouse(Warehouse warehouse) async {
@@ -160,6 +173,12 @@ class _WarehouseSettingsDialogState extends State<WarehouseSettingsDialog> {
                   ],
                 ),
               ),
+            OutlinedButton.icon(
+              key: const Key('windows_settings_add_warehouse_button'),
+              onPressed: _addWarehouse,
+              icon: const Icon(Icons.add, size: 18),
+              label: Text(l10n.addWarehouseButton),
+            ),
             if (widget.onOpenBackupRestore != null) ...[
               const SizedBox(height: 8),
               Material(

@@ -9,6 +9,8 @@ class WarehouseSwitcherSheet extends StatelessWidget {
     required this.activeWarehouseId,
   });
 
+  static const String addWarehouseAction = '__add_warehouse__';
+
   final List<Warehouse> warehouses;
   final String? activeWarehouseId;
 
@@ -17,45 +19,73 @@ class WarehouseSwitcherSheet extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final maxSheetHeight = MediaQuery.sizeOf(context).height * 0.72;
 
     return SafeArea(
       top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 14),
-                decoration: BoxDecoration(
-                  color: colorScheme.outlineVariant,
-                  borderRadius: BorderRadius.circular(999),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxSheetHeight),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: colorScheme.outlineVariant,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-              child: Text(
-                l10n.switchWarehouseTitle,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                child: Text(
+                  l10n.switchWarehouseTitle,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            for (final w in warehouses) ...[
-              _WarehouseOptionTile(
-                warehouse: w,
-                selected: w.id == activeWarehouseId,
-                onTap: () => Navigator.of(context).pop(w.id),
               ),
               const SizedBox(height: 8),
+              Flexible(
+                child: SingleChildScrollView(
+                  key: const Key('warehouse_sheet_list'),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final w in warehouses) ...[
+                        _WarehouseOptionTile(
+                          warehouse: w,
+                          selected: w.id == activeWarehouseId,
+                          onTap: () => Navigator.of(context).pop(w.id),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              OutlinedButton.icon(
+                key: const Key('warehouse_sheet_add_button'),
+                onPressed: () => Navigator.of(context).pop(addWarehouseAction),
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(l10n.addWarehouseButton),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
             ],
-          ],
+          ),
         ),
       ),
     );

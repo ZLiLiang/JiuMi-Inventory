@@ -149,12 +149,20 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
     if (_warehouses.isEmpty) return;
     final selectedId = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       builder: (context) => WarehouseSwitcherSheet(
         warehouses: _warehouses,
         activeWarehouseId: _activeWarehouseId,
       ),
     );
-    if (!mounted || selectedId == null || selectedId == _activeWarehouseId) {
+    if (!mounted || selectedId == null) {
+      return;
+    }
+    if (selectedId == WarehouseSwitcherSheet.addWarehouseAction) {
+      await _openAddWarehouseDialog();
+      return;
+    }
+    if (selectedId == _activeWarehouseId) {
       return;
     }
     setState(() {
@@ -162,6 +170,23 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
       _isDeleteMode = false;
     });
     await _refreshInventory();
+  }
+
+  Future<void> _openAddWarehouseDialog() async {
+    final created = await showDialog<Warehouse>(
+      context: context,
+      builder: (context) => CreateWarehouseDialog(
+        inventoryService: widget.inventoryService,
+      ),
+    );
+    if (!mounted || created == null) return;
+    setState(() {
+      _activeWarehouseId = created.id;
+    });
+    await _refreshInventory(reloadWarehouses: true);
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    _showSnackBar(l10n.warehouseCreatedSnack(created.name));
   }
 
   void _onSearchChanged(String _) {

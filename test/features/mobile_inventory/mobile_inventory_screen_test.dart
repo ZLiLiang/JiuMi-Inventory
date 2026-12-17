@@ -782,6 +782,133 @@ void main() {
         expect(find.text('共 9 件'), findsOneWidget);
       },
     );
+
+    group('multi-warehouse creation & overflow-safe switcher', () {
+      testWidgets(
+        'adds a warehouse from Settings -> Warehouse Management with duplicate validation',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 15)),
+          );
+
+          await _pumpMobileScreen(tester, service: service);
+
+          // Open Settings from more menu
+          await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('设置'));
+          await tester.pumpAndSettle();
+
+          // Tap "+ 新增仓库" in Warehouse Management
+          await tester.tap(
+            find.byKey(const Key('mobile_settings_add_warehouse_button')),
+          );
+          await tester.pumpAndSettle();
+
+          // Blank name shows localized validation error
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('仓库名称不能为空'), findsOneWidget);
+
+          // Duplicate name shows localized conflict error
+          await tester.enterText(
+            find.byKey(const Key('create_warehouse_field')),
+            '仓库 a',
+          );
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('已存在同名仓库「仓库 a」'), findsOneWidget);
+
+          // Valid name succeeds and appears in Settings list
+          await tester.enterText(
+            find.byKey(const Key('create_warehouse_field')),
+            '广州十三行仓',
+          );
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('广州十三行仓'), findsOneWidget);
+
+          // Return to main screen and verify new warehouse is in switcher
+          await tester.tap(find.byKey(const Key('mobile_settings_back_button')));
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
+          await tester.pumpAndSettle();
+          expect(find.text('广州十三行仓'), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'adds a warehouse from main-screen switcher sheet and scrolls cleanly with 8+ warehouses',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 15)),
+          );
+
+          for (var i = 1; i <= 7; i++) {
+            await service.createWarehouse(name: '分仓 $i');
+          }
+
+          await _pumpMobileScreen(
+            tester,
+            service: service,
+            surfaceSize: const Size(360, 640),
+          );
+
+          // Open switcher sheet with 9 warehouses on a small phone screen
+          await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          // Scroll to reach the last warehouse and verify add button is reachable
+          await tester.scrollUntilVisible(
+            find.text('分仓 7'),
+            200,
+            scrollable: find.descendant(
+              of: find.byKey(const Key('warehouse_sheet_list')),
+              matching: find.byType(Scrollable),
+            ),
+          );
+          expect(find.text('分仓 7'), findsOneWidget);
+          expect(
+            find.byKey(const Key('warehouse_sheet_add_button')),
+            findsOneWidget,
+          );
+
+          // Tap "+ 新增仓库" shortcut from the switcher sheet
+          await tester.tap(find.byKey(const Key('warehouse_sheet_add_button')));
+          await tester.pumpAndSettle();
+
+          await tester.enterText(
+            find.byKey(const Key('create_warehouse_field')),
+            '退货专仓',
+          );
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+
+          // Main screen switches to newly created warehouse
+          expect(find.text('退货专仓'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    });
   });
 
   group('MobileInventoryScreen delete mode', () {

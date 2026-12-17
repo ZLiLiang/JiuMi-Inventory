@@ -457,6 +457,30 @@ abstract class AppLocalizations {
   /// **'重命名仓库'**
   String get renameWarehouseDialogTitle;
 
+  /// No description provided for @addWarehouseButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'新增仓库'**
+  String get addWarehouseButton;
+
+  /// No description provided for @addWarehouseDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'新增仓库'**
+  String get addWarehouseDialogTitle;
+
+  /// No description provided for @addWarehouseNameHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：广州十三行仓'**
+  String get addWarehouseNameHint;
+
+  /// No description provided for @warehouseCreatedSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已新增仓库「{warehouseName}」'**
+  String warehouseCreatedSnack(String warehouseName);
+
   /// No description provided for @warehouseNameLabel.
   ///
   /// In zh, this message translates to:

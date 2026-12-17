@@ -205,6 +205,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get renameWarehouseDialogTitle => '重命名仓库';
 
   @override
+  String get addWarehouseButton => '新增仓库';
+
+  @override
+  String get addWarehouseDialogTitle => '新增仓库';
+
+  @override
+  String get addWarehouseNameHint => '例如：广州十三行仓';
+
+  @override
+  String warehouseCreatedSnack(String warehouseName) {
+    return '已新增仓库「$warehouseName」';
+  }
+
+  @override
   String get warehouseNameLabel => '仓库名称';
 
   @override
