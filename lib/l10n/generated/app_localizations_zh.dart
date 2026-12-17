@@ -219,6 +219,31 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get deleteWarehouseTooltip => '删除仓库';
+
+  @override
+  String get deleteWarehouseDialogTitle => '确认删除仓库？';
+
+  @override
+  String deleteWarehouseNonEmptyMessage(
+    String warehouseName,
+    int styleCount,
+    int totalQuantity,
+  ) {
+    return '将删除仓库「$warehouseName」及其下 $styleCount 个货号（共 $totalQuantity 件在库库存），历史库存变动记录仍会保留以支持同步。';
+  }
+
+  @override
+  String deleteWarehouseEmptyMessage(String warehouseName) {
+    return '将删除空仓库「$warehouseName」，删除后不会影响其他仓库的库存。';
+  }
+
+  @override
+  String warehouseDeletedSnack(String warehouseName) {
+    return '已删除仓库「$warehouseName」';
+  }
+
+  @override
   String get warehouseNameLabel => '仓库名称';
 
   @override
@@ -344,6 +369,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String inventoryErrorWarehouseNameConflict(String warehouseName) {
     return '已存在同名仓库「$warehouseName」';
   }
+
+  @override
+  String get inventoryErrorCannotDeleteLastWarehouse =>
+      '至少需要保留 1 个仓库，无法删除最后一个仓库';
 
   @override
   String get lanSyncPageTitle => '局域网同步';

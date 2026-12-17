@@ -19,6 +19,8 @@ class Warehouses extends Table {
 
   TextColumn get updatedByDeviceId => text().named('updated_by_device_id')();
 
+  IntColumn get deletedAt => integer().named('deleted_at').nullable()();
+
   @override
   Set<Column<Object>> get primaryKey => {id};
 }

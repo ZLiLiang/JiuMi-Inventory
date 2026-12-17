@@ -1084,5 +1084,79 @@ void main() {
         },
       );
     });
+
+    group('warehouse soft delete', () {
+      testWidgets(
+        'deletes non-empty Default Warehouse with impact summary confirmation, disables delete on last remaining Warehouse, and auto-switches active tab',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 15)),
+          );
+
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'WIN-A1',
+            color: '黑色',
+            size: 'M',
+            quantity: 8,
+          );
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseB,
+            itemCode: 'WIN-B2',
+            color: '白色',
+            size: 'L',
+            quantity: 3,
+          );
+
+          await _pumpDesktopScreen(tester, service: service);
+          expect(find.text('WIN-A1'), findsOneWidget);
+
+          // Open Warehouse Settings dialog.
+          await tester.tap(find.byKey(const Key('top_settings_button')));
+          await tester.pumpAndSettle();
+
+          // Tap delete on Default Warehouse A.
+          final deleteABtn = find.byKey(
+            const Key('settings_delete_${WarehouseIds.warehouseA}'),
+          );
+          expect(deleteABtn, findsOneWidget);
+          await tester.tap(deleteABtn);
+          await tester.pumpAndSettle();
+
+          // Confirmation dialog explicitly states Style count (1) and On-Hand Quantity (8).
+          expect(find.text('确认删除仓库？'), findsOneWidget);
+          expect(
+            find.textContaining('将删除仓库「仓库 A」及其下 1 个货号（共 8 件在库库存）'),
+            findsOneWidget,
+          );
+
+          // Confirm delete.
+          await tester.tap(find.byKey(const Key('confirm_delete_button')));
+          await tester.pumpAndSettle();
+
+          // Warehouse A removed; Warehouse B delete button disabled (last remaining).
+          expect(
+            find.byKey(const Key('settings_delete_${WarehouseIds.warehouseA}')),
+            findsNothing,
+          );
+          final deleteBBtn = find.byKey(
+            const Key('settings_delete_${WarehouseIds.warehouseB}'),
+          );
+          expect(deleteBBtn, findsOneWidget);
+          expect(tester.widget<IconButton>(deleteBBtn).onPressed, isNull);
+
+          // Close Settings dialog -> main screen auto-switches to Warehouse B showing WIN-B2.
+          await tester.tap(find.byKey(const Key('settings_close_button')));
+          await tester.pumpAndSettle();
+
+          expect(find.text('WIN-B2'), findsOneWidget);
+          expect(find.text('WIN-A1'), findsNothing);
+        },
+      );
+    });
   });
 }

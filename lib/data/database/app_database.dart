@@ -57,7 +57,7 @@ class AppDatabase extends _$AppDatabase {
   final String _deviceId;
   final Clock _clock;
 
-  static const int currentSchemaVersion = 1;
+  static const int currentSchemaVersion = 2;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -68,6 +68,11 @@ class AppDatabase extends _$AppDatabase {
           await m.createAll();
           await _createCustomIndexesAndTriggers();
           await _seedDefaultWarehouses();
+        },
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await m.addColumn(warehouses, warehouses.deletedAt);
+          }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON;');
@@ -134,9 +139,15 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
-  /// Returns all warehouses ordered by [Warehouses.sortOrder].
+  /// Returns all active (non-deleted) warehouses ordered by [Warehouses.sortOrder]
+  /// then [Warehouses.id].
   Future<List<Warehouse>> listWarehouses() {
-    return (select(warehouses)..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
+    return (select(warehouses)
+          ..where((t) => t.deletedAt.isNull())
+          ..orderBy([
+            (t) => OrderingTerm.asc(t.sortOrder),
+            (t) => OrderingTerm.asc(t.id),
+          ]))
         .get();
   }
 }

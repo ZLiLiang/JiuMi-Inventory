@@ -114,6 +114,8 @@ extension AppErrorLocalizer on AppLocalizations {
         );
       case InventoryErrorCode.warehouseNameConflict:
         return inventoryErrorWarehouseNameConflict(error.warehouseName ?? '');
+      case InventoryErrorCode.cannotDeleteLastWarehouse:
+        return inventoryErrorCannotDeleteLastWarehouse;
     }
   }
 

@@ -1207,4 +1207,86 @@ void main() {
       },
     );
   });
+
+  group('MobileInventoryScreen — warehouse soft delete', () {
+    testWidgets(
+      'deletes non-empty Default Warehouse with impact summary confirmation, disables delete on last remaining Warehouse, and auto-switches main view',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        // Seed 2 Styles totaling 15 pieces in Default Warehouse A, and 1 Style in Warehouse B.
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A100',
+          color: '黑色',
+          size: 'M',
+          quantity: 10,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A200',
+          color: '白色',
+          size: 'L',
+          quantity: 5,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseB,
+          itemCode: 'B900',
+          color: '红色',
+          size: 'S',
+          quantity: 7,
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+        expect(find.text('仓库 A'), findsOneWidget);
+        expect(find.text('A100'), findsOneWidget);
+
+        // Open Settings via more menu.
+        await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('设置'));
+        await tester.pumpAndSettle();
+
+        // Tap delete button on Default Warehouse A.
+        final deleteABtn = find.byKey(
+          const Key('mobile_settings_delete_${WarehouseIds.warehouseA}'),
+        );
+        expect(deleteABtn, findsOneWidget);
+        await tester.tap(deleteABtn);
+        await tester.pumpAndSettle();
+
+        // Secondary confirmation dialog explicitly shows Style count (2) and On-Hand Quantity (15).
+        expect(find.text('确认删除仓库？'), findsOneWidget);
+        expect(find.textContaining('2 个货号'), findsOneWidget);
+        expect(find.textContaining('15 件'), findsOneWidget);
+
+        // Confirm delete.
+        await tester.tap(find.byKey(const Key('confirm_delete_button')));
+        await tester.pumpAndSettle();
+
+        // Warehouse A is gone; Warehouse B is now Default and its delete button is disabled.
+        expect(find.text('仓库 A'), findsNothing);
+        expect(find.text('仓库 B'), findsOneWidget);
+        final deleteBBtn = find.byKey(
+          const Key('mobile_settings_delete_${WarehouseIds.warehouseB}'),
+        );
+        expect(deleteBBtn, findsOneWidget);
+        expect(tester.widget<IconButton>(deleteBBtn).onPressed, isNull);
+
+        // Pop back to main screen -> automatically switches to Warehouse B and shows B900.
+        await tester.tap(find.byKey(const Key('mobile_settings_back_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('仓库 B'), findsOneWidget);
+        expect(find.text('B900'), findsOneWidget);
+        expect(find.text('A100'), findsNothing);
+      },
+    );
+  });
 }

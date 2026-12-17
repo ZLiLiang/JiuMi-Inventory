@@ -15,6 +15,7 @@ enum InventoryErrorCode {
   skuDeletedConflict,
   skuAlreadyExists,
   warehouseNameConflict,
+  cannotDeleteLastWarehouse,
 }
 
 /// Base exception for inventory domain and catalog operations.

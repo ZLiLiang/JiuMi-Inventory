@@ -449,6 +449,57 @@ void main() {
         expect(repeat.receivedCount, 0);
       },
     );
+
+    test(
+      'propagates Warehouse soft delete and default promotion over HTTP LAN Sync idempotently',
+      () async {
+        final session = await serverA.start(
+          bindAddress: InternetAddress.loopbackIPv4,
+          advertisedHost: '127.0.0.1',
+        );
+
+        await inventoryA.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'DEL-SYNC-1',
+          color: '白色',
+          size: 'L',
+          quantity: 11,
+        );
+
+        // Initial pair & sync so both devices are in sync.
+        await clientB.syncWithPairCode(
+          host: session.host,
+          port: session.port,
+          pairCode: session.pairCode,
+        );
+
+        // Device A soft-deletes Default Warehouse A -> promotes Warehouse B.
+        clockA.advance(const Duration(minutes: 1));
+        await inventoryA.softDeleteWarehouse(WarehouseIds.warehouseA);
+
+        final peer = (await peerStoreB.listPeers()).first;
+        final syncResult = await clientB.syncWithPeer(peer);
+        expect(syncResult.receivedCount, greaterThan(0));
+
+        final activeB = await inventoryB.listWarehouses();
+        expect(activeB.map((w) => w.id).toList(), [WarehouseIds.warehouseB]);
+        final defaultB = await inventoryB.getDefaultWarehouse();
+        expect(defaultB.id, WarehouseIds.warehouseB);
+        expect(
+          await inventoryB.listWarehouseInventory(
+            warehouseId: WarehouseIds.warehouseA,
+          ),
+          isEmpty,
+        );
+
+        // Idempotent follow-up sync reports zero delta.
+        final repeat = await clientB.syncWithPeer(
+          (await peerStoreB.listPeers()).first,
+        );
+        expect(repeat.sentCount, 0);
+        expect(repeat.receivedCount, 0);
+      },
+    );
   });
 
   group('Persistent host fixed-port binding and fallback', () {

@@ -82,7 +82,7 @@ class InventoryService {
 
     final result = await _db.transaction(() async {
       final warehouse = await (_db.select(_db.warehouses)
-            ..where((t) => t.id.equals(warehouseId)))
+            ..where((t) => t.id.equals(warehouseId) & t.deletedAt.isNull()))
           .getSingleOrNull();
       if (warehouse == null) {
         throw const InventoryNotFoundException(
@@ -870,7 +870,7 @@ class InventoryService {
   /// Returns the current Default Warehouse.
   Future<Warehouse> getDefaultWarehouse() async {
     final warehouse = await (_db.select(_db.warehouses)
-          ..where((t) => t.isDefault.equals(1)))
+          ..where((t) => t.isDefault.equals(1) & t.deletedAt.isNull()))
         .getSingleOrNull();
     if (warehouse == null) {
       throw const InventoryNotFoundException(
@@ -941,7 +941,7 @@ class InventoryService {
     var changed = false;
     final result = await _db.transaction(() async {
       final target = await (_db.select(_db.warehouses)
-            ..where((t) => t.id.equals(warehouseId)))
+            ..where((t) => t.id.equals(warehouseId) & t.deletedAt.isNull()))
           .getSingleOrNull();
       if (target == null) {
         throw const InventoryNotFoundException(
@@ -981,6 +981,136 @@ class InventoryService {
       _onDataMutated?.call();
     }
     return result;
+  }
+
+  /// Returns active Style count and total On-Hand Quantity for [warehouseId]
+  /// so the UI can display an explicit impact summary before Soft Deleting.
+  Future<WarehouseDeleteSummary> getWarehouseDeleteSummary(
+    String warehouseId,
+  ) async {
+    final warehouse = await (_db.select(_db.warehouses)
+          ..where((t) => t.id.equals(warehouseId) & t.deletedAt.isNull()))
+        .getSingleOrNull();
+    if (warehouse == null) {
+      throw const InventoryNotFoundException(
+        InventoryErrorCode.warehouseNotFound,
+      );
+    }
+
+    final styleCountRow = await _db.customSelect(
+      '''
+      SELECT COUNT(*) AS style_count
+      FROM styles
+      WHERE warehouse_id = ? AND deleted_at IS NULL
+      ''',
+      variables: [Variable.withString(warehouseId)],
+      readsFrom: {_db.styles},
+    ).getSingle();
+
+    final qtyRow = await _db.customSelect(
+      '''
+      SELECT COALESCE(SUM(m.delta), 0) AS total_qty
+      FROM styles s
+      INNER JOIN skus k ON k.style_id = s.id AND k.deleted_at IS NULL
+      LEFT JOIN stock_movements m ON m.sku_id = k.id
+      WHERE s.warehouse_id = ? AND s.deleted_at IS NULL
+      ''',
+      variables: [Variable.withString(warehouseId)],
+      readsFrom: {_db.styles, _db.skus, _db.stockMovements},
+    ).getSingle();
+
+    return WarehouseDeleteSummary(
+      warehouseId: warehouse.id,
+      warehouseName: warehouse.name,
+      activeStyleCount: styleCountRow.read<int>('style_count'),
+      totalOnHandQuantity: qtyRow.read<int>('total_qty'),
+    );
+  }
+
+  /// Soft-deletes [warehouseId] and cascades `deleted_at` to all active Styles
+  /// and SKUs in that Warehouse without mutating historical `stock_movements`.
+  ///
+  /// Blocks deletion if [warehouseId] is the last remaining active Warehouse.
+  /// If [warehouseId] was the Default Warehouse, promotes the next active
+  /// Warehouse (ordered by `sort_order`, then `id`) to Default Warehouse.
+  Future<void> softDeleteWarehouse(String warehouseId) async {
+    final now = _clock.nowUtcEpochMs();
+
+    await _db.transaction(() async {
+      final activeWarehouses = await _db.listWarehouses();
+      final target =
+          activeWarehouses.where((w) => w.id == warehouseId).firstOrNull;
+      if (target == null) {
+        throw const InventoryNotFoundException(
+          InventoryErrorCode.warehouseNotFound,
+        );
+      }
+
+      if (activeWarehouses.length <= 1) {
+        throw const InventoryValidationException(
+          InventoryErrorCode.cannotDeleteLastWarehouse,
+        );
+      }
+
+      // Soft-delete warehouse and clear is_default so partial unique index never
+      // collides and deleted warehouses never hold default status.
+      await (_db.update(_db.warehouses)
+            ..where((t) => t.id.equals(warehouseId)))
+          .write(
+        WarehousesCompanion(
+          isDefault: const Value(0),
+          deletedAt: Value(now),
+          updatedAt: Value(now),
+          updatedByDeviceId: Value(_deviceId),
+        ),
+      );
+
+      // Cascade soft delete to active Styles and active SKUs in this warehouse.
+      final warehouseStyles = await (_db.select(_db.styles)
+            ..where((t) => t.warehouseId.equals(warehouseId)))
+          .get();
+      final styleIds = warehouseStyles.map((s) => s.id).toList();
+
+      await (_db.update(_db.styles)
+            ..where(
+              (t) => t.warehouseId.equals(warehouseId) & t.deletedAt.isNull(),
+            ))
+          .write(
+        StylesCompanion(
+          deletedAt: Value(now),
+          updatedAt: Value(now),
+          updatedByDeviceId: Value(_deviceId),
+        ),
+      );
+
+      if (styleIds.isNotEmpty) {
+        await (_db.update(_db.skus)
+              ..where((t) => t.styleId.isIn(styleIds) & t.deletedAt.isNull()))
+            .write(
+          SkusCompanion(
+            deletedAt: Value(now),
+            updatedAt: Value(now),
+            updatedByDeviceId: Value(_deviceId),
+          ),
+        );
+      }
+
+      if (target.isDefault == 1) {
+        final nextDefault =
+            activeWarehouses.firstWhere((w) => w.id != warehouseId);
+        await (_db.update(_db.warehouses)
+              ..where((t) => t.id.equals(nextDefault.id)))
+            .write(
+          WarehousesCompanion(
+            isDefault: const Value(1),
+            updatedAt: Value(now),
+            updatedByDeviceId: Value(_deviceId),
+          ),
+        );
+      }
+    });
+
+    _onDataMutated?.call();
   }
 
   Future<int> _getSkuOnHandQuantity(String skuId) async {
