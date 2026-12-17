@@ -811,6 +811,62 @@ class InventoryService {
     return _db.listWarehouses();
   }
 
+  /// Creates a new isolated Warehouse with a UUID v7 ID and the next sort order.
+  ///
+  /// Blocks blank names and duplicate active Warehouse names (case-insensitive).
+  Future<Warehouse> createWarehouse({required String name}) async {
+    final norm = DimensionNormalizer.normalizeWarehouseName(name);
+    if (norm.isEmpty) {
+      throw const InventoryValidationException(
+        InventoryErrorCode.warehouseNameRequired,
+      );
+    }
+
+    final now = _clock.nowUtcEpochMs();
+
+    final result = await _db.transaction(() async {
+      final all = await _db.listWarehouses();
+      final duplicate = all.any(
+        (w) =>
+            DimensionNormalizer.normalizeWarehouseName(w.name).norm ==
+            norm.norm,
+      );
+      if (duplicate) {
+        throw InventoryConflictException(
+          InventoryErrorCode.warehouseNameConflict,
+          warehouseName: norm.display,
+        );
+      }
+
+      var maxSortOrder = -1;
+      for (final w in all) {
+        if (w.sortOrder > maxSortOrder) {
+          maxSortOrder = w.sortOrder;
+        }
+      }
+      final nextSortOrder = maxSortOrder + 1;
+      final warehouseId = _nextUuidV7(now);
+
+      await _db.into(_db.warehouses).insert(
+            WarehousesCompanion.insert(
+              id: warehouseId,
+              name: norm.display,
+              isDefault: const Value(0),
+              sortOrder: nextSortOrder,
+              createdAt: now,
+              updatedAt: now,
+              updatedByDeviceId: _deviceId,
+            ),
+          );
+
+      return (_db.select(_db.warehouses)
+            ..where((t) => t.id.equals(warehouseId)))
+          .getSingle();
+    });
+    _onDataMutated?.call();
+    return result;
+  }
+
   /// Returns the current Default Warehouse.
   Future<Warehouse> getDefaultWarehouse() async {
     final warehouse = await (_db.select(_db.warehouses)

@@ -969,5 +969,120 @@ void main() {
         expect(find.text('已存在同名仓库「仓库 B」'), findsOneWidget);
       },
     );
+
+    group('multi-warehouse creation & overflow-safe top bar', () {
+      testWidgets(
+        'adds a warehouse from Warehouse Settings dialog with validation',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 15)),
+          );
+
+          await _pumpDesktopScreen(tester, service: service);
+
+          await tester.tap(find.byKey(const Key('top_settings_button')));
+          await tester.pumpAndSettle();
+
+          await tester.tap(
+            find.byKey(const Key('windows_settings_add_warehouse_button')),
+          );
+          await tester.pumpAndSettle();
+
+          // Blank name validation
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('仓库名称不能为空'), findsOneWidget);
+
+          // Duplicate name validation
+          await tester.enterText(
+            find.byKey(const Key('create_warehouse_field')),
+            '仓库 A',
+          );
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('已存在同名仓库「仓库 A」'), findsOneWidget);
+
+          // Valid creation
+          await tester.enterText(
+            find.byKey(const Key('create_warehouse_field')),
+            '深圳南油仓',
+          );
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('深圳南油仓'), findsOneWidget);
+
+          // Close settings -> new warehouse tab appears in top bar
+          await tester.tap(find.byKey(const Key('settings_close_button')));
+          await tester.pumpAndSettle();
+
+          expect(find.text('深圳南油仓'), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'adds a warehouse from top bar and renders 8 warehouses without overflow on wide and narrow windows',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 15)),
+          );
+
+          for (var i = 1; i <= 6; i++) {
+            await service.createWarehouse(name: '合作分仓 $i');
+          }
+
+          // Wide desktop window (1280x800) with 8 warehouses
+          await _pumpDesktopScreen(
+            tester,
+            service: service,
+            surfaceSize: const Size(1280, 800),
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.byKey(const Key('desktop_search_field')), findsOneWidget);
+          expect(find.byKey(const Key('top_register_button')), findsOneWidget);
+          expect(find.byKey(const Key('top_settings_button')), findsOneWidget);
+          expect(
+            find.byKey(const Key('top_add_warehouse_button')),
+            findsOneWidget,
+          );
+
+          // Narrower desktop window (960x700) still renders without overflow
+          tester.view.physicalSize = const Size(960, 700);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          // Add a 9th warehouse via the top bar shortcut
+          await tester.tap(find.byKey(const Key('top_add_warehouse_button')));
+          await tester.pumpAndSettle();
+
+          await tester.enterText(
+            find.byKey(const Key('create_warehouse_field')),
+            '退货中转仓',
+          );
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          final all = await service.listWarehouses();
+          expect(all.any((w) => w.name == '退货中转仓'), isTrue);
+        },
+      );
+    });
   });
 }
