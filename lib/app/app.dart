@@ -156,7 +156,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
                   clock: session.clock,
                 ),
         onBeforeDatabaseClose: () async {
-          await _ownedLanSyncService?.stopHost();
+          await (session.lanSyncService ?? _ownedLanSyncService)?.stopHost();
         },
         onDatabaseReplaced: (newDb) async {
           _replaceActiveDatabase(newDb);
@@ -217,6 +217,12 @@ class _BootstrapGateState extends State<_BootstrapGate> {
         onDataMutated: onDataMutated,
       );
     }
+    final resolvedLanSyncService =
+        session.lanSyncService ?? _ownedLanSyncService;
+    if (widget.targetPlatform != TargetPlatform.android &&
+        resolvedLanSyncService != null) {
+      unawaited(_autoStartBackgroundHost(resolvedLanSyncService));
+    }
     if (session.exportService == null) {
       _ownedExportService = ExportService(
         inventoryService: _inventoryService!,
@@ -225,6 +231,14 @@ class _BootstrapGateState extends State<_BootstrapGate> {
         exportPrefsJsonPath: session.exportPrefsJsonPath,
         exportCacheDir: session.exportCacheDir,
       );
+    }
+  }
+
+  Future<void> _autoStartBackgroundHost(LanSyncService service) async {
+    try {
+      await service.startHost();
+    } catch (_) {
+      // Offline or unavailable local LAN must never block Windows app startup.
     }
   }
 
