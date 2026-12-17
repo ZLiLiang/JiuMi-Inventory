@@ -205,6 +205,45 @@ class AppLocalizationsZh extends AppLocalizations {
   String get renameWarehouseDialogTitle => '重命名仓库';
 
   @override
+  String get addWarehouseButton => '新增仓库';
+
+  @override
+  String get addWarehouseDialogTitle => '新增仓库';
+
+  @override
+  String get addWarehouseNameHint => '例如：广州十三行仓';
+
+  @override
+  String warehouseCreatedSnack(String warehouseName) {
+    return '已新增仓库「$warehouseName」';
+  }
+
+  @override
+  String get deleteWarehouseTooltip => '删除仓库';
+
+  @override
+  String get deleteWarehouseDialogTitle => '确认删除仓库？';
+
+  @override
+  String deleteWarehouseNonEmptyMessage(
+    String warehouseName,
+    int styleCount,
+    int totalQuantity,
+  ) {
+    return '将删除仓库「$warehouseName」及其下 $styleCount 个货号（共 $totalQuantity 件在库库存），历史库存变动记录仍会保留以支持同步。';
+  }
+
+  @override
+  String deleteWarehouseEmptyMessage(String warehouseName) {
+    return '将删除空仓库「$warehouseName」，删除后不会影响其他仓库的库存。';
+  }
+
+  @override
+  String warehouseDeletedSnack(String warehouseName) {
+    return '已删除仓库「$warehouseName」';
+  }
+
+  @override
   String get warehouseNameLabel => '仓库名称';
 
   @override
@@ -332,6 +371,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get inventoryErrorCannotDeleteLastWarehouse =>
+      '至少需要保留 1 个仓库，无法删除最后一个仓库';
+
+  @override
   String get lanSyncPageTitle => '局域网同步';
 
   @override
@@ -408,6 +451,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lanSyncHostRunningBadge => '同步服务已开启（仅限局域网）';
+
+  @override
+  String get lanSyncHostBackgroundRunningBadge => '后台同步服务运行中（仅限局域网，关闭此页后保持运行）';
 
   @override
   String get lanSyncQrCaption => '另一端扫码即可自动配对并同步';
@@ -872,4 +918,22 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aboutZeroInternetBadge => '纯离线运行 · 零公网请求';
+
+  @override
+  String get mobileManageModeButton => '管理';
+
+  @override
+  String get mobileManageModeDoneButton => '完成';
+
+  @override
+  String get mobileDeleteModeBanner => '删除模式：点击「删款」或「删除」移除货号与规格，每次删除均需二次确认';
+
+  @override
+  String get mobileDeleteStyleShortButton => '删款';
+
+  @override
+  String get lanSyncManagementMenuLabel => '局域网同步管理';
+
+  @override
+  String get lanSyncOpenPageAction => '打开同步页';
 }

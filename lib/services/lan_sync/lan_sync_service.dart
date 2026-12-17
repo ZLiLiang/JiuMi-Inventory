@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_client.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_server.dart';
 import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
@@ -20,6 +21,9 @@ class LanSyncService {
     Future<String?> Function()? localIpResolver,
     this.hostBindAddress,
     this.hostAdvertisedIp,
+    this.hostPreferredPort,
+    LanDiscoveryTransport? discoveryTransport,
+    Duration discoveryTimeout = LanSyncProtocol.defaultDiscoveryTimeout,
     this._onDataMutated,
   })  : _server = LanSyncServer(
           db: db,
@@ -28,6 +32,7 @@ class LanSyncService {
           peerStore: peerStore,
           clock: clock,
           localIpResolver: localIpResolver,
+          discoveryTransport: discoveryTransport ?? UdpLanDiscoveryTransport(),
         ),
         _client = LanSyncClient(
           db: db,
@@ -35,6 +40,8 @@ class LanSyncService {
           deviceName: deviceName,
           peerStore: peerStore,
           clock: clock,
+          discoveryTransport: discoveryTransport ?? UdpLanDiscoveryTransport(),
+          discoveryTimeout: discoveryTimeout,
         ) {
     if (_onDataMutated != null) {
       _hostSyncSubscription = _server.onSyncCompleted.listen((summary) {
@@ -48,12 +55,16 @@ class LanSyncService {
   final SyncPeerStore peerStore;
   final InternetAddress? hostBindAddress;
   final String? hostAdvertisedIp;
+  final int? hostPreferredPort;
   final void Function()? _onDataMutated;
   final LanSyncServer _server;
   final LanSyncClient _client;
   StreamSubscription<LanSyncSummary>? _hostSyncSubscription;
 
   Stream<LanSyncSummary> get onHostSyncCompleted => _server.onSyncCompleted;
+
+  Stream<LanSyncHostSession?> get onHostSessionChanged =>
+      _server.onHostSessionChanged;
 
   LanSyncHostSession? get currentHostSession => _server.currentSession;
 
@@ -64,9 +75,11 @@ class LanSyncService {
   Future<void> removeRememberedPeer(String peerDeviceId) =>
       peerStore.removePeer(peerDeviceId);
 
-  Future<LanSyncHostSession> startHost() {
+  Future<LanSyncHostSession> startHost({int? port, int? preferredPort}) {
     return _server.start(
       bindAddress: hostBindAddress,
+      port: port,
+      preferredPort: preferredPort ?? hostPreferredPort,
       advertisedHost: hostAdvertisedIp,
     );
   }

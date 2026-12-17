@@ -1222,5 +1222,353 @@ void main() {
         );
       });
     });
+
+    group('warehouse creation', () {
+      test(
+        'creates a new warehouse with UUID v7, normalized name, next sortOrder, non-default flag, and sync metadata',
+        () async {
+          var mutatedCount = 0;
+          final trackedService = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: clock,
+            onDataMutated: () => mutatedCount++,
+          );
+
+          final initial = await trackedService.listWarehouses();
+          expect(initial.map((w) => w.name).toList(), ['仓库 A', '仓库 B']);
+          expect(initial.first.isDefault, 1);
+
+          clock.advance(const Duration(seconds: 10));
+          final created = await trackedService.createWarehouse(
+            name: ' 　广州十三行Ｃ仓 ',
+          );
+
+          expect(created.id, matches(RegExp(r'^[0-9a-f-]{36}$')));
+          expect(created.id[14], '7'); // UUID v7 version nibble
+          expect(created.name, '广州十三行C仓');
+          expect(created.isDefault, 0);
+          expect(created.sortOrder, 2);
+          expect(created.createdAt, clock.nowUtcEpochMs());
+          expect(created.updatedAt, clock.nowUtcEpochMs());
+          expect(created.updatedByDeviceId, kTestDeviceId);
+          expect(mutatedCount, 1);
+
+          clock.advance(const Duration(seconds: 5));
+          final fourth = await trackedService.createWarehouse(name: '退货仓');
+          expect(fourth.sortOrder, 3);
+          expect(mutatedCount, 2);
+
+          final all = await trackedService.listWarehouses();
+          expect(
+            all.map((w) => w.name).toList(),
+            ['仓库 A', '仓库 B', '广州十三行C仓', '退货仓'],
+          );
+          expect(all.where((w) => w.isDefault == 1).single.id, WarehouseIds.warehouseA);
+        },
+      );
+
+      test(
+        'rejects blank name and case-insensitive duplicate active warehouse names',
+        () async {
+          await expectLater(
+            () => service.createWarehouse(name: '   　  '),
+            throwsA(
+              isA<InventoryValidationException>().having(
+                (e) => e.code,
+                'code',
+                InventoryErrorCode.warehouseNameRequired,
+              ),
+            ),
+          );
+
+          await expectLater(
+            () => service.createWarehouse(name: '仓库 a'),
+            throwsA(
+              isA<InventoryConflictException>()
+                  .having(
+                    (e) => e.code,
+                    'code',
+                    InventoryErrorCode.warehouseNameConflict,
+                  )
+                  .having((e) => e.warehouseName, 'warehouseName', '仓库 a'),
+            ),
+          );
+
+          await service.createWarehouse(name: '深圳南油仓');
+
+          await expectLater(
+            () => service.createWarehouse(name: '　深圳南油仓 '),
+            throwsA(
+              isA<InventoryConflictException>().having(
+                (e) => e.code,
+                'code',
+                InventoryErrorCode.warehouseNameConflict,
+              ),
+            ),
+          );
+        },
+      );
+    });
+
+    group('warehouse soft delete', () {
+      test(
+        'getWarehouseDeleteSummary counts active Styles and total On-Hand Quantity excluding soft-deleted entries',
+        () async {
+          final reg1 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '6112',
+            color: '黑色',
+            size: 'M',
+            quantity: 10,
+          );
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '6112',
+            color: '白色',
+            size: 'L',
+            quantity: 5,
+          );
+          final regDeletedSku = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '6112',
+            color: '红色',
+            size: 'S',
+            quantity: 99,
+          );
+          await service.softDeleteSku(regDeletedSku.skuId);
+
+          final reg2 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '6113',
+            color: '卡其',
+            size: 'M',
+            quantity: 7,
+          );
+          final regDeletedStyle = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '6114',
+            color: '蓝色',
+            size: 'XL',
+            quantity: 50,
+          );
+          await service.softDeleteStyle(regDeletedStyle.styleId);
+
+          // Ensure reg1 and reg2 exist in warehouse A; other warehouse unaffected.
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseB,
+            itemCode: '9999',
+            color: '黑色',
+            size: 'M',
+            quantity: 100,
+          );
+          expect(reg1.styleId, isNotEmpty);
+          expect(reg2.styleId, isNotEmpty);
+
+          final summaryA =
+              await service.getWarehouseDeleteSummary(WarehouseIds.warehouseA);
+          expect(summaryA.warehouseId, WarehouseIds.warehouseA);
+          expect(summaryA.warehouseName, '仓库 A');
+          expect(summaryA.activeStyleCount, 2);
+          expect(summaryA.totalOnHandQuantity, 22);
+
+          final emptyWarehouse = await service.createWarehouse(name: '空仓');
+          final summaryEmpty =
+              await service.getWarehouseDeleteSummary(emptyWarehouse.id);
+          expect(summaryEmpty.activeStyleCount, 0);
+          expect(summaryEmpty.totalOnHandQuantity, 0);
+        },
+      );
+
+      test(
+        'softDeleteWarehouse cascades deleted_at to active Styles and SKUs while keeping stock_movements immutable',
+        () async {
+          var mutatedCount = 0;
+          final trackedService = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: clock,
+            onDataMutated: () => mutatedCount++,
+          );
+
+          final regB1 = await trackedService.registerStock(
+            warehouseId: WarehouseIds.warehouseB,
+            itemCode: 'B-100',
+            color: '黑色',
+            size: 'M',
+            quantity: 8,
+          );
+          final regB2 = await trackedService.registerStock(
+            warehouseId: WarehouseIds.warehouseB,
+            itemCode: 'B-100',
+            color: '白色',
+            size: 'L',
+            quantity: 4,
+          );
+          final regA = await trackedService.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'A-100',
+            color: '黑色',
+            size: 'M',
+            quantity: 3,
+          );
+
+          final movementsBefore = await db.select(db.stockMovements).get();
+          mutatedCount = 0;
+
+          clock.advance(const Duration(seconds: 30));
+          final deleteTime = clock.nowUtcEpochMs();
+          await trackedService.softDeleteWarehouse(WarehouseIds.warehouseB);
+          expect(mutatedCount, 1);
+
+          // Warehouse B is excluded from active list.
+          final activeWarehouses = await trackedService.listWarehouses();
+          expect(
+            activeWarehouses.map((w) => w.id).toList(),
+            [WarehouseIds.warehouseA],
+          );
+
+          // Warehouse B row has deleted_at stamped and is_default = 0.
+          final rawWhB = await (db.select(db.warehouses)
+                ..where((t) => t.id.equals(WarehouseIds.warehouseB)))
+              .getSingle();
+          expect(rawWhB.deletedAt, deleteTime);
+          expect(rawWhB.updatedAt, deleteTime);
+          expect(rawWhB.updatedByDeviceId, kTestDeviceId);
+          expect(rawWhB.isDefault, 0);
+
+          // Styles and SKUs under Warehouse B have deleted_at stamped.
+          final rawStyleB = await (db.select(db.styles)
+                ..where((t) => t.id.equals(regB1.styleId)))
+              .getSingle();
+          expect(rawStyleB.deletedAt, deleteTime);
+          final rawSkusB = await (db.select(db.skus)
+                ..where((t) => t.styleId.equals(regB1.styleId)))
+              .get();
+          expect(rawSkusB, hasLength(2));
+          expect(rawSkusB.every((k) => k.deletedAt == deleteTime), isTrue);
+
+          // Warehouse A Style & SKU remain untouched.
+          final rawStyleA = await (db.select(db.styles)
+                ..where((t) => t.id.equals(regA.styleId)))
+              .getSingle();
+          expect(rawStyleA.deletedAt, isNull);
+
+          // Historical stock_movements remain completely immutable.
+          final movementsAfter = await db.select(db.stockMovements).get();
+          expect(movementsAfter.length, movementsBefore.length);
+          expect(
+            movementsAfter.map((m) => (m.id, m.skuId, m.delta)).toSet(),
+            movementsBefore.map((m) => (m.id, m.skuId, m.delta)).toSet(),
+          );
+          expect(regB2.skuId, isNotEmpty);
+
+          // Creating a new warehouse with the soft-deleted name is allowed.
+          final recreated = await trackedService.createWarehouse(name: '仓库 B');
+          expect(recreated.id, isNot(WarehouseIds.warehouseB));
+        },
+      );
+
+      test(
+        'softDeleteWarehouse promotes next active Warehouse when deleting Default Warehouse and blocks deleting last remaining Warehouse',
+        () async {
+          final whC = await service.createWarehouse(name: '仓库 C');
+
+          // Delete default Warehouse A -> Warehouse B (lowest sortOrder) becomes default.
+          clock.advance(const Duration(seconds: 10));
+          await service.softDeleteWarehouse(WarehouseIds.warehouseA);
+
+          final defaultAfterA = await service.getDefaultWarehouse();
+          expect(defaultAfterA.id, WarehouseIds.warehouseB);
+          expect(defaultAfterA.isDefault, 1);
+
+          final rawWhA = await (db.select(db.warehouses)
+                ..where((t) => t.id.equals(WarehouseIds.warehouseA)))
+              .getSingle();
+          expect(rawWhA.isDefault, 0);
+          expect(rawWhA.deletedAt, isNotNull);
+
+          // Delete default Warehouse B -> Warehouse C becomes default.
+          clock.advance(const Duration(seconds: 10));
+          await service.softDeleteWarehouse(WarehouseIds.warehouseB);
+
+          final defaultAfterB = await service.getDefaultWarehouse();
+          expect(defaultAfterB.id, whC.id);
+          expect(defaultAfterB.isDefault, 1);
+
+          // Deleting the last remaining active Warehouse is blocked.
+          await expectLater(
+            () => service.softDeleteWarehouse(whC.id),
+            throwsA(
+              isA<InventoryValidationException>().having(
+                (e) => e.code,
+                'code',
+                InventoryErrorCode.cannotDeleteLastWarehouse,
+              ),
+            ),
+          );
+
+          final remaining = await service.listWarehouses();
+          expect(remaining.map((w) => w.id), [whC.id]);
+        },
+      );
+
+      test(
+        'operations on a soft-deleted Warehouse throw InventoryNotFoundException',
+        () async {
+          await service.softDeleteWarehouse(WarehouseIds.warehouseB);
+
+          await expectLater(
+            () => service.registerStock(
+              warehouseId: WarehouseIds.warehouseB,
+              itemCode: 'X-1',
+              color: '黑',
+              size: 'M',
+              quantity: 1,
+            ),
+            throwsA(
+              isA<InventoryNotFoundException>().having(
+                (e) => e.code,
+                'code',
+                InventoryErrorCode.warehouseNotFound,
+              ),
+            ),
+          );
+
+          await expectLater(
+            () => service.setDefaultWarehouse(WarehouseIds.warehouseB),
+            throwsA(
+              isA<InventoryNotFoundException>().having(
+                (e) => e.code,
+                'code',
+                InventoryErrorCode.warehouseNotFound,
+              ),
+            ),
+          );
+
+          await expectLater(
+            () => service.getWarehouseDeleteSummary(WarehouseIds.warehouseB),
+            throwsA(
+              isA<InventoryNotFoundException>().having(
+                (e) => e.code,
+                'code',
+                InventoryErrorCode.warehouseNotFound,
+              ),
+            ),
+          );
+
+          await expectLater(
+            () => service.softDeleteWarehouse(WarehouseIds.warehouseB),
+            throwsA(
+              isA<InventoryNotFoundException>().having(
+                (e) => e.code,
+                'code',
+                InventoryErrorCode.warehouseNotFound,
+              ),
+            ),
+          );
+        },
+      );
+    });
   });
 }

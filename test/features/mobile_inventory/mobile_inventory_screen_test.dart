@@ -1,12 +1,19 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
+import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/fake_clock.dart';
+import '../../support/fake_platform_io.dart';
 import '../../support/test_database.dart';
 
 void _setPhoneSurface(WidgetTester tester, Size surfaceSize) {
@@ -23,6 +30,7 @@ Future<void> _pumpMobileScreen(
   required InventoryService service,
   Size surfaceSize = const Size(390, 844),
   Brightness brightness = Brightness.light,
+  LanSyncService? lanSyncService,
   VoidCallback? onLanSync,
   VoidCallback? onExportExcel,
   VoidCallback? onBackupRestore,
@@ -49,6 +57,7 @@ Future<void> _pumpMobileScreen(
         inventoryService: service,
         storageMode: StorageMode.androidPrivate,
         deviceId: kTestDeviceId,
+        lanSyncService: lanSyncService,
         onLanSync: onLanSync,
         onExportExcel: onExportExcel,
         onBackupRestore: onBackupRestore,
@@ -782,5 +791,918 @@ void main() {
         expect(find.text('共 9 件'), findsOneWidget);
       },
     );
+
+    group('multi-warehouse creation & overflow-safe switcher', () {
+      testWidgets(
+        'adds a warehouse from Settings -> Warehouse Management with duplicate validation',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 15)),
+          );
+
+          await _pumpMobileScreen(tester, service: service);
+
+          // Open Settings from more menu
+          await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('设置'));
+          await tester.pumpAndSettle();
+
+          // Tap "+ 新增仓库" in Warehouse Management
+          await tester.tap(
+            find.byKey(const Key('mobile_settings_add_warehouse_button')),
+          );
+          await tester.pumpAndSettle();
+
+          // Blank name shows localized validation error
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('仓库名称不能为空'), findsOneWidget);
+
+          // Duplicate name shows localized conflict error
+          await tester.enterText(
+            find.byKey(const Key('create_warehouse_field')),
+            '仓库 a',
+          );
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('已存在同名仓库「仓库 a」'), findsOneWidget);
+
+          // Valid name succeeds and appears in Settings list
+          await tester.enterText(
+            find.byKey(const Key('create_warehouse_field')),
+            '广州十三行仓',
+          );
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('广州十三行仓'), findsOneWidget);
+
+          // Return to main screen and verify new warehouse is in switcher
+          await tester.tap(find.byKey(const Key('mobile_settings_back_button')));
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
+          await tester.pumpAndSettle();
+          expect(find.text('广州十三行仓'), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'adds a warehouse from main-screen switcher sheet and scrolls cleanly with 8+ warehouses',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 15)),
+          );
+
+          for (var i = 1; i <= 7; i++) {
+            await service.createWarehouse(name: '分仓 $i');
+          }
+
+          await _pumpMobileScreen(
+            tester,
+            service: service,
+            surfaceSize: const Size(360, 640),
+          );
+
+          // Open switcher sheet with 9 warehouses on a small phone screen
+          await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          // Scroll to reach the last warehouse and verify add button is reachable
+          await tester.scrollUntilVisible(
+            find.text('分仓 7'),
+            200,
+            scrollable: find.descendant(
+              of: find.byKey(const Key('warehouse_sheet_list')),
+              matching: find.byType(Scrollable),
+            ),
+          );
+          expect(find.text('分仓 7'), findsOneWidget);
+          expect(
+            find.byKey(const Key('warehouse_sheet_add_button')),
+            findsOneWidget,
+          );
+
+          // Tap "+ 新增仓库" shortcut from the switcher sheet
+          await tester.tap(find.byKey(const Key('warehouse_sheet_add_button')));
+          await tester.pumpAndSettle();
+
+          await tester.enterText(
+            find.byKey(const Key('create_warehouse_field')),
+            '退货专仓',
+          );
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+
+          // Main screen switches to newly created warehouse
+          expect(find.text('退货专仓'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    });
   });
+
+  group('MobileInventoryScreen delete mode', () {
+    testWidgets(
+      'toggles top-bar manage/done button and shows a red text-only banner without any exit button',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'M',
+          quantity: 5,
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        final toggleButton = find.byKey(const Key('mobile_manage_mode_button'));
+        final bannerFinder = find.byKey(const Key('mobile_delete_mode_banner'));
+
+        // Normal mode: top bar shows "管理", no delete-mode banner
+        expect(toggleButton, findsOneWidget);
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('管理')),
+          findsOneWidget,
+        );
+        expect(bannerFinder, findsNothing);
+
+        // Enter delete mode
+        await tester.tap(toggleButton);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('完成')),
+          findsOneWidget,
+        );
+        expect(bannerFinder, findsOneWidget);
+
+        // Banner is text-only: no "退出" text and no buttons inside the banner
+        expect(
+          find.descendant(of: bannerFinder, matching: find.textContaining('退出')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: bannerFinder, matching: find.byType(TextButton)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: bannerFinder, matching: find.byType(IconButton)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: bannerFinder, matching: find.byType(FilledButton)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: bannerFinder, matching: find.byType(OutlinedButton)),
+          findsNothing,
+        );
+
+        // Exit delete mode via "完成"
+        await tester.tap(toggleButton);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('管理')),
+          findsOneWidget,
+        );
+        expect(bannerFinder, findsNothing);
+      },
+    );
+
+    testWidgets(
+      'shows style and SKU delete buttons in delete mode with secondary confirmation (cancel preserves data, confirm soft deletes) and restores steppers on exit',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        final s1M = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'M',
+          quantity: 5,
+        );
+        final s1L = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6112',
+          color: '黑色',
+          size: 'L',
+          quantity: 3,
+        );
+        final s2 = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '7200',
+          color: '米白',
+          size: 'S',
+          quantity: 4,
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        // Normal mode: steppers visible, delete-mode buttons hidden
+        expect(find.byKey(Key('mobile_sku_dec_${s1M.skuId}')), findsOneWidget);
+        expect(
+          find.byKey(Key('mobile_sku_qty_input_${s1M.skuId}')),
+          findsOneWidget,
+        );
+        expect(find.byKey(Key('mobile_sku_inc_${s1M.skuId}')), findsOneWidget);
+        expect(
+          find.byKey(Key('mobile_style_delete_mode_btn_${s1M.styleId}')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(Key('mobile_sku_delete_mode_btn_${s1M.skuId}')),
+          findsNothing,
+        );
+
+        // Enter delete mode
+        await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+        await tester.pumpAndSettle();
+
+        // Steppers replaced by "删除", Style headers show "删款"
+        expect(find.byKey(Key('mobile_sku_dec_${s1M.skuId}')), findsNothing);
+        expect(
+          find.byKey(Key('mobile_sku_qty_input_${s1M.skuId}')),
+          findsNothing,
+        );
+        expect(find.byKey(Key('mobile_sku_inc_${s1M.skuId}')), findsNothing);
+
+        final style1DeleteBtn =
+            find.byKey(Key('mobile_style_delete_mode_btn_${s1M.styleId}'));
+        final style2DeleteBtn =
+            find.byKey(Key('mobile_style_delete_mode_btn_${s2.styleId}'));
+        final sku1MDeleteBtn =
+            find.byKey(Key('mobile_sku_delete_mode_btn_${s1M.skuId}'));
+        final sku1LDeleteBtn =
+            find.byKey(Key('mobile_sku_delete_mode_btn_${s1L.skuId}'));
+
+        expect(style1DeleteBtn, findsOneWidget);
+        expect(style2DeleteBtn, findsOneWidget);
+        expect(
+          find.descendant(of: style1DeleteBtn, matching: find.text('删款')),
+          findsOneWidget,
+        );
+        expect(sku1MDeleteBtn, findsOneWidget);
+        expect(sku1LDeleteBtn, findsOneWidget);
+        expect(
+          find.descendant(of: sku1MDeleteBtn, matching: find.text('删除')),
+          findsOneWidget,
+        );
+
+        // 1. Tap SKU "删除" -> cancel keeps data unchanged
+        await tester.tap(sku1MDeleteBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('确认删除规格？'), findsOneWidget);
+        expect(find.textContaining('黑色 · M'), findsAtLeastNWidgets(1));
+
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(find.text('黑色 · M'), findsOneWidget);
+        var styles = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(
+          styles.firstWhere((d) => d.style.id == s1M.styleId).skus.length,
+          2,
+        );
+
+        // 2. Tap SKU "删除" -> confirm soft deletes SKU
+        await tester.tap(sku1MDeleteBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirm_delete_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('黑色 · M'), findsNothing);
+        expect(find.text('黑色 · L'), findsOneWidget);
+        styles = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(
+          styles.firstWhere((d) => d.style.id == s1M.styleId).skus.single.sku.id,
+          s1L.skuId,
+        );
+
+        // 3. Tap Style "删款" -> cancel keeps Style intact
+        await tester.tap(style1DeleteBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('确认删除整款？'), findsOneWidget);
+        expect(find.textContaining('6112'), findsAtLeastNWidgets(1));
+
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(find.text('6112'), findsOneWidget);
+
+        // 4. Tap Style "删款" -> confirm soft deletes Style
+        await tester.tap(style1DeleteBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirm_delete_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('6112'), findsNothing);
+        expect(find.text('7200'), findsOneWidget);
+        styles = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(styles.map((d) => d.style.itemCode), ['7200']);
+
+        // 5. Tap "完成" -> restores normal quantity steppers on remaining SKU
+        await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(Key('mobile_sku_dec_${s2.skuId}')), findsOneWidget);
+        expect(
+          find.byKey(Key('mobile_sku_qty_input_${s2.skuId}')),
+          findsOneWidget,
+        );
+        expect(find.byKey(Key('mobile_sku_inc_${s2.skuId}')), findsOneWidget);
+        expect(
+          find.byKey(Key('mobile_sku_delete_mode_btn_${s2.skuId}')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'automatically exits delete mode and restores normal steppers when switching warehouses',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A100',
+          color: '黑色',
+          size: 'M',
+          quantity: 5,
+        );
+        final wBSku = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseB,
+          itemCode: 'B200',
+          color: '白色',
+          size: 'L',
+          quantity: 6,
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        // Enter delete mode in Warehouse A
+        final toggleButton = find.byKey(const Key('mobile_manage_mode_button'));
+        await tester.tap(toggleButton);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('mobile_delete_mode_banner')), findsOneWidget);
+
+        // Switch to Warehouse B
+        await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('warehouse_sheet_item_${WarehouseIds.warehouseB}')),
+        );
+        await tester.pumpAndSettle();
+
+        // Delete mode exited automatically, normal steppers restored in Warehouse B
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('管理')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('mobile_delete_mode_banner')), findsNothing);
+        expect(find.byKey(Key('mobile_sku_dec_${wBSku.skuId}')), findsOneWidget);
+        expect(
+          find.byKey(Key('mobile_sku_qty_input_${wBSku.skuId}')),
+          findsOneWidget,
+        );
+        expect(find.byKey(Key('mobile_sku_inc_${wBSku.skuId}')), findsOneWidget);
+        expect(
+          find.byKey(Key('mobile_sku_delete_mode_btn_${wBSku.skuId}')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'automatically exits delete mode when creating a new warehouse or switching away from a deleted warehouse',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A100',
+          color: '黑色',
+          size: 'M',
+          quantity: 5,
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        final toggleButton = find.byKey(const Key('mobile_manage_mode_button'));
+        final bannerFinder = find.byKey(const Key('mobile_delete_mode_banner'));
+
+        // 1. Enter delete mode, then create & switch to a new warehouse via switcher sheet.
+        await tester.tap(toggleButton);
+        await tester.pumpAndSettle();
+        expect(bannerFinder, findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('warehouse_sheet_add_button')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('create_warehouse_field')),
+          '临时分仓',
+        );
+        await tester.tap(find.byKey(const Key('create_warehouse_save_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('临时分仓'), findsOneWidget);
+        expect(bannerFinder, findsNothing);
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('管理')),
+          findsOneWidget,
+        );
+
+        // 2. Re-enter delete mode in '临时分仓', then delete it in Settings and return.
+        await tester.tap(toggleButton);
+        await tester.pumpAndSettle();
+        expect(bannerFinder, findsOneWidget);
+
+        final createdWarehouse = (await service.listWarehouses())
+            .firstWhere((w) => w.name == '临时分仓');
+
+        await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('设置'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(Key('mobile_settings_delete_${createdWarehouse.id}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirm_delete_button')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('mobile_settings_back_button')));
+        await tester.pumpAndSettle();
+
+        // Switched back to default Warehouse A and exited delete mode.
+        expect(find.text('仓库 A'), findsOneWidget);
+        expect(bannerFinder, findsNothing);
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('管理')),
+          findsOneWidget,
+        );
+      },
+    );
+  });
+
+  group('MobileInventoryScreen — warehouse soft delete', () {
+    testWidgets(
+      'deletes non-empty Default Warehouse with impact summary confirmation, disables delete on last remaining Warehouse, and auto-switches main view',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 15)),
+        );
+
+        // Seed 2 Styles totaling 15 pieces in Default Warehouse A, and 1 Style in Warehouse B.
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A100',
+          color: '黑色',
+          size: 'M',
+          quantity: 10,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A200',
+          color: '白色',
+          size: 'L',
+          quantity: 5,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseB,
+          itemCode: 'B900',
+          color: '红色',
+          size: 'S',
+          quantity: 7,
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+        expect(find.text('仓库 A'), findsOneWidget);
+        expect(find.text('A100'), findsOneWidget);
+
+        // Open Settings via more menu.
+        await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('设置'));
+        await tester.pumpAndSettle();
+
+        // Tap delete button on Default Warehouse A.
+        final deleteABtn = find.byKey(
+          const Key('mobile_settings_delete_${WarehouseIds.warehouseA}'),
+        );
+        expect(deleteABtn, findsOneWidget);
+        await tester.tap(deleteABtn);
+        await tester.pumpAndSettle();
+
+        // Secondary confirmation dialog explicitly shows Style count (2) and On-Hand Quantity (15).
+        expect(find.text('确认删除仓库？'), findsOneWidget);
+        expect(find.textContaining('2 个货号'), findsOneWidget);
+        expect(find.textContaining('15 件'), findsOneWidget);
+
+        // Confirm delete.
+        await tester.tap(find.byKey(const Key('confirm_delete_button')));
+        await tester.pumpAndSettle();
+
+        // Warehouse A is gone; Warehouse B is now Default and its delete button is disabled.
+        expect(find.text('仓库 A'), findsNothing);
+        expect(find.text('仓库 B'), findsOneWidget);
+        final deleteBBtn = find.byKey(
+          const Key('mobile_settings_delete_${WarehouseIds.warehouseB}'),
+        );
+        expect(deleteBBtn, findsOneWidget);
+        expect(tester.widget<IconButton>(deleteBBtn).onPressed, isNull);
+
+        // Pop back to main screen -> automatically switches to Warehouse B and shows B900.
+        await tester.tap(find.byKey(const Key('mobile_settings_back_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('仓库 B'), findsOneWidget);
+        expect(find.text('B900'), findsOneWidget);
+        expect(find.text('A100'), findsNothing);
+      },
+    );
+  });
+
+  group('MobileInventoryScreen top-bar one-tap LAN sync and overflow entry',
+      () {
+    HttpOverrides? previousHttpOverrides;
+
+    setUp(() {
+      previousHttpOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+    });
+
+    tearDown(() {
+      HttpOverrides.global = previousHttpOverrides;
+    });
+
+    testWidgets(
+      'unpaired Android tapping top-bar sync icon opens LanSyncPage directly',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final clock = FakeClock(DateTime.utc(2026, 12, 15));
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: clock,
+        );
+        final lanSyncService = LanSyncService(
+          db: db,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/unpaired_peers.json',
+            platformIO: _InMemoryPeerIO(),
+          ),
+          clock: clock,
+          discoveryTransport: _NoopDiscoveryTransport(),
+        );
+        addTearDown(lanSyncService.dispose);
+
+        await _pumpMobileScreen(
+          tester,
+          service: service,
+          lanSyncService: lanSyncService,
+        );
+
+        await tester.tap(find.byKey(const Key('mobile_lan_sync_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LanSyncPage), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'paired Android tapping top-bar sync icon directly triggers one-tap sync, refreshes inventory, and shows completion toast',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-pc-1',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+        await dbHost.listWarehouses();
+        await dbClient.listWarehouses();
+
+        final inventoryHost = InventoryService(
+          db: dbHost,
+          deviceId: 'host-pc-1',
+          clock: clockHost,
+        );
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-pc-1',
+          deviceName: 'Windows-PC',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/host_peers.json',
+            platformIO: _InMemoryPeerIO(),
+          ),
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: _NoopDiscoveryTransport(),
+        );
+        final clientSync = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/client_peers.json',
+            platformIO: _InMemoryPeerIO(),
+          ),
+          clock: clockClient,
+          discoveryTransport: _NoopDiscoveryTransport(),
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync.dispose);
+
+        // Pair once beforehand so Android has a remembered peer.
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
+
+        // Add new stock on host after initial pairing.
+        clockHost.advance(const Duration(minutes: 1));
+        await inventoryHost.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'SYNC-888',
+          color: '黑色',
+          size: 'L',
+          quantity: 14,
+        );
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          lanSyncService: clientSync,
+        );
+        expect(find.text('SYNC-888'), findsNothing);
+
+        // Tap top-bar sync icon -> directly syncs without opening LanSyncPage.
+        await tester.runAsync(() async {
+          await tester.tap(find.byKey(const Key('mobile_lan_sync_button')));
+          final deadline = DateTime.now().add(const Duration(seconds: 4));
+          while (find.text('SYNC-888').evaluate().isEmpty &&
+              DateTime.now().isBefore(deadline)) {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            await tester.pump();
+          }
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LanSyncPage), findsNothing);
+        expect(find.text('SYNC-888'), findsOneWidget);
+        expect(find.textContaining('同步完成：发送'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'paired Android one-tap sync failure shows localized error with quick action to open LanSyncPage',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-pc-err',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+        await dbHost.listWarehouses();
+        await dbClient.listWarehouses();
+
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-pc-err',
+          deviceName: 'Windows-PC',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/host_err_peers.json',
+            platformIO: _InMemoryPeerIO(),
+          ),
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: _NoopDiscoveryTransport(),
+        );
+        final clientSync = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/client_err_peers.json',
+            platformIO: _InMemoryPeerIO(),
+          ),
+          clock: clockClient,
+          discoveryTransport: _NoopDiscoveryTransport(),
+          discoveryTimeout: const Duration(milliseconds: 100),
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync.dispose);
+
+        // Pair once, then stop host so reconnect fails cleanly.
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
+        await tester.runAsync(() => hostSync.stopHost());
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          lanSyncService: clientSync,
+        );
+
+        await tester.runAsync(() async {
+          await tester.tap(find.byKey(const Key('mobile_lan_sync_button')));
+          final deadline = DateTime.now().add(const Duration(seconds: 4));
+          while (find.text('打开同步页').evaluate().isEmpty &&
+              DateTime.now().isBefore(deadline)) {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            await tester.pump();
+          }
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('无法连接到对方同步服务'), findsOneWidget);
+        expect(find.text('打开同步页'), findsOneWidget);
+
+        // Tapping the quick action opens the full LanSyncPage.
+        await tester.tap(find.text('打开同步页'));
+        await tester.pumpAndSettle();
+        expect(find.byType(LanSyncPage), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'overflow menu includes "局域网同步管理" to open LanSyncPage at any time',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final clock = FakeClock(DateTime.utc(2026, 12, 15));
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: clock,
+        );
+        final lanSyncService = LanSyncService(
+          db: db,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/menu_peers.json',
+            platformIO: _InMemoryPeerIO(),
+          ),
+          clock: clock,
+          discoveryTransport: _NoopDiscoveryTransport(),
+        );
+        addTearDown(lanSyncService.dispose);
+
+        await _pumpMobileScreen(
+          tester,
+          service: service,
+          lanSyncService: lanSyncService,
+        );
+
+        await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('mobile_menu_lan_sync_management')),
+          findsOneWidget,
+        );
+        expect(find.text('局域网同步管理'), findsOneWidget);
+
+        await tester.tap(find.text('局域网同步管理'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LanSyncPage), findsOneWidget);
+      },
+    );
+  });
+}
+
+class _InMemoryPeerIO extends FakePlatformIO {
+  final Map<String, String> _files = {};
+
+  @override
+  Future<bool> fileExists(String path) async => _files.containsKey(path);
+
+  @override
+  Future<void> ensureDirectory(String path) async {}
+
+  @override
+  Future<bool> isDirectoryWritable(String path) async => true;
+
+  @override
+  Future<String?> readTextFile(String path) async => _files[path];
+
+  @override
+  Future<void> writeTextFileAtomic(String path, String content) async {
+    _files[path] = content;
+  }
+}
+
+class _NoopDiscoveryTransport implements LanDiscoveryTransport {
+  @override
+  Future<void> startResponder({required LanDiscoveryHostInfo hostInfo}) async {}
+
+  @override
+  Future<void> stopResponder() async {}
+
+  @override
+  Future<LanDiscoveryAnnouncement?> discoverPeer({
+    required String targetDeviceId,
+    required Duration timeout,
+  }) async {
+    return null;
+  }
 }

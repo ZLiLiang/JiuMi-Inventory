@@ -1,12 +1,14 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jiumi_inventory/app/app.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
+import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
 import 'package:jiumi_inventory/features/windows_inventory/windows_inventory_screen.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
@@ -126,29 +128,25 @@ void main() {
 
   testWidgets('host tab displays QR code, IP, port, 6-digit pair code and refreshes code',
       (tester) async {
-    await tester.pumpWidget(
-      _wrapWithApp(
-        LanSyncPage(
-          lanSyncService: hostSyncService,
-          enableQrScanner: false,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    // Windows mode hides QR scanner button.
-    expect(find.byKey(const Key('lan_sync_scan_qr_button')), findsNothing);
-
-    // Switch to Host tab.
-    await tester.tap(find.text('作为被连接端'));
-    await tester.pumpAndSettle();
-
     await tester.runAsync(() async {
-      await tester.tap(find.byKey(const Key('lan_sync_start_host_button')));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await tester.pumpWidget(
+        _wrapWithApp(
+          LanSyncPage(
+            lanSyncService: hostSyncService,
+            enableQrScanner: false,
+          ),
+        ),
+      );
+      final deadline = DateTime.now().add(const Duration(seconds: 4));
+      while (!hostSyncService.isHosting && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await tester.pump();
+      }
     });
     await tester.pumpAndSettle();
 
+    // Windows mode defaults directly to the Host tab (hides QR scanner) and auto-starts host.
+    expect(find.byKey(const Key('lan_sync_scan_qr_button')), findsNothing);
     expect(find.byKey(const Key('lan_sync_host_qr')), findsOneWidget);
     expect(find.text('127.0.0.1'), findsOneWidget);
     expect(find.text('Windows-收银台'), findsOneWidget);
@@ -311,7 +309,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('局域网同步'));
+    await tester.runAsync(() async {
+      await tester.tap(find.text('局域网同步'));
+      await tester.pump();
+      final deadline = DateTime.now().add(const Duration(seconds: 4));
+      while (!clientSyncService.isHosting && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+
+    // Windows defaults to Host tab; switch to Connect tab for manual client sync.
+    await tester.tap(find.text('连接另一端'));
     await tester.pumpAndSettle();
 
     await tester.enterText(
@@ -378,5 +388,280 @@ void main() {
       ),
     );
     expect(invClient!.single.style.itemCode, '5511');
+  });
+
+  testWidgets(
+      'Windows LanSyncPage defaults to Host tab showing live background status and keeps host running after closing',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await inventoryHost.registerStock(
+      warehouseId: WarehouseIds.warehouseA,
+      itemCode: '8822',
+      color: '藏青',
+      size: 'M',
+      quantity: 15,
+    );
+    final session = await tester.runAsync(() => hostSyncService.startHost());
+
+    await tester.pumpWidget(
+      _wrapWithApp(
+        WindowsInventoryScreen(
+          inventoryService: inventoryHost,
+          storageMode: StorageMode.windowsInstalled,
+          deviceId: 'host-device-1',
+          lanSyncService: hostSyncService,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.runAsync(() async {
+      await tester.tap(find.text('局域网同步'));
+      await tester.pump();
+      final deadline = DateTime.now().add(const Duration(seconds: 4));
+      while (!clientSyncService.isHosting && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+
+    // Immediately shows Host / QR tab with live running background status.
+    expect(find.byKey(const Key('lan_sync_host_qr')), findsOneWidget);
+    expect(find.text('后台同步服务运行中（仅限局域网，关闭此页后保持运行）'), findsOneWidget);
+    expect(find.text('127.0.0.1'), findsOneWidget);
+    expect(find.text('${session!.port}'), findsOneWidget);
+
+    // Navigate back to Windows main screen.
+    await tester.tap(find.byKey(const Key('lan_sync_back_button')));
+    await tester.pumpAndSettle();
+
+    // Host must remain running and continue accepting sync requests.
+    expect(hostSyncService.isHosting, isTrue);
+    final summary = await tester.runAsync(
+      () => clientSyncService.syncWithPairCode(
+        host: session.host,
+        port: session.port,
+        pairCode: session.pairCode,
+      ),
+    );
+    expect(summary!.receivedCount, greaterThan(0));
+  });
+
+  testWidgets(
+      'Windows app bootstrap automatically starts LAN Sync host in the background without opening LanSyncPage',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await inventoryHost.registerStock(
+      warehouseId: WarehouseIds.warehouseA,
+      itemCode: '3030',
+      color: '墨绿',
+      size: 'L',
+      quantity: 4,
+    );
+
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        JiuMiInventoryApp(
+          targetPlatformOverride: TargetPlatform.windows,
+          sessionFuture: Future.value(
+            AppSession(
+              database: dbHost,
+              storageMode: StorageMode.windowsInstalled,
+              deviceId: 'host-device-1',
+              clock: clockHost,
+              lanSyncService: hostSyncService,
+            ),
+          ),
+        ),
+      );
+      final deadline = DateTime.now().add(const Duration(seconds: 4));
+      while ((!hostSyncService.isHosting ||
+              find.text('3030').evaluate().isEmpty) &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await tester.pump();
+      }
+    });
+    await tester.pump();
+
+    expect(find.byType(WindowsInventoryScreen), findsOneWidget);
+    expect(hostSyncService.isHosting, isTrue);
+
+    final session = hostSyncService.currentHostSession!;
+    final summary = await tester.runAsync(
+      () => clientSyncService.syncWithPairCode(
+        host: session.host,
+        port: session.port,
+        pairCode: session.pairCode,
+      ),
+    );
+    expect(summary!.receivedCount, greaterThan(0));
+  });
+
+  testWidgets(
+      'Windows app bootstrap handles offline local network non-fatally without blocking startup',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final offlineSyncService = LanSyncService(
+      db: dbHost,
+      deviceId: 'host-device-1',
+      deviceName: 'Windows-离线',
+      peerStore: SyncPeerStore(
+        filePath: '/mem/offline_sync_peers.json',
+        platformIO: _MemoryPlatformIO(),
+      ),
+      clock: clockHost,
+      localIpResolver: () async => null,
+    );
+    addTearDown(offlineSyncService.dispose);
+
+    await tester.pumpWidget(
+      JiuMiInventoryApp(
+        targetPlatformOverride: TargetPlatform.windows,
+        sessionFuture: Future.value(
+          AppSession(
+            database: dbHost,
+            storageMode: StorageMode.windowsInstalled,
+            deviceId: 'host-device-1',
+            clock: clockHost,
+            lanSyncService: offlineSyncService,
+          ),
+        ),
+      ),
+    );
+
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.byType(WindowsInventoryScreen), findsOneWidget);
+    expect(find.text('仓库 A'), findsOneWidget);
+    expect(offlineSyncService.isHosting, isFalse);
+  });
+
+  testWidgets(
+      'Android app bootstrap does not auto-start LAN Sync host in the background',
+      (tester) async {
+    await tester.pumpWidget(
+      JiuMiInventoryApp(
+        targetPlatformOverride: TargetPlatform.android,
+        sessionFuture: Future.value(
+          AppSession(
+            database: dbClient,
+            storageMode: StorageMode.androidPrivate,
+            deviceId: 'client-device-2',
+            clock: clockClient,
+            lanSyncService: clientSyncService,
+          ),
+        ),
+      ),
+    );
+
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MobileInventoryScreen), findsOneWidget);
+    expect(clientSyncService.isHosting, isFalse);
+  });
+
+  testWidgets(
+      'Windows LanSyncPage auto-retries startHost on open when host was not running after offline launch',
+      (tester) async {
+    var online = false;
+    final recoveringSyncService = LanSyncService(
+      db: dbHost,
+      deviceId: 'host-device-1',
+      deviceName: 'Windows-恢复上线',
+      peerStore: SyncPeerStore(
+        filePath: '/mem/recovering_sync_peers.json',
+        platformIO: _MemoryPlatformIO(),
+      ),
+      clock: clockHost,
+      hostBindAddress: InternetAddress.loopbackIPv4,
+      localIpResolver: () async => online ? '127.0.0.1' : null,
+    );
+    addTearDown(recoveringSyncService.dispose);
+
+    // Simulate offline launch: auto-start fails non-fatally.
+    expect(recoveringSyncService.currentHostSession, isNull);
+
+    // Network comes back online before user opens LanSyncPage.
+    online = true;
+
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        _wrapWithApp(
+          LanSyncPage(
+            lanSyncService: recoveringSyncService,
+            enableQrScanner: false,
+            defaultToHostTab: true,
+            stopHostOnDispose: false,
+          ),
+        ),
+      );
+      final deadline = DateTime.now().add(const Duration(seconds: 4));
+      while (!recoveringSyncService.isHosting &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+
+    expect(recoveringSyncService.isHosting, isTrue);
+    expect(find.byKey(const Key('lan_sync_host_qr')), findsOneWidget);
+    expect(find.text('127.0.0.1'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Windows LanSyncPage auto-retry shows non-fatal error state when still offline',
+      (tester) async {
+    final offlineSyncService = LanSyncService(
+      db: dbHost,
+      deviceId: 'host-device-1',
+      deviceName: 'Windows-持续离线',
+      peerStore: SyncPeerStore(
+        filePath: '/mem/still_offline_sync_peers.json',
+        platformIO: _MemoryPlatformIO(),
+      ),
+      clock: clockHost,
+      localIpResolver: () async => null,
+    );
+    addTearDown(offlineSyncService.dispose);
+
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        _wrapWithApp(
+          LanSyncPage(
+            lanSyncService: offlineSyncService,
+            enableQrScanner: false,
+            defaultToHostTab: true,
+            stopHostOnDispose: false,
+          ),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pumpAndSettle();
+
+    expect(offlineSyncService.isHosting, isFalse);
+    expect(find.byKey(const Key('lan_sync_start_host_button')), findsOneWidget);
+    expect(find.byType(DialogErrorBanner), findsOneWidget);
   });
 }

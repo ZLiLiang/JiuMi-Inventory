@@ -4,6 +4,7 @@ import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/features/about/about_page.dart';
 import 'package:jiumi_inventory/features/backup/backup_restore_page.dart';
+import 'package:jiumi_inventory/features/shared/warehouse_actions.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
@@ -62,6 +63,19 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
     widget.onWarehousesChanged?.call();
   }
 
+  Future<void> _addWarehouse() async {
+    final created = await showCreateWarehouseDialog(
+      context: context,
+      inventoryService: widget.inventoryService,
+    );
+    if (created != null) {
+      await _reloadWarehouses();
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
+      showAppToast(context, l10n.warehouseCreatedSnack(created.name));
+    }
+  }
+
   Future<void> _renameWarehouse(Warehouse warehouse) async {
     final renamed = await showDialog<bool>(
       context: context,
@@ -80,6 +94,27 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
     try {
       await widget.inventoryService.setDefaultWarehouse(warehouse.id);
       await _reloadWarehouses();
+    } catch (error) {
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
+      setState(() => _errorMessage = l10n.localizeInventoryError(error));
+    }
+  }
+
+  Future<void> _deleteWarehouse(Warehouse warehouse) async {
+    setState(() => _errorMessage = null);
+    try {
+      final deleted = await confirmAndSoftDeleteWarehouse(
+        context: context,
+        inventoryService: widget.inventoryService,
+        warehouse: warehouse,
+      );
+      if (!deleted || !mounted) return;
+
+      await _reloadWarehouses();
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
+      showAppToast(context, l10n.warehouseDeletedSnack(warehouse.name));
     } catch (error) {
       if (!mounted) return;
       final l10n = AppLocalizations.of(context)!;
@@ -160,8 +195,45 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                       warehouse: _warehouses[i],
                       onRename: () => _renameWarehouse(_warehouses[i]),
                       onSetDefault: () => _setDefaultWarehouse(_warehouses[i]),
+                      onDelete: _warehouses.length > 1
+                          ? () => _deleteWarehouse(_warehouses[i])
+                          : null,
                     ),
                   ],
+                  Divider(
+                    height: 1,
+                    indent: 16,
+                    endIndent: 16,
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+                  ),
+                  InkWell(
+                    key: const Key('mobile_settings_add_warehouse_button'),
+                    onTap: _addWarehouse,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.add,
+                            size: 20,
+                            color: colorScheme.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            l10n.addWarehouseButton,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -299,11 +371,13 @@ class _WarehouseSettingsRow extends StatelessWidget {
     required this.warehouse,
     required this.onRename,
     required this.onSetDefault,
+    required this.onDelete,
   });
 
   final Warehouse warehouse;
   final VoidCallback onRename;
   final VoidCallback onSetDefault;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -362,6 +436,20 @@ class _WarehouseSettingsRow extends StatelessWidget {
             onPressed: onRename,
             tooltip: l10n.renameWarehouseTooltip,
             icon: const Icon(Icons.edit_outlined, size: 20),
+            constraints: const BoxConstraints(
+              minWidth: 48,
+              minHeight: 48,
+            ),
+          ),
+          IconButton(
+            key: Key('mobile_settings_delete_${warehouse.id}'),
+            onPressed: onDelete,
+            tooltip: l10n.deleteWarehouseTooltip,
+            icon: Icon(
+              Icons.delete_outline,
+              size: 20,
+              color: onDelete != null ? colorScheme.error : null,
+            ),
             constraints: const BoxConstraints(
               minWidth: 48,
               minHeight: 48,

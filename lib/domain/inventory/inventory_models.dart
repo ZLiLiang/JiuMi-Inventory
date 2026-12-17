@@ -88,3 +88,19 @@ class SkuQuantityChangeResult {
   final int delta;
   final bool movementRecorded;
 }
+
+/// Impact summary shown in the secondary confirmation dialog before Soft Deleting
+/// a Warehouse.
+class WarehouseDeleteSummary {
+  const WarehouseDeleteSummary({
+    required this.warehouseId,
+    required this.warehouseName,
+    required this.activeStyleCount,
+    required this.totalOnHandQuantity,
+  });
+
+  final String warehouseId;
+  final String warehouseName;
+  final int activeStyleCount;
+  final int totalOnHandQuantity;
+}

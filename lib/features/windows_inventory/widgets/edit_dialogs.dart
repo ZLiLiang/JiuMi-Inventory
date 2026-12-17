@@ -260,3 +260,96 @@ class _InventoryFormDialogState extends State<_InventoryFormDialog> {
     );
   }
 }
+
+class CreateWarehouseDialog extends StatefulWidget {
+  const CreateWarehouseDialog({
+    super.key,
+    required this.inventoryService,
+  });
+
+  final InventoryService inventoryService;
+
+  @override
+  State<CreateWarehouseDialog> createState() => _CreateWarehouseDialogState();
+}
+
+class _CreateWarehouseDialogState extends State<CreateWarehouseDialog> {
+  final TextEditingController _nameController = TextEditingController();
+  bool _isSaving = false;
+  String? _errorMessage;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_isSaving) return;
+    setState(() {
+      _isSaving = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final created = await widget.inventoryService.createWarehouse(
+        name: _nameController.text,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(created);
+    } catch (error) {
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
+      setState(() {
+        _isSaving = false;
+        _errorMessage = l10n.localizeInventoryError(error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
+    return AlertDialog(
+      title: Text(l10n.addWarehouseDialogTitle),
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_errorMessage != null) ...[
+              DialogErrorBanner(message: _errorMessage!),
+              const SizedBox(height: 12),
+            ],
+            TextField(
+              key: const Key('create_warehouse_field'),
+              controller: _nameController,
+              autofocus: true,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _save(),
+              decoration: InputDecoration(
+                labelText: '${l10n.warehouseNameLabel} *',
+                hintText: l10n.addWarehouseNameHint,
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.of(context).pop(null),
+          child: Text(l10n.cancelButton),
+        ),
+        FilledButton(
+          key: const Key('create_warehouse_save_button'),
+          onPressed: _isSaving ? null : _save,
+          child: Text(l10n.saveButton),
+        ),
+      ],
+    );
+  }
+}

@@ -85,6 +85,17 @@ class $WarehousesTable extends Warehouses
         type: DriftSqlType.string,
         requiredDuringInsert: true,
       );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<int> deletedAt = GeneratedColumn<int>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -94,6 +105,7 @@ class $WarehousesTable extends Warehouses
     createdAt,
     updatedAt,
     updatedByDeviceId,
+    deletedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -161,6 +173,12 @@ class $WarehousesTable extends Warehouses
     } else if (isInserting) {
       context.missing(_updatedByDeviceIdMeta);
     }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -198,6 +216,10 @@ class $WarehousesTable extends Warehouses
         DriftSqlType.string,
         data['${effectivePrefix}updated_by_device_id'],
       )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}deleted_at'],
+      ),
     );
   }
 
@@ -215,6 +237,7 @@ class Warehouse extends DataClass implements Insertable<Warehouse> {
   final int createdAt;
   final int updatedAt;
   final String updatedByDeviceId;
+  final int? deletedAt;
   const Warehouse({
     required this.id,
     required this.name,
@@ -223,6 +246,7 @@ class Warehouse extends DataClass implements Insertable<Warehouse> {
     required this.createdAt,
     required this.updatedAt,
     required this.updatedByDeviceId,
+    this.deletedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -234,6 +258,9 @@ class Warehouse extends DataClass implements Insertable<Warehouse> {
     map['created_at'] = Variable<int>(createdAt);
     map['updated_at'] = Variable<int>(updatedAt);
     map['updated_by_device_id'] = Variable<String>(updatedByDeviceId);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<int>(deletedAt);
+    }
     return map;
   }
 
@@ -246,6 +273,9 @@ class Warehouse extends DataClass implements Insertable<Warehouse> {
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       updatedByDeviceId: Value(updatedByDeviceId),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
     );
   }
 
@@ -262,6 +292,7 @@ class Warehouse extends DataClass implements Insertable<Warehouse> {
       createdAt: serializer.fromJson<int>(json['createdAt']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
       updatedByDeviceId: serializer.fromJson<String>(json['updatedByDeviceId']),
+      deletedAt: serializer.fromJson<int?>(json['deletedAt']),
     );
   }
   @override
@@ -275,6 +306,7 @@ class Warehouse extends DataClass implements Insertable<Warehouse> {
       'createdAt': serializer.toJson<int>(createdAt),
       'updatedAt': serializer.toJson<int>(updatedAt),
       'updatedByDeviceId': serializer.toJson<String>(updatedByDeviceId),
+      'deletedAt': serializer.toJson<int?>(deletedAt),
     };
   }
 
@@ -286,6 +318,7 @@ class Warehouse extends DataClass implements Insertable<Warehouse> {
     int? createdAt,
     int? updatedAt,
     String? updatedByDeviceId,
+    Value<int?> deletedAt = const Value.absent(),
   }) => Warehouse(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -294,6 +327,7 @@ class Warehouse extends DataClass implements Insertable<Warehouse> {
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     updatedByDeviceId: updatedByDeviceId ?? this.updatedByDeviceId,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
   );
   Warehouse copyWithCompanion(WarehousesCompanion data) {
     return Warehouse(
@@ -306,6 +340,7 @@ class Warehouse extends DataClass implements Insertable<Warehouse> {
       updatedByDeviceId: data.updatedByDeviceId.present
           ? data.updatedByDeviceId.value
           : this.updatedByDeviceId,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
     );
   }
 
@@ -318,7 +353,8 @@ class Warehouse extends DataClass implements Insertable<Warehouse> {
           ..write('isDefault: $isDefault, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
-          ..write('updatedByDeviceId: $updatedByDeviceId')
+          ..write('updatedByDeviceId: $updatedByDeviceId, ')
+          ..write('deletedAt: $deletedAt')
           ..write(')'))
         .toString();
   }
@@ -332,6 +368,7 @@ class Warehouse extends DataClass implements Insertable<Warehouse> {
     createdAt,
     updatedAt,
     updatedByDeviceId,
+    deletedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -343,7 +380,8 @@ class Warehouse extends DataClass implements Insertable<Warehouse> {
           other.isDefault == this.isDefault &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
-          other.updatedByDeviceId == this.updatedByDeviceId);
+          other.updatedByDeviceId == this.updatedByDeviceId &&
+          other.deletedAt == this.deletedAt);
 }
 
 class WarehousesCompanion extends UpdateCompanion<Warehouse> {
@@ -354,6 +392,7 @@ class WarehousesCompanion extends UpdateCompanion<Warehouse> {
   final Value<int> createdAt;
   final Value<int> updatedAt;
   final Value<String> updatedByDeviceId;
+  final Value<int?> deletedAt;
   final Value<int> rowid;
   const WarehousesCompanion({
     this.id = const Value.absent(),
@@ -363,6 +402,7 @@ class WarehousesCompanion extends UpdateCompanion<Warehouse> {
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.updatedByDeviceId = const Value.absent(),
+    this.deletedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   WarehousesCompanion.insert({
@@ -373,6 +413,7 @@ class WarehousesCompanion extends UpdateCompanion<Warehouse> {
     required int createdAt,
     required int updatedAt,
     required String updatedByDeviceId,
+    this.deletedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -388,6 +429,7 @@ class WarehousesCompanion extends UpdateCompanion<Warehouse> {
     Expression<int>? createdAt,
     Expression<int>? updatedAt,
     Expression<String>? updatedByDeviceId,
+    Expression<int>? deletedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -398,6 +440,7 @@ class WarehousesCompanion extends UpdateCompanion<Warehouse> {
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (updatedByDeviceId != null) 'updated_by_device_id': updatedByDeviceId,
+      if (deletedAt != null) 'deleted_at': deletedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -410,6 +453,7 @@ class WarehousesCompanion extends UpdateCompanion<Warehouse> {
     Value<int>? createdAt,
     Value<int>? updatedAt,
     Value<String>? updatedByDeviceId,
+    Value<int?>? deletedAt,
     Value<int>? rowid,
   }) {
     return WarehousesCompanion(
@@ -420,6 +464,7 @@ class WarehousesCompanion extends UpdateCompanion<Warehouse> {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       updatedByDeviceId: updatedByDeviceId ?? this.updatedByDeviceId,
+      deletedAt: deletedAt ?? this.deletedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -448,6 +493,9 @@ class WarehousesCompanion extends UpdateCompanion<Warehouse> {
     if (updatedByDeviceId.present) {
       map['updated_by_device_id'] = Variable<String>(updatedByDeviceId.value);
     }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<int>(deletedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -464,6 +512,7 @@ class WarehousesCompanion extends UpdateCompanion<Warehouse> {
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('updatedByDeviceId: $updatedByDeviceId, ')
+          ..write('deletedAt: $deletedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2050,6 +2099,7 @@ typedef $$WarehousesTableCreateCompanionBuilder = WarehousesCompanion Function({
   required int createdAt,
   required int updatedAt,
   required String updatedByDeviceId,
+  Value<int?> deletedAt,
   Value<int> rowid,
 });
 typedef $$WarehousesTableUpdateCompanionBuilder = WarehousesCompanion Function({
@@ -2060,6 +2110,7 @@ typedef $$WarehousesTableUpdateCompanionBuilder = WarehousesCompanion Function({
   Value<int> createdAt,
   Value<int> updatedAt,
   Value<String> updatedByDeviceId,
+  Value<int?> deletedAt,
   Value<int> rowid,
 });
 
@@ -2128,6 +2179,11 @@ class $$WarehousesTableFilterComposer
 
   ColumnFilters<String> get updatedByDeviceId => $composableBuilder(
     column: $table.updatedByDeviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2200,6 +2256,11 @@ class $$WarehousesTableOrderingComposer
     column: $table.updatedByDeviceId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$WarehousesTableAnnotationComposer
@@ -2233,6 +2294,9 @@ class $$WarehousesTableAnnotationComposer
     column: $table.updatedByDeviceId,
     builder: (column) => column,
   );
+
+  GeneratedColumn<int> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
 
   Expression<T> stylesRefs<T extends Object>(
     Expression<T> Function($$StylesTableAnnotationComposer a) f,
@@ -2295,6 +2359,7 @@ class $$WarehousesTableTableManager
                 Value<int> createdAt = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
                 Value<String> updatedByDeviceId = const Value.absent(),
+                Value<int?> deletedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => WarehousesCompanion(
                 id: id,
@@ -2304,6 +2369,7 @@ class $$WarehousesTableTableManager
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 updatedByDeviceId: updatedByDeviceId,
+                deletedAt: deletedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2315,6 +2381,7 @@ class $$WarehousesTableTableManager
                 required int createdAt,
                 required int updatedAt,
                 required String updatedByDeviceId,
+                Value<int?> deletedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => WarehousesCompanion.insert(
                 id: id,
@@ -2324,6 +2391,7 @@ class $$WarehousesTableTableManager
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 updatedByDeviceId: updatedByDeviceId,
+                deletedAt: deletedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
