@@ -1736,6 +1736,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'打开同步页'**
   String get lanSyncOpenPageAction;
+
+  /// No description provided for @lanSyncIncomingAppliedSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已接收来自 {deviceName} 的同步'**
+  String lanSyncIncomingAppliedSnack(String deviceName);
+
+  /// No description provided for @lanSyncAutoSyncedSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已自动同步来自 {deviceName} 的更新'**
+  String lanSyncAutoSyncedSnack(String deviceName);
 }
 
 class _AppLocalizationsDelegate

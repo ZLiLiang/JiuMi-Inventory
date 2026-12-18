@@ -3,9 +3,7 @@ import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
-enum _StyleCardAction { addToStyle, editStyle, deleteStyle }
-
-enum _SkuRowAction { edit, delete }
+enum _StyleCardAction { addToStyle, editStyle }
 
 class MobileStyleCard extends StatelessWidget {
   const MobileStyleCard({
@@ -152,8 +150,6 @@ class MobileStyleCard extends StatelessWidget {
                         onAddToStyle?.call();
                       case _StyleCardAction.editStyle:
                         onEditStyle?.call();
-                      case _StyleCardAction.deleteStyle:
-                        onDeleteStyle?.call();
                     }
                   },
                   itemBuilder: (context) => [
@@ -178,25 +174,6 @@ class MobileStyleCard extends StatelessWidget {
                             const Icon(Icons.edit_outlined, size: 18),
                             const SizedBox(width: 10),
                             Text(l10n.editStyleTooltip),
-                          ],
-                        ),
-                      ),
-                    if (onDeleteStyle != null)
-                      PopupMenuItem(
-                        key: Key('mobile_style_delete_${style.id}'),
-                        value: _StyleCardAction.deleteStyle,
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.delete_outline,
-                              size: 18,
-                              color: colorScheme.error,
-                            ),
-                            const SizedBox(width: 10),
-                            Text(
-                              l10n.deleteStyleTooltip,
-                              style: TextStyle(color: colorScheme.error),
-                            ),
                           ],
                         ),
                       ),
@@ -362,67 +339,6 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
     }
   }
 
-  Future<void> _openSkuActionsSheet() async {
-    if (widget.onEdit == null && widget.onDelete == null) return;
-    final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final sku = widget.skuEntry.sku;
-
-    final action = await showModalBottomSheet<_SkuRowAction>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(
-                '${sku.color} · ${sku.size}',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            if (widget.onEdit != null)
-              ListTile(
-                key: Key('mobile_sku_edit_${sku.id}'),
-                leading: const Icon(Icons.edit_outlined),
-                title: Text(l10n.editSkuTooltip),
-                minTileHeight: 52,
-                onTap: () => Navigator.of(context).pop(_SkuRowAction.edit),
-              ),
-            if (widget.onDelete != null)
-              ListTile(
-                key: Key('mobile_sku_delete_${sku.id}'),
-                leading: Icon(Icons.delete_outline, color: colorScheme.error),
-                title: Text(
-                  l10n.deleteSkuTooltip,
-                  style: TextStyle(color: colorScheme.error),
-                ),
-                minTileHeight: 52,
-                onTap: () => Navigator.of(context).pop(_SkuRowAction.delete),
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
-
-    if (!mounted) return;
-    switch (action) {
-      case _SkuRowAction.edit:
-        widget.onEdit?.call(widget.skuEntry);
-      case _SkuRowAction.delete:
-        widget.onDelete?.call(widget.skuEntry);
-      case null:
-        break;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -444,7 +360,9 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
             child: InkWell(
               key: Key('mobile_sku_label_${sku.id}'),
               borderRadius: BorderRadius.circular(10),
-              onTap: _openSkuActionsSheet,
+              onTap: widget.isDeleteMode || widget.onEdit == null
+                  ? null
+                  : () => widget.onEdit!(widget.skuEntry),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
                 child: Padding(

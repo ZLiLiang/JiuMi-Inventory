@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
@@ -31,6 +32,7 @@ class MobileInventoryScreen extends StatefulWidget {
     required this.deviceId,
     this.appBuildInfo = AppBuildInfo.current,
     this.schemaVersion = AppDatabase.currentSchemaVersion,
+    this.clock = const SystemClock(),
     this.lanSyncService,
     this.exportService,
     this.backupRestoreService,
@@ -45,6 +47,7 @@ class MobileInventoryScreen extends StatefulWidget {
   final String deviceId;
   final AppBuildInfo appBuildInfo;
   final int schemaVersion;
+  final Clock clock;
   final LanSyncService? lanSyncService;
   final ExportService? exportService;
   final BackupRestoreService? backupRestoreService;
@@ -57,7 +60,10 @@ class MobileInventoryScreen extends StatefulWidget {
   State<MobileInventoryScreen> createState() => _MobileInventoryScreenState();
 }
 
-class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
+class _MobileInventoryScreenState extends State<MobileInventoryScreen>
+    with WidgetsBindingObserver {
+  static const Duration _autoSyncCooldown = Duration(seconds: 5);
+
   final TextEditingController _searchController = TextEditingController();
 
   List<Warehouse> _warehouses = const [];
@@ -68,6 +74,8 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
   int _refreshRequestSeq = 0;
   bool _isDeleteMode = false;
   bool _isQuickSyncing = false;
+  bool _isSyncInFlight = false;
+  DateTime? _lastAutoSyncAt;
 
   void _toggleDeleteMode() {
     setState(() {
@@ -78,13 +86,22 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadInitial();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_runSilentAutoSync());
+    }
   }
 
   Warehouse? get _activeWarehouse {
@@ -114,6 +131,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
         _isLoading = false;
         _loadError = null;
       });
+      unawaited(_runSilentAutoSync());
     } catch (error) {
       if (!mounted || seq != _refreshRequestSeq) return;
       setState(() {
@@ -123,9 +141,12 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
     }
   }
 
-  Future<void> _refreshInventory({bool reloadWarehouses = false}) async {
+  Future<bool> _refreshInventory({
+    bool reloadWarehouses = false,
+    bool suppressErrors = false,
+  }) async {
     final activeId = _activeWarehouseId;
-    if (activeId == null && !reloadWarehouses) return;
+    if (activeId == null && !reloadWarehouses) return false;
     final seq = ++_refreshRequestSeq;
     final query = _searchController.text;
 
@@ -135,7 +156,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
           : _warehouses;
       final resolvedActiveId = resolveActiveWarehouseId(warehouses, activeId);
       if (resolvedActiveId == null) {
-        if (!mounted || seq != _refreshRequestSeq) return;
+        if (!mounted || seq != _refreshRequestSeq) return false;
         setState(() {
           if (_activeWarehouseId != null) {
             _isDeleteMode = false;
@@ -143,16 +164,17 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
           _warehouses = warehouses;
           _activeWarehouseId = null;
           _styles = const [];
+          _isLoading = false;
           _loadError = null;
         });
-        return;
+        return true;
       }
 
       final styles = await widget.inventoryService.listWarehouseInventory(
         warehouseId: resolvedActiveId,
         query: query,
       );
-      if (!mounted || seq != _refreshRequestSeq) return;
+      if (!mounted || seq != _refreshRequestSeq) return false;
       setState(() {
         if (resolvedActiveId != _activeWarehouseId) {
           _isDeleteMode = false;
@@ -160,11 +182,16 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
         _warehouses = warehouses;
         _activeWarehouseId = resolvedActiveId;
         _styles = styles;
+        _isLoading = false;
         _loadError = null;
       });
+      return true;
     } catch (error) {
-      if (!mounted || seq != _refreshRequestSeq) return;
-      _showErrorSnackBar(error);
+      if (!mounted || seq != _refreshRequestSeq) return false;
+      if (!suppressErrors) {
+        _showErrorSnackBar(error);
+      }
+      return false;
     }
   }
 
@@ -337,12 +364,54 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
     );
   }
 
+  Future<void> _runSilentAutoSync() async {
+    final service = widget.lanSyncService;
+    if (service == null || _isSyncInFlight || !mounted) return;
+
+    final now = widget.clock.nowUtc();
+    final lastAttempt = _lastAutoSyncAt;
+    if (lastAttempt != null && now.difference(lastAttempt) < _autoSyncCooldown) {
+      return;
+    }
+
+    _isSyncInFlight = true;
+    var attemptedPeerSync = false;
+    try {
+      final peers = await service.listRememberedPeers();
+      if (!mounted || peers.isEmpty) return;
+
+      attemptedPeerSync = true;
+      _lastAutoSyncAt = widget.clock.nowUtc();
+      final summary = await service.syncWithPeer(peers.first);
+      if (!mounted) return;
+      if (summary.receivedCount > 0) {
+        final refreshed = await _refreshInventory(
+          reloadWarehouses: true,
+          suppressErrors: true,
+        );
+        if (!mounted || !refreshed) return;
+        final l10n = AppLocalizations.of(context)!;
+        final peerName = summary.peerName.trim().isEmpty
+            ? l10n.lanSyncDefaultWindowsDeviceName
+            : summary.peerName.trim();
+        _showSnackBar(l10n.lanSyncAutoSyncedSnack(peerName));
+      }
+    } catch (_) {
+      // Automatic launch/foreground sync fails completely silently.
+    } finally {
+      if (attemptedPeerSync) {
+        _lastAutoSyncAt = widget.clock.nowUtc();
+      }
+      _isSyncInFlight = false;
+    }
+  }
+
   Future<void> _handleLanSync() async {
     if (widget.onLanSync != null) {
       widget.onLanSync!();
       return;
     }
-    if (_isQuickSyncing) return;
+    if (_isSyncInFlight) return;
 
     final service = widget.lanSyncService;
     if (service == null) {
@@ -350,18 +419,20 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
       return;
     }
 
-    final peers = await service.listRememberedPeers();
-    if (!mounted) return;
-    if (peers.isEmpty) {
-      await _openLanSyncManagement();
-      return;
-    }
-
-    setState(() {
-      _isQuickSyncing = true;
-    });
-
+    _isSyncInFlight = true;
     try {
+      final peers = await service.listRememberedPeers();
+      if (!mounted) return;
+      if (peers.isEmpty) {
+        _isSyncInFlight = false;
+        await _openLanSyncManagement();
+        return;
+      }
+
+      setState(() {
+        _isQuickSyncing = true;
+      });
+
       final summary = await service.syncWithPeer(peers.first);
       if (!mounted) return;
       await _refreshInventory(reloadWarehouses: true);
@@ -385,7 +456,8 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen> {
         ),
       );
     } finally {
-      if (mounted) {
+      _isSyncInFlight = false;
+      if (mounted && _isQuickSyncing) {
         setState(() {
           _isQuickSyncing = false;
         });

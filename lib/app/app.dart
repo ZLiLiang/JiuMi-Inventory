@@ -311,6 +311,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
             inventoryService: _inventoryService!,
             storageMode: session.storageMode,
             deviceId: session.deviceId,
+            clock: session.clock,
             appBuildInfo: session.appBuildInfo,
             schemaVersion: _activeDatabase!.schemaVersion,
             lanSyncService: lanSyncService,

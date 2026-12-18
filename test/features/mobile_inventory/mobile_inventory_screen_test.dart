@@ -2,18 +2,18 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
 import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
-import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/fake_clock.dart';
-import '../../support/fake_platform_io.dart';
+import '../../support/fake_lan_sync_support.dart';
 import '../../support/test_database.dart';
 
 void _setPhoneSurface(WidgetTester tester, Size surfaceSize) {
@@ -30,6 +30,7 @@ Future<void> _pumpMobileScreen(
   required InventoryService service,
   Size surfaceSize = const Size(390, 844),
   Brightness brightness = Brightness.light,
+  Clock clock = const SystemClock(),
   LanSyncService? lanSyncService,
   VoidCallback? onLanSync,
   VoidCallback? onExportExcel,
@@ -57,6 +58,7 @@ Future<void> _pumpMobileScreen(
         inventoryService: service,
         storageMode: StorageMode.androidPrivate,
         deviceId: kTestDeviceId,
+        clock: clock,
         lanSyncService: lanSyncService,
         onLanSync: onLanSync,
         onExportExcel: onExportExcel,
@@ -65,6 +67,44 @@ Future<void> _pumpMobileScreen(
       ),
     ),
   );
+  await tester.pumpAndSettle();
+}
+
+void _simulateAppResume(WidgetTester tester) {
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+}
+
+Future<void> _drainRealAsync(
+  WidgetTester tester, {
+  Duration duration = const Duration(milliseconds: 300),
+}) async {
+  final deadline = DateTime.now().add(duration);
+  while (DateTime.now().isBefore(deadline)) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pump();
+  }
+  await tester.pumpAndSettle();
+}
+
+Future<void> _waitForFinder(
+  WidgetTester tester,
+  Finder finder, {
+  Duration timeout = const Duration(seconds: 4),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (finder.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+  }
   await tester.pumpAndSettle();
 }
 
@@ -563,9 +603,18 @@ void main() {
 
         await _pumpMobileScreen(tester, service: service);
 
-        // 1. Edit style A100 -> conflict with B200 (case/whitespace normalized)
+        // 1. Normal mode Style overflow menu has only add & edit (no delete).
         await tester.tap(find.byKey(Key('mobile_style_menu_${s1.styleId}')));
         await tester.pumpAndSettle();
+        expect(find.byKey(Key('mobile_style_add_${s1.styleId}')), findsOneWidget);
+        expect(find.byKey(Key('mobile_style_edit_${s1.styleId}')), findsOneWidget);
+        expect(
+          find.byKey(Key('mobile_style_delete_${s1.styleId}')),
+          findsNothing,
+        );
+        expect(find.text('删除整款'), findsNothing);
+
+        // Edit style A100 -> conflict with B200 (case/whitespace normalized)
         await tester.tap(find.byKey(Key('mobile_style_edit_${s1.styleId}')));
         await tester.pumpAndSettle();
 
@@ -593,11 +642,11 @@ void main() {
         expect(find.text('A101'), findsOneWidget);
         expect(find.text('新备注'), findsOneWidget);
 
-        // 2. Edit SKU (黑色 · L) -> conflict with (黑色 · M)
+        // 2. Tapping SKU label in normal mode opens Edit SKU dialog directly (no bottom sheet / delete option)
         await tester.tap(find.byKey(Key('mobile_sku_label_${s1L.skuId}')));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(Key('mobile_sku_edit_${s1L.skuId}')));
-        await tester.pumpAndSettle();
+        expect(find.text('删除规格'), findsNothing);
+        expect(find.byKey(const Key('edit_sku_size_field')), findsOneWidget);
 
         await tester.enterText(
           find.byKey(const Key('edit_sku_size_field')),
@@ -617,10 +666,18 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('黑色 · XL'), findsOneWidget);
 
-        // 3. Soft delete single SKU with confirmation dialog
+        // 3. Enter delete mode: tapping SKU label does not open Edit SKU dialog
+        await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+        await tester.pumpAndSettle();
+
         await tester.tap(find.byKey(Key('mobile_sku_label_${s1L.skuId}')));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(Key('mobile_sku_delete_${s1L.skuId}')));
+        expect(find.byKey(const Key('edit_sku_size_field')), findsNothing);
+
+        // Soft delete single SKU with confirmation dialog in delete mode
+        await tester.tap(
+          find.byKey(Key('mobile_sku_delete_mode_btn_${s1L.skuId}')),
+        );
         await tester.pumpAndSettle();
         expect(find.text('确认删除规格？'), findsOneWidget);
 
@@ -629,10 +686,10 @@ void main() {
         expect(find.text('黑色 · XL'), findsNothing);
         expect(find.text('共 5 件'), findsOneWidget);
 
-        // 4. Soft delete entire style B200 with confirmation dialog
-        await tester.tap(find.byKey(Key('mobile_style_menu_${s2.styleId}')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(Key('mobile_style_delete_${s2.styleId}')));
+        // 4. Soft delete entire style B200 with confirmation dialog in delete mode
+        await tester.tap(
+          find.byKey(Key('mobile_style_delete_mode_btn_${s2.styleId}')),
+        );
         await tester.pumpAndSettle();
         expect(find.text('确认删除整款？'), findsOneWidget);
 
@@ -1409,10 +1466,10 @@ void main() {
           deviceName: 'Android-Phone',
           peerStore: SyncPeerStore(
             filePath: '/mem/unpaired_peers.json',
-            platformIO: _InMemoryPeerIO(),
+            platformIO: InMemoryPeerIO(),
           ),
           clock: clock,
-          discoveryTransport: _NoopDiscoveryTransport(),
+          discoveryTransport: NoopDiscoveryTransport(),
         );
         addTearDown(lanSyncService.dispose);
 
@@ -1464,13 +1521,13 @@ void main() {
           deviceName: 'Windows-PC',
           peerStore: SyncPeerStore(
             filePath: '/mem/host_peers.json',
-            platformIO: _InMemoryPeerIO(),
+            platformIO: InMemoryPeerIO(),
           ),
           clock: clockHost,
           hostBindAddress: InternetAddress.loopbackIPv4,
           hostAdvertisedIp: '127.0.0.1',
           hostPreferredPort: 0,
-          discoveryTransport: _NoopDiscoveryTransport(),
+          discoveryTransport: NoopDiscoveryTransport(),
         );
         final clientSync = LanSyncService(
           db: dbClient,
@@ -1478,10 +1535,10 @@ void main() {
           deviceName: 'Android-Phone',
           peerStore: SyncPeerStore(
             filePath: '/mem/client_peers.json',
-            platformIO: _InMemoryPeerIO(),
+            platformIO: InMemoryPeerIO(),
           ),
           clock: clockClient,
-          discoveryTransport: _NoopDiscoveryTransport(),
+          discoveryTransport: NoopDiscoveryTransport(),
         );
         addTearDown(hostSync.dispose);
         addTearDown(clientSync.dispose);
@@ -1496,7 +1553,16 @@ void main() {
           ),
         );
 
-        // Add new stock on host after initial pairing.
+        // Pump screen first so any initial launch auto-sync finishes with 0 changes.
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync,
+        );
+        await _drainRealAsync(tester);
+
+        // Add new stock on host after launch.
         clockHost.advance(const Duration(minutes: 1));
         await inventoryHost.registerStock(
           warehouseId: WarehouseIds.warehouseA,
@@ -1504,12 +1570,6 @@ void main() {
           color: '黑色',
           size: 'L',
           quantity: 14,
-        );
-
-        await _pumpMobileScreen(
-          tester,
-          service: inventoryClient,
-          lanSyncService: clientSync,
         );
         expect(find.text('SYNC-888'), findsNothing);
 
@@ -1561,13 +1621,13 @@ void main() {
           deviceName: 'Windows-PC',
           peerStore: SyncPeerStore(
             filePath: '/mem/host_err_peers.json',
-            platformIO: _InMemoryPeerIO(),
+            platformIO: InMemoryPeerIO(),
           ),
           clock: clockHost,
           hostBindAddress: InternetAddress.loopbackIPv4,
           hostAdvertisedIp: '127.0.0.1',
           hostPreferredPort: 0,
-          discoveryTransport: _NoopDiscoveryTransport(),
+          discoveryTransport: NoopDiscoveryTransport(),
         );
         final clientSync = LanSyncService(
           db: dbClient,
@@ -1575,10 +1635,10 @@ void main() {
           deviceName: 'Android-Phone',
           peerStore: SyncPeerStore(
             filePath: '/mem/client_err_peers.json',
-            platformIO: _InMemoryPeerIO(),
+            platformIO: InMemoryPeerIO(),
           ),
           clock: clockClient,
-          discoveryTransport: _NoopDiscoveryTransport(),
+          discoveryTransport: NoopDiscoveryTransport(),
           discoveryTimeout: const Duration(milliseconds: 100),
         );
         addTearDown(hostSync.dispose);
@@ -1598,7 +1658,13 @@ void main() {
         await _pumpMobileScreen(
           tester,
           service: inventoryClient,
+          clock: clockClient,
           lanSyncService: clientSync,
+        );
+        // Let the silent launch auto-sync finish its unreachable-host attempt first.
+        await _drainRealAsync(
+          tester,
+          duration: const Duration(milliseconds: 2600),
         );
 
         await tester.runAsync(() async {
@@ -1639,10 +1705,10 @@ void main() {
           deviceName: 'Android-Phone',
           peerStore: SyncPeerStore(
             filePath: '/mem/menu_peers.json',
-            platformIO: _InMemoryPeerIO(),
+            platformIO: InMemoryPeerIO(),
           ),
           clock: clock,
-          discoveryTransport: _NoopDiscoveryTransport(),
+          discoveryTransport: NoopDiscoveryTransport(),
         );
         addTearDown(lanSyncService.dispose);
 
@@ -1668,41 +1734,380 @@ void main() {
       },
     );
   });
-}
 
-class _InMemoryPeerIO extends FakePlatformIO {
-  final Map<String, String> _files = {};
+  group('MobileInventoryScreen silent launch and resume auto-sync', () {
+    HttpOverrides? previousHttpOverrides;
 
-  @override
-  Future<bool> fileExists(String path) async => _files.containsKey(path);
+    setUp(() {
+      previousHttpOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+    });
 
-  @override
-  Future<void> ensureDirectory(String path) async {}
+    tearDown(() {
+      HttpOverrides.global = previousHttpOverrides;
+    });
 
-  @override
-  Future<bool> isDirectoryWritable(String path) async => true;
+    testWidgets(
+      'auto-syncs silently on launch and on resume when paired, refreshes warehouses & inventory with subtle toast when receivedCount > 0, and stays quiet when receivedCount == 0',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-auto-1',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+        await dbHost.listWarehouses();
+        await dbClient.listWarehouses();
 
-  @override
-  Future<String?> readTextFile(String path) async => _files[path];
+        final inventoryHost = InventoryService(
+          db: dbHost,
+          deviceId: 'host-auto-1',
+          clock: clockHost,
+        );
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
 
-  @override
-  Future<void> writeTextFileAtomic(String path, String content) async {
-    _files[path] = content;
-  }
-}
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-auto-1',
+          deviceName: 'Windows-PC',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/auto_host_peers.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        final clientSync = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/auto_client_peers.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync.dispose);
 
-class _NoopDiscoveryTransport implements LanDiscoveryTransport {
-  @override
-  Future<void> startResponder({required LanDiscoveryHostInfo hostInfo}) async {}
+        // Pair once beforehand.
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
 
-  @override
-  Future<void> stopResponder() async {}
+        // Add stock and a new Warehouse on Windows before Android launches.
+        clockHost.advance(const Duration(minutes: 1));
+        await inventoryHost.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'LAUNCH-101',
+          color: '黑色',
+          size: 'M',
+          quantity: 6,
+        );
+        await inventoryHost.createWarehouse(name: '桌面新建仓');
 
-  @override
-  Future<LanDiscoveryAnnouncement?> discoverPeer({
-    required String targetDeviceId,
-    required Duration timeout,
-  }) async {
-    return null;
-  }
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync,
+        );
+
+        // Wait for silent launch auto-sync to complete.
+        await _waitForFinder(tester, find.text('LAUNCH-101'));
+
+        expect(find.byType(LanSyncPage), findsNothing);
+        expect(find.text('LAUNCH-101'), findsOneWidget);
+        expect(find.text('已自动同步来自 Windows-PC 的更新'), findsOneWidget);
+
+        // Verify newly synced Warehouse appears in switcher sheet.
+        await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
+        await tester.pumpAndSettle();
+        expect(find.text('桌面新建仓'), findsOneWidget);
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+
+        // Let the top toast auto-dismiss (1.5s) before testing resume with zero changes.
+        await tester.pump(const Duration(milliseconds: 1600));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('已自动同步来自'), findsNothing);
+
+        // Resume after cooldown with no new host changes -> receivedCount == 0 -> no toast.
+        clockClient.advance(const Duration(seconds: 10));
+        _simulateAppResume(tester);
+        await _drainRealAsync(tester);
+        expect(find.textContaining('已自动同步来自'), findsNothing);
+
+        // Add another Style on Windows, advance past cooldown, and resume -> pulls live with toast.
+        clockHost.advance(const Duration(minutes: 2));
+        await inventoryHost.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'RESUME-202',
+          color: '米白',
+          size: 'L',
+          quantity: 11,
+        );
+        clockClient.advance(const Duration(seconds: 10));
+        _simulateAppResume(tester);
+
+        await _waitForFinder(tester, find.text('RESUME-202'));
+
+        expect(find.text('RESUME-202'), findsOneWidget);
+        expect(find.text('已自动同步来自 Windows-PC 的更新'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'throttles repeated resumes within cooldown window while manual one-tap sync still runs immediately',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-cooldown-1',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+        await dbHost.listWarehouses();
+        await dbClient.listWarehouses();
+
+        final inventoryHost = InventoryService(
+          db: dbHost,
+          deviceId: 'host-cooldown-1',
+          clock: clockHost,
+        );
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-cooldown-1',
+          deviceName: 'Windows-PC',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/cooldown_host_peers.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        final clientSync = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/cooldown_client_peers.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync.dispose);
+
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync,
+        );
+        await _drainRealAsync(tester);
+
+        // Add new stock on host and resume within 2 seconds (< 5s cooldown).
+        clockHost.advance(const Duration(minutes: 1));
+        await inventoryHost.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'COOLDOWN-303',
+          color: '卡其',
+          size: 'XL',
+          quantity: 7,
+        );
+        clockClient.advance(const Duration(seconds: 2));
+        _simulateAppResume(tester);
+        await _drainRealAsync(tester);
+
+        // Throttled by cooldown: not synced automatically yet.
+        expect(find.text('COOLDOWN-303'), findsNothing);
+
+        // Manual one-tap sync bypasses cooldown immediately.
+        await tester.tap(find.byKey(const Key('mobile_lan_sync_button')));
+        await _waitForFinder(tester, find.text('COOLDOWN-303'));
+
+        expect(find.text('COOLDOWN-303'), findsOneWidget);
+        expect(find.textContaining('同步完成：发送'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'fails completely silently on launch and resume when remembered host is unreachable, and skips when unpaired',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-offline-1',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+        await dbHost.listWarehouses();
+        await dbClient.listWarehouses();
+
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-offline-1',
+          deviceName: 'Windows-PC',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/offline_host_peers.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        final clientSync = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/offline_client_peers.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+          discoveryTimeout: const Duration(milliseconds: 100),
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync.dispose);
+
+        // Pair once, then stop host so it is unreachable.
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
+        await tester.runAsync(() => hostSync.stopHost());
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync,
+        );
+        await _drainRealAsync(
+          tester,
+          duration: const Duration(milliseconds: 2600),
+        );
+
+        expect(find.byType(LanSyncPage), findsNothing);
+        expect(find.textContaining('无法连接到对方同步服务'), findsNothing);
+        expect(find.text('打开同步页'), findsNothing);
+
+        // Resume after cooldown -> still completely silent.
+        clockClient.advance(const Duration(seconds: 10));
+        _simulateAppResume(tester);
+        await _drainRealAsync(
+          tester,
+          duration: const Duration(milliseconds: 2600),
+        );
+
+        expect(find.byType(LanSyncPage), findsNothing);
+        expect(find.textContaining('无法连接到对方同步服务'), findsNothing);
+        expect(find.text('打开同步页'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'skips auto-sync on launch and resume when unpaired without opening LanSyncPage',
+      (tester) async {
+        final clock = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final db = createInMemoryTestDatabase(clock: clock);
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: clock,
+        );
+        final lanSyncService = LanSyncService(
+          db: db,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/unpaired_auto_peers.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clock,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        addTearDown(lanSyncService.dispose);
+
+        await _pumpMobileScreen(
+          tester,
+          service: service,
+          clock: clock,
+          lanSyncService: lanSyncService,
+        );
+
+        clock.advance(const Duration(seconds: 10));
+        _simulateAppResume(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LanSyncPage), findsNothing);
+        expect(find.textContaining('已自动同步来自'), findsNothing);
+        expect(find.textContaining('无法连接到对方同步服务'), findsNothing);
+      },
+    );
+  });
 }
