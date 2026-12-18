@@ -10,13 +10,12 @@ import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/features/windows_inventory/windows_inventory_screen.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
-import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/fake_clock.dart';
-import '../../support/fake_platform_io.dart';
+import '../../support/fake_lan_sync_support.dart';
 import '../../support/test_database.dart';
 
 class _ControllableInventoryService extends InventoryService {
@@ -1291,13 +1290,13 @@ void main() {
             deviceName: 'Windows-PC',
             peerStore: SyncPeerStore(
               filePath: '/mem/win_live_host_peers.json',
-              platformIO: _InMemoryPeerIO(),
+              platformIO: InMemoryPeerIO(),
             ),
             clock: clockHost,
             hostBindAddress: InternetAddress.loopbackIPv4,
             hostAdvertisedIp: '127.0.0.1',
             hostPreferredPort: 0,
-            discoveryTransport: _NoopDiscoveryTransport(),
+            discoveryTransport: NoopDiscoveryTransport(),
           );
           final clientSync = LanSyncService(
             db: dbClient,
@@ -1305,10 +1304,10 @@ void main() {
             deviceName: 'Android-Phone',
             peerStore: SyncPeerStore(
               filePath: '/mem/win_live_client_peers.json',
-              platformIO: _InMemoryPeerIO(),
+              platformIO: InMemoryPeerIO(),
             ),
             clock: clockClient,
-            discoveryTransport: _NoopDiscoveryTransport(),
+            discoveryTransport: NoopDiscoveryTransport(),
           );
           addTearDown(hostSync.dispose);
           addTearDown(clientSync.dispose);
@@ -1402,13 +1401,13 @@ void main() {
             deviceName: 'Windows-PC',
             peerStore: SyncPeerStore(
               filePath: '/mem/win_noop_host_peers.json',
-              platformIO: _InMemoryPeerIO(),
+              platformIO: InMemoryPeerIO(),
             ),
             clock: clockHost,
             hostBindAddress: InternetAddress.loopbackIPv4,
             hostAdvertisedIp: '127.0.0.1',
             hostPreferredPort: 0,
-            discoveryTransport: _NoopDiscoveryTransport(),
+            discoveryTransport: NoopDiscoveryTransport(),
           );
           final clientSync = LanSyncService(
             db: dbClient,
@@ -1416,10 +1415,10 @@ void main() {
             deviceName: 'Android-Quiet',
             peerStore: SyncPeerStore(
               filePath: '/mem/win_noop_client_peers.json',
-              platformIO: _InMemoryPeerIO(),
+              platformIO: InMemoryPeerIO(),
             ),
             clock: clockClient,
-            discoveryTransport: _NoopDiscoveryTransport(),
+            discoveryTransport: NoopDiscoveryTransport(),
           );
           addTearDown(hostSync.dispose);
           addTearDown(clientSync.dispose);
@@ -1452,41 +1451,4 @@ void main() {
       );
     });
   });
-}
-
-class _InMemoryPeerIO extends FakePlatformIO {
-  final Map<String, String> _files = {};
-
-  @override
-  Future<bool> fileExists(String path) async => _files.containsKey(path);
-
-  @override
-  Future<void> ensureDirectory(String path) async {}
-
-  @override
-  Future<bool> isDirectoryWritable(String path) async => true;
-
-  @override
-  Future<String?> readTextFile(String path) async => _files[path];
-
-  @override
-  Future<void> writeTextFileAtomic(String path, String content) async {
-    _files[path] = content;
-  }
-}
-
-class _NoopDiscoveryTransport implements LanDiscoveryTransport {
-  @override
-  Future<void> startResponder({required LanDiscoveryHostInfo hostInfo}) async {}
-
-  @override
-  Future<void> stopResponder() async {}
-
-  @override
-  Future<LanDiscoveryAnnouncement?> discoverPeer({
-    required String targetDeviceId,
-    required Duration timeout,
-  }) async {
-    return null;
-  }
 }

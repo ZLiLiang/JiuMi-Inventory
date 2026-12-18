@@ -97,8 +97,8 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   }
 
   Future<void> _applyIncomingHostSync(LanSyncSummary summary) async {
-    await _refreshInventory(reloadWarehouses: true);
-    if (!mounted) return;
+    final refreshed = await _refreshInventory(reloadWarehouses: true);
+    if (!mounted || !refreshed) return;
     if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final l10n = AppLocalizations.of(context)!;
     final peerName = summary.peerName.trim().isEmpty
@@ -136,9 +136,9 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     }
   }
 
-  Future<void> _refreshInventory({bool reloadWarehouses = false}) async {
+  Future<bool> _refreshInventory({bool reloadWarehouses = false}) async {
     final activeId = _activeWarehouseId;
-    if (activeId == null && !reloadWarehouses) return;
+    if (activeId == null && !reloadWarehouses) return false;
     final seq = ++_refreshRequestSeq;
     final query = _searchController.text;
 
@@ -148,30 +148,34 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
           : _warehouses;
       final resolvedActiveId = resolveActiveWarehouseId(warehouses, activeId);
       if (resolvedActiveId == null) {
-        if (!mounted || seq != _refreshRequestSeq) return;
+        if (!mounted || seq != _refreshRequestSeq) return false;
         setState(() {
           _warehouses = warehouses;
           _activeWarehouseId = null;
           _styles = const [];
+          _isLoading = false;
           _loadError = null;
         });
-        return;
+        return true;
       }
 
       final styles = await widget.inventoryService.listWarehouseInventory(
         warehouseId: resolvedActiveId,
         query: query,
       );
-      if (!mounted || seq != _refreshRequestSeq) return;
+      if (!mounted || seq != _refreshRequestSeq) return false;
       setState(() {
         _warehouses = warehouses;
         _activeWarehouseId = resolvedActiveId;
         _styles = styles;
+        _isLoading = false;
         _loadError = null;
       });
+      return true;
     } catch (error) {
-      if (!mounted || seq != _refreshRequestSeq) return;
+      if (!mounted || seq != _refreshRequestSeq) return false;
       _showErrorSnackBar(error);
+      return false;
     }
   }
 

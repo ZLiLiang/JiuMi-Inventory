@@ -33,7 +33,6 @@ class MobileInventoryScreen extends StatefulWidget {
     this.appBuildInfo = AppBuildInfo.current,
     this.schemaVersion = AppDatabase.currentSchemaVersion,
     this.clock = const SystemClock(),
-    this.autoSyncCooldown = const Duration(seconds: 5),
     this.lanSyncService,
     this.exportService,
     this.backupRestoreService,
@@ -49,7 +48,6 @@ class MobileInventoryScreen extends StatefulWidget {
   final AppBuildInfo appBuildInfo;
   final int schemaVersion;
   final Clock clock;
-  final Duration autoSyncCooldown;
   final LanSyncService? lanSyncService;
   final ExportService? exportService;
   final BackupRestoreService? backupRestoreService;
@@ -64,6 +62,8 @@ class MobileInventoryScreen extends StatefulWidget {
 
 class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     with WidgetsBindingObserver {
+  static const Duration _autoSyncCooldown = Duration(seconds: 5);
+
   final TextEditingController _searchController = TextEditingController();
 
   List<Warehouse> _warehouses = const [];
@@ -141,9 +141,12 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     }
   }
 
-  Future<void> _refreshInventory({bool reloadWarehouses = false}) async {
+  Future<bool> _refreshInventory({
+    bool reloadWarehouses = false,
+    bool suppressErrors = false,
+  }) async {
     final activeId = _activeWarehouseId;
-    if (activeId == null && !reloadWarehouses) return;
+    if (activeId == null && !reloadWarehouses) return false;
     final seq = ++_refreshRequestSeq;
     final query = _searchController.text;
 
@@ -153,7 +156,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
           : _warehouses;
       final resolvedActiveId = resolveActiveWarehouseId(warehouses, activeId);
       if (resolvedActiveId == null) {
-        if (!mounted || seq != _refreshRequestSeq) return;
+        if (!mounted || seq != _refreshRequestSeq) return false;
         setState(() {
           if (_activeWarehouseId != null) {
             _isDeleteMode = false;
@@ -161,16 +164,17 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
           _warehouses = warehouses;
           _activeWarehouseId = null;
           _styles = const [];
+          _isLoading = false;
           _loadError = null;
         });
-        return;
+        return true;
       }
 
       final styles = await widget.inventoryService.listWarehouseInventory(
         warehouseId: resolvedActiveId,
         query: query,
       );
-      if (!mounted || seq != _refreshRequestSeq) return;
+      if (!mounted || seq != _refreshRequestSeq) return false;
       setState(() {
         if (resolvedActiveId != _activeWarehouseId) {
           _isDeleteMode = false;
@@ -178,11 +182,16 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         _warehouses = warehouses;
         _activeWarehouseId = resolvedActiveId;
         _styles = styles;
+        _isLoading = false;
         _loadError = null;
       });
+      return true;
     } catch (error) {
-      if (!mounted || seq != _refreshRequestSeq) return;
-      _showErrorSnackBar(error);
+      if (!mounted || seq != _refreshRequestSeq) return false;
+      if (!suppressErrors) {
+        _showErrorSnackBar(error);
+      }
+      return false;
     }
   }
 
@@ -361,8 +370,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
 
     final now = widget.clock.nowUtc();
     final lastAttempt = _lastAutoSyncAt;
-    if (lastAttempt != null &&
-        now.difference(lastAttempt) < widget.autoSyncCooldown) {
+    if (lastAttempt != null && now.difference(lastAttempt) < _autoSyncCooldown) {
       return;
     }
 
@@ -377,8 +385,11 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       final summary = await service.syncWithPeer(peers.first);
       if (!mounted) return;
       if (summary.receivedCount > 0) {
-        await _refreshInventory(reloadWarehouses: true);
-        if (!mounted) return;
+        final refreshed = await _refreshInventory(
+          reloadWarehouses: true,
+          suppressErrors: true,
+        );
+        if (!mounted || !refreshed) return;
         final l10n = AppLocalizations.of(context)!;
         final peerName = summary.peerName.trim().isEmpty
             ? l10n.lanSyncDefaultWindowsDeviceName
