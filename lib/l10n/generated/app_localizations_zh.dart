@@ -936,4 +936,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lanSyncOpenPageAction => '打开同步页';
+
+  @override
+  String lanSyncIncomingAppliedSnack(String deviceName) {
+    return '已接收来自 $deviceName 的同步';
+  }
+
+  @override
+  String lanSyncAutoSyncedSnack(String deviceName) {
+    return '已自动同步来自 $deviceName 的更新';
+  }
 }

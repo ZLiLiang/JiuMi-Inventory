@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/app/app.dart';
@@ -9,9 +10,13 @@ import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/features/windows_inventory/windows_inventory_screen.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/fake_clock.dart';
+import '../../support/fake_platform_io.dart';
 import '../../support/test_database.dart';
 
 class _ControllableInventoryService extends InventoryService {
@@ -71,6 +76,7 @@ void _setDesktopSurface(WidgetTester tester, Size surfaceSize) {
 Future<void> _pumpDesktopScreen(
   WidgetTester tester, {
   required InventoryService service,
+  LanSyncService? lanSyncService,
   Size surfaceSize = const Size(1280, 800),
 }) async {
   _setDesktopSurface(tester, surfaceSize);
@@ -87,6 +93,7 @@ Future<void> _pumpDesktopScreen(
         inventoryService: service,
         storageMode: StorageMode.windowsInstalled,
         deviceId: kTestDeviceId,
+        lanSyncService: lanSyncService,
       ),
     ),
   );
@@ -1236,5 +1243,250 @@ void main() {
         },
       );
     });
+
+    group('live refresh on incoming background LAN Sync', () {
+      HttpOverrides? previousHttpOverrides;
+
+      setUp(() {
+        previousHttpOverrides = HttpOverrides.current;
+        HttpOverrides.global = null;
+      });
+
+      tearDown(() {
+        HttpOverrides.global = previousHttpOverrides;
+      });
+
+      testWidgets(
+        'immediately refreshes inventory, warehouse bar, and falls back from soft-deleted active warehouse with toast when receivedCount > 0',
+        (tester) async {
+          final clockHost = FakeClock(DateTime.utc(2026, 12, 15, 10));
+          final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+          final dbHost = createInMemoryTestDatabase(
+            deviceId: kTestDeviceId,
+            clock: clockHost,
+          );
+          final dbClient = createInMemoryTestDatabase(
+            deviceId: 'android-client-1',
+            clock: clockClient,
+          );
+          addTearDown(dbHost.close);
+          addTearDown(dbClient.close);
+          await dbHost.listWarehouses();
+          await dbClient.listWarehouses();
+
+          final inventoryHost = InventoryService(
+            db: dbHost,
+            deviceId: kTestDeviceId,
+            clock: clockHost,
+          );
+          final inventoryClient = InventoryService(
+            db: dbClient,
+            deviceId: 'android-client-1',
+            clock: clockClient,
+          );
+
+          final hostSync = LanSyncService(
+            db: dbHost,
+            deviceId: kTestDeviceId,
+            deviceName: 'Windows-PC',
+            peerStore: SyncPeerStore(
+              filePath: '/mem/win_live_host_peers.json',
+              platformIO: _InMemoryPeerIO(),
+            ),
+            clock: clockHost,
+            hostBindAddress: InternetAddress.loopbackIPv4,
+            hostAdvertisedIp: '127.0.0.1',
+            hostPreferredPort: 0,
+            discoveryTransport: _NoopDiscoveryTransport(),
+          );
+          final clientSync = LanSyncService(
+            db: dbClient,
+            deviceId: 'android-client-1',
+            deviceName: 'Android-Phone',
+            peerStore: SyncPeerStore(
+              filePath: '/mem/win_live_client_peers.json',
+              platformIO: _InMemoryPeerIO(),
+            ),
+            clock: clockClient,
+            discoveryTransport: _NoopDiscoveryTransport(),
+          );
+          addTearDown(hostSync.dispose);
+          addTearDown(clientSync.dispose);
+
+          final session = await tester.runAsync(() => hostSync.startHost());
+
+          await _pumpDesktopScreen(
+            tester,
+            service: inventoryHost,
+            lanSyncService: hostSync,
+          );
+          expect(find.text('LIVE-901'), findsNothing);
+
+          // 1. Phone adds a Style in Warehouse A and a new Warehouse C, then syncs.
+          clockClient.advance(const Duration(minutes: 1));
+          await inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'LIVE-901',
+            color: '黑色',
+            size: 'M',
+            quantity: 9,
+          );
+          await inventoryClient.createWarehouse(name: '手机新建仓');
+
+          await tester.runAsync(
+            () => clientSync.syncWithPairCode(
+              host: session!.host,
+              port: session.port,
+              pairCode: session.pairCode,
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('LIVE-901'), findsOneWidget);
+          expect(find.text('共 9 件'), findsOneWidget);
+          expect(find.text('手机新建仓'), findsOneWidget);
+          expect(find.text('已接收来自 Android-Phone 的同步'), findsOneWidget);
+
+          // 2. Phone soft-deletes Warehouse A (currently active on Windows) and adds stock to Warehouse B.
+          clockClient.advance(const Duration(minutes: 2));
+          await inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseB,
+            itemCode: 'FALLBACK-B',
+            color: '白色',
+            size: 'L',
+            quantity: 4,
+          );
+          await inventoryClient.softDeleteWarehouse(WarehouseIds.warehouseA);
+
+          final peers = await clientSync.listRememberedPeers();
+          await tester.runAsync(() => clientSync.syncWithPeer(peers.first));
+          await tester.pumpAndSettle();
+
+          // Windows automatically switches away from deleted Warehouse A to remaining Warehouse B.
+          expect(
+            find.byKey(const Key('warehouse_tab_${WarehouseIds.warehouseA}')),
+            findsNothing,
+          );
+          expect(find.text('FALLBACK-B'), findsOneWidget);
+          expect(find.text('LIVE-901'), findsNothing);
+        },
+      );
+
+      testWidgets(
+        'does not show incoming sync toast when receivedCount == 0',
+        (tester) async {
+          final clockHost = FakeClock(DateTime.utc(2026, 12, 15, 10));
+          final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+          final dbHost = createInMemoryTestDatabase(
+            deviceId: kTestDeviceId,
+            clock: clockHost,
+          );
+          final dbClient = createInMemoryTestDatabase(
+            deviceId: 'android-client-noop',
+            clock: clockClient,
+          );
+          addTearDown(dbHost.close);
+          addTearDown(dbClient.close);
+          await dbHost.listWarehouses();
+          await dbClient.listWarehouses();
+
+          final inventoryHost = InventoryService(
+            db: dbHost,
+            deviceId: kTestDeviceId,
+            clock: clockHost,
+          );
+
+          final hostSync = LanSyncService(
+            db: dbHost,
+            deviceId: kTestDeviceId,
+            deviceName: 'Windows-PC',
+            peerStore: SyncPeerStore(
+              filePath: '/mem/win_noop_host_peers.json',
+              platformIO: _InMemoryPeerIO(),
+            ),
+            clock: clockHost,
+            hostBindAddress: InternetAddress.loopbackIPv4,
+            hostAdvertisedIp: '127.0.0.1',
+            hostPreferredPort: 0,
+            discoveryTransport: _NoopDiscoveryTransport(),
+          );
+          final clientSync = LanSyncService(
+            db: dbClient,
+            deviceId: 'android-client-noop',
+            deviceName: 'Android-Quiet',
+            peerStore: SyncPeerStore(
+              filePath: '/mem/win_noop_client_peers.json',
+              platformIO: _InMemoryPeerIO(),
+            ),
+            clock: clockClient,
+            discoveryTransport: _NoopDiscoveryTransport(),
+          );
+          addTearDown(hostSync.dispose);
+          addTearDown(clientSync.dispose);
+
+          final session = await tester.runAsync(() => hostSync.startHost());
+          // Initial pairing sync before Windows screen opens so both DBs are already in sync.
+          await tester.runAsync(
+            () => clientSync.syncWithPairCode(
+              host: session!.host,
+              port: session.port,
+              pairCode: session.pairCode,
+            ),
+          );
+
+          await _pumpDesktopScreen(
+            tester,
+            service: inventoryHost,
+            lanSyncService: hostSync,
+          );
+
+          // Second sync with zero new records from client -> receivedCount == 0.
+          final peers = await clientSync.listRememberedPeers();
+          final summary =
+              await tester.runAsync(() => clientSync.syncWithPeer(peers.first));
+          expect(summary!.sentCount, 0);
+          await tester.pumpAndSettle();
+
+          expect(find.textContaining('已接收来自'), findsNothing);
+        },
+      );
+    });
   });
+}
+
+class _InMemoryPeerIO extends FakePlatformIO {
+  final Map<String, String> _files = {};
+
+  @override
+  Future<bool> fileExists(String path) async => _files.containsKey(path);
+
+  @override
+  Future<void> ensureDirectory(String path) async {}
+
+  @override
+  Future<bool> isDirectoryWritable(String path) async => true;
+
+  @override
+  Future<String?> readTextFile(String path) async => _files[path];
+
+  @override
+  Future<void> writeTextFileAtomic(String path, String content) async {
+    _files[path] = content;
+  }
+}
+
+class _NoopDiscoveryTransport implements LanDiscoveryTransport {
+  @override
+  Future<void> startResponder({required LanDiscoveryHostInfo hostInfo}) async {}
+
+  @override
+  Future<void> stopResponder() async {}
+
+  @override
+  Future<LanDiscoveryAnnouncement?> discoverPeer({
+    required String targetDeviceId,
+    required Duration timeout,
+  }) async {
+    return null;
+  }
 }

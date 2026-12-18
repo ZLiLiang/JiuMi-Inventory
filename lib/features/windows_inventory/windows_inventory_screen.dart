@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:jiumi_inventory/core/app_info.dart';
@@ -5,6 +6,7 @@ import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/features/about/about_page.dart';
 import 'package:jiumi_inventory/features/backup/backup_restore_page.dart';
 import 'package:jiumi_inventory/features/export/export_excel_dialog.dart';
@@ -57,17 +59,52 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   bool _isLoading = true;
   Object? _loadError;
   int _refreshRequestSeq = 0;
+  StreamSubscription<LanSyncSummary>? _hostSyncSub;
 
   @override
   void initState() {
     super.initState();
+    _bindHostSyncStream();
     _loadInitial();
   }
 
   @override
+  void didUpdateWidget(covariant WindowsInventoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.lanSyncService != widget.lanSyncService) {
+      _bindHostSyncStream();
+    }
+  }
+
+  @override
   void dispose() {
+    unawaited(_hostSyncSub?.cancel());
+    _hostSyncSub = null;
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _bindHostSyncStream() {
+    unawaited(_hostSyncSub?.cancel());
+    _hostSyncSub = widget.lanSyncService?.onHostSyncCompleted.listen(
+      _handleIncomingHostSync,
+    );
+  }
+
+  void _handleIncomingHostSync(LanSyncSummary summary) {
+    if (!mounted || summary.receivedCount <= 0) return;
+    unawaited(_applyIncomingHostSync(summary));
+  }
+
+  Future<void> _applyIncomingHostSync(LanSyncSummary summary) async {
+    await _refreshInventory(reloadWarehouses: true);
+    if (!mounted) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final l10n = AppLocalizations.of(context)!;
+    final peerName = summary.peerName.trim().isEmpty
+        ? l10n.lanSyncDefaultAndroidDeviceName
+        : summary.peerName.trim();
+    _showSnackBar(l10n.lanSyncIncomingAppliedSnack(peerName));
   }
 
   Future<void> _loadInitial() async {

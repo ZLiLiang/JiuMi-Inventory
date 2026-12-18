@@ -614,5 +614,21 @@
   "mobileDeleteModeBanner": "删除模式：点击「删款」或「删除」移除货号与规格，每次删除均需二次确认",
   "mobileDeleteStyleShortButton": "删款",
   "lanSyncManagementMenuLabel": "局域网同步管理",
-  "lanSyncOpenPageAction": "打开同步页"
+  "lanSyncOpenPageAction": "打开同步页",
+  "lanSyncIncomingAppliedSnack": "已接收来自 {deviceName} 的同步",
+  "@lanSyncIncomingAppliedSnack": {
+    "placeholders": {
+      "deviceName": {
+        "type": "String"
+      }
+    }
+  },
+  "lanSyncAutoSyncedSnack": "已自动同步来自 {deviceName} 的更新",
+  "@lanSyncAutoSyncedSnack": {
+    "placeholders": {
+      "deviceName": {
+        "type": "String"
+      }
+    }
+  }
 }
