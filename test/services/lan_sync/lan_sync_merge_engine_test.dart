@@ -252,4 +252,95 @@ void main() {
     );
     expect(stylesB.single.skus.single.onHandQuantity, 8);
   });
+
+  test(
+    'warehouse soft delete propagates via LWW and resolves single-default strictly among active warehouses',
+    () async {
+      // Seed stock in Warehouse A on A and sync to B so both share Style/SKU/Movement.
+      await serviceA.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: 'WH-DEL-1',
+        color: '黑色',
+        size: 'M',
+        quantity: 6,
+      );
+      await _syncPair(engineA, engineB);
+
+      final movementsBeforeB = await dbB.select(dbB.stockMovements).get();
+      expect(movementsBeforeB, hasLength(1));
+
+      // Device A soft-deletes Default Warehouse A (promotes Warehouse B to default).
+      clockA.advance(const Duration(minutes: 2));
+      await serviceA.softDeleteWarehouse(WarehouseIds.warehouseA);
+
+      // Sync A <-> B.
+      await _syncPair(engineA, engineB);
+
+      // Both A and B have only Warehouse B active and as Default Warehouse.
+      final activeA = await serviceA.listWarehouses();
+      final activeB = await serviceB.listWarehouses();
+      expect(activeA.map((w) => w.id).toList(), [WarehouseIds.warehouseB]);
+      expect(activeB.map((w) => w.id).toList(), [WarehouseIds.warehouseB]);
+
+      final defaultA = await serviceA.getDefaultWarehouse();
+      final defaultB = await serviceB.getDefaultWarehouse();
+      expect(defaultA.id, WarehouseIds.warehouseB);
+      expect(defaultB.id, WarehouseIds.warehouseB);
+
+      // Deleted Warehouse A on B has deletedAt set and isDefault == 0.
+      final rawWhAB = await (dbB.select(dbB.warehouses)
+            ..where((t) => t.id.equals(WarehouseIds.warehouseA)))
+          .getSingle();
+      expect(rawWhAB.deletedAt, isNotNull);
+      expect(rawWhAB.isDefault, 0);
+
+      // Cascaded Styles/SKUs are hidden on B while Stock Movements remain intact.
+      final stylesAB = await serviceB.listWarehouseInventory(
+        warehouseId: WarehouseIds.warehouseA,
+      );
+      expect(stylesAB, isEmpty);
+      final movementsAfterB = await dbB.select(dbB.stockMovements).get();
+      expect(movementsAfterB.length, movementsBeforeB.length);
+    },
+  );
+
+  test(
+    'concurrent cross-device soft delete of all warehouses deterministically revives one active default warehouse',
+    () async {
+      // Device B deletes default Warehouse A (promoting B at t+2m);
+      // Device A concurrently deletes Warehouse B at t+3m (leaving A untouched at t0).
+      // LWW marks both A (t+2m > t0) and B (t+3m > t+2m) deleted unless merge revives one.
+      clockB.advance(const Duration(minutes: 2));
+      await serviceB.softDeleteWarehouse(WarehouseIds.warehouseA);
+
+      clockA.advance(const Duration(minutes: 3));
+      await serviceA.softDeleteWarehouse(WarehouseIds.warehouseB);
+
+      // Bidirectional sync must preserve >= 1 active warehouse and single default.
+      await _syncPair(engineA, engineB);
+
+      final activeA = await serviceA.listWarehouses();
+      final activeB = await serviceB.listWarehouses();
+      expect(activeA.map((w) => w.id).toList(), [WarehouseIds.warehouseA]);
+      expect(activeB.map((w) => w.id).toList(), [WarehouseIds.warehouseA]);
+
+      final defaultA = await serviceA.getDefaultWarehouse();
+      final defaultB = await serviceB.getDefaultWarehouse();
+      expect(defaultA.id, WarehouseIds.warehouseA);
+      expect(defaultB.id, WarehouseIds.warehouseA);
+      expect(defaultA.deletedAt, isNull);
+      expect(defaultB.deletedAt, isNull);
+
+      // A follow-up sync remains converged and does not re-delete the revived warehouse.
+      await _syncPair(engineA, engineB);
+      expect(
+        (await serviceA.listWarehouses()).map((w) => w.id).toList(),
+        [WarehouseIds.warehouseA],
+      );
+      expect(
+        (await serviceB.listWarehouses()).map((w) => w.id).toList(),
+        [WarehouseIds.warehouseA],
+      );
+    },
+  );
 }

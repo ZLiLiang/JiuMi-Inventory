@@ -128,7 +128,7 @@ void main() {
         layout: layout,
         platformIO: const DartPlatformIO(),
         clock: clock,
-        targetSchemaVersion: 1,
+        targetSchemaVersion: AppDatabase.currentSchemaVersion,
       );
 
       final db = await guard.openProtectedDatabase(
@@ -169,11 +169,13 @@ void main() {
         f.writeAsStringSync('old-$i');
       }
 
+      const currentVersion = AppDatabase.currentSchemaVersion;
+      const nextVersion = currentVersion + 1;
       final guard = MigrationGuard(
         layout: layout,
         platformIO: const DartPlatformIO(),
         clock: clock,
-        targetSchemaVersion: 2,
+        targetSchemaVersion: nextVersion,
       );
 
       final db = await guard.openProtectedDatabase(
@@ -183,7 +185,7 @@ void main() {
           clock: clock,
         ),
         initializeDatabase: (opened) async {
-          await opened.customStatement('PRAGMA user_version = 2;');
+          await opened.customStatement('PRAGMA user_version = $nextVersion;');
           await opened.listWarehouses();
         },
       );
@@ -205,12 +207,12 @@ void main() {
       expect(newestName, startsWith('pre_migration_'));
       expect(newestName, endsWith('.jmbak'));
 
-      // Verify the newly created snapshot is a valid .jmbak archive with schema_version = 1.
+      // Verify the newly created snapshot is a valid .jmbak archive with currentVersion.
       final manifest = validateBackupArchiveSync(
         archivePath: p.join(layout.preMigrationBackupsDir, newestName),
-        appSchemaVersion: 1,
+        appSchemaVersion: currentVersion,
       );
-      expect(manifest.schemaVersion, 1);
+      expect(manifest.schemaVersion, currentVersion);
       expect(manifest.styleCount, 1);
       expect(manifest.skuCount, 1);
 
@@ -231,7 +233,7 @@ void main() {
         layout: layout,
         platformIO: _FailingEnsureDirPlatformIO(),
         clock: clock,
-        targetSchemaVersion: 2,
+        targetSchemaVersion: AppDatabase.currentSchemaVersion + 1,
       );
 
       MigrationBlockedException? caught;
@@ -253,7 +255,7 @@ void main() {
       expect(openerCalled, isFalse);
       expect(caught, isNotNull);
       expect(caught!.reason, MigrationBlockReason.preMigrationSnapshotFailed);
-      expect(_readUserVersion(dbFile.path), 1);
+      expect(_readUserVersion(dbFile.path), AppDatabase.currentSchemaVersion);
     },
   );
 
@@ -263,11 +265,13 @@ void main() {
       final dbFile = File(layout.databasePath);
       await _seedFileDatabase(dbFile, clock: clock, itemCode: 'KEEP-ME');
 
+      const currentVersion = AppDatabase.currentSchemaVersion;
+      const nextVersion = currentVersion + 1;
       final guard = MigrationGuard(
         layout: layout,
         platformIO: const DartPlatformIO(),
         clock: clock,
-        targetSchemaVersion: 2,
+        targetSchemaVersion: nextVersion,
       );
 
       MigrationBlockedException? caught;
@@ -280,7 +284,7 @@ void main() {
           ),
           initializeDatabase: (opened) async {
             // Mutate DB as if a partial migration changed schema/version, then throw.
-            await opened.customStatement('PRAGMA user_version = 2;');
+            await opened.customStatement('PRAGMA user_version = $nextVersion;');
             await opened.customStatement(
               "UPDATE styles SET note = 'corrupted-mid-migration';",
             );
@@ -293,14 +297,14 @@ void main() {
 
       expect(caught, isNotNull);
       expect(caught!.reason, MigrationBlockReason.migrationExecutionFailed);
-      expect(caught.databaseSchemaVersion, 1);
-      expect(caught.appSchemaVersion, 2);
+      expect(caught.databaseSchemaVersion, currentVersion);
+      expect(caught.appSchemaVersion, nextVersion);
       expect(caught.databaseRestored, isTrue);
       expect(caught.preMigrationSnapshotPath, isNotNull);
       expect(File(caught.preMigrationSnapshotPath!).existsSync(), isTrue);
 
-      // Verify original DB was restored to v1 with original data intact.
-      expect(_readUserVersion(dbFile.path), 1);
+      // Verify original DB was restored to currentVersion with original data intact.
+      expect(_readUserVersion(dbFile.path), currentVersion);
       final verifyDb = AppDatabase.forFile(
         dbFile,
         deviceId: kTestDeviceId,
@@ -328,11 +332,13 @@ void main() {
       final dbFile = File(layout.databasePath);
       await _seedFileDatabase(dbFile, clock: clock, itemCode: 'INTEGRITY-OK');
 
+      const currentVersion = AppDatabase.currentSchemaVersion;
+      const nextVersion = currentVersion + 1;
       final guard = MigrationGuard(
         layout: layout,
         platformIO: const DartPlatformIO(),
         clock: clock,
-        targetSchemaVersion: 2,
+        targetSchemaVersion: nextVersion,
         verifyIntegrity: (_) async => false,
       );
 
@@ -345,7 +351,7 @@ void main() {
             clock: clock,
           ),
           initializeDatabase: (opened) async {
-            await opened.customStatement('PRAGMA user_version = 2;');
+            await opened.customStatement('PRAGMA user_version = $nextVersion;');
             await opened.listWarehouses();
           },
         );
@@ -359,8 +365,8 @@ void main() {
       expect(caught.preMigrationSnapshotPath, isNotNull);
       expect(File(caught.preMigrationSnapshotPath!).existsSync(), isTrue);
 
-      // Restored back to v1 cleanly.
-      expect(_readUserVersion(dbFile.path), 1);
+      // Restored back to currentVersion cleanly.
+      expect(_readUserVersion(dbFile.path), currentVersion);
     },
   );
 
@@ -376,7 +382,7 @@ void main() {
         layout: layout,
         platformIO: const DartPlatformIO(),
         clock: clock,
-        targetSchemaVersion: 1,
+        targetSchemaVersion: AppDatabase.currentSchemaVersion,
       );
 
       MigrationBlockedException? caught;
@@ -399,7 +405,7 @@ void main() {
       expect(caught, isNotNull);
       expect(caught!.reason, MigrationBlockReason.downgradeUnsupported);
       expect(caught.databaseSchemaVersion, 5);
-      expect(caught.appSchemaVersion, 1);
+      expect(caught.appSchemaVersion, AppDatabase.currentSchemaVersion);
       expect(caught.preMigrationSnapshotPath, isNull);
 
       // Byte-for-byte identical and user_version untouched.

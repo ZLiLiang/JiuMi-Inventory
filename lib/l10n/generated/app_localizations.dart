@@ -457,6 +457,64 @@ abstract class AppLocalizations {
   /// **'重命名仓库'**
   String get renameWarehouseDialogTitle;
 
+  /// No description provided for @addWarehouseButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'新增仓库'**
+  String get addWarehouseButton;
+
+  /// No description provided for @addWarehouseDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'新增仓库'**
+  String get addWarehouseDialogTitle;
+
+  /// No description provided for @addWarehouseNameHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如：广州十三行仓'**
+  String get addWarehouseNameHint;
+
+  /// No description provided for @warehouseCreatedSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已新增仓库「{warehouseName}」'**
+  String warehouseCreatedSnack(String warehouseName);
+
+  /// No description provided for @deleteWarehouseTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除仓库'**
+  String get deleteWarehouseTooltip;
+
+  /// No description provided for @deleteWarehouseDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认删除仓库？'**
+  String get deleteWarehouseDialogTitle;
+
+  /// No description provided for @deleteWarehouseNonEmptyMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'将删除仓库「{warehouseName}」及其下 {styleCount} 个货号（共 {totalQuantity} 件在库库存），历史库存变动记录仍会保留以支持同步。'**
+  String deleteWarehouseNonEmptyMessage(
+    String warehouseName,
+    int styleCount,
+    int totalQuantity,
+  );
+
+  /// No description provided for @deleteWarehouseEmptyMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'将删除空仓库「{warehouseName}」，删除后不会影响其他仓库的库存。'**
+  String deleteWarehouseEmptyMessage(String warehouseName);
+
+  /// No description provided for @warehouseDeletedSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已删除仓库「{warehouseName}」'**
+  String warehouseDeletedSnack(String warehouseName);
+
   /// No description provided for @warehouseNameLabel.
   ///
   /// In zh, this message translates to:
@@ -673,6 +731,12 @@ abstract class AppLocalizations {
   /// **'已存在同名仓库「{warehouseName}」'**
   String inventoryErrorWarehouseNameConflict(String warehouseName);
 
+  /// No description provided for @inventoryErrorCannotDeleteLastWarehouse.
+  ///
+  /// In zh, this message translates to:
+  /// **'至少需要保留 1 个仓库，无法删除最后一个仓库'**
+  String get inventoryErrorCannotDeleteLastWarehouse;
+
   /// No description provided for @lanSyncPageTitle.
   ///
   /// In zh, this message translates to:
@@ -816,6 +880,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'同步服务已开启（仅限局域网）'**
   String get lanSyncHostRunningBadge;
+
+  /// No description provided for @lanSyncHostBackgroundRunningBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'后台同步服务运行中（仅限局域网，关闭此页后保持运行）'**
+  String get lanSyncHostBackgroundRunningBadge;
 
   /// No description provided for @lanSyncQrCaption.
   ///
@@ -1630,6 +1700,54 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'纯离线运行 · 零公网请求'**
   String get aboutZeroInternetBadge;
+
+  /// No description provided for @mobileManageModeButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'管理'**
+  String get mobileManageModeButton;
+
+  /// No description provided for @mobileManageModeDoneButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'完成'**
+  String get mobileManageModeDoneButton;
+
+  /// No description provided for @mobileDeleteModeBanner.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除模式：点击「删款」或「删除」移除货号与规格，每次删除均需二次确认'**
+  String get mobileDeleteModeBanner;
+
+  /// No description provided for @mobileDeleteStyleShortButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'删款'**
+  String get mobileDeleteStyleShortButton;
+
+  /// No description provided for @lanSyncManagementMenuLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网同步管理'**
+  String get lanSyncManagementMenuLabel;
+
+  /// No description provided for @lanSyncOpenPageAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开同步页'**
+  String get lanSyncOpenPageAction;
+
+  /// No description provided for @lanSyncIncomingAppliedSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已接收来自 {deviceName} 的同步'**
+  String lanSyncIncomingAppliedSnack(String deviceName);
+
+  /// No description provided for @lanSyncAutoSyncedSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已自动同步来自 {deviceName} 的更新'**
+  String lanSyncAutoSyncedSnack(String deviceName);
 }
 
 class _AppLocalizationsDelegate

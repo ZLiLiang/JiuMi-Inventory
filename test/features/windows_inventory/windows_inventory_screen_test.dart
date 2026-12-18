@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/app/app.dart';
@@ -9,9 +10,12 @@ import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/features/windows_inventory/windows_inventory_screen.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/fake_clock.dart';
+import '../../support/fake_lan_sync_support.dart';
 import '../../support/test_database.dart';
 
 class _ControllableInventoryService extends InventoryService {
@@ -71,6 +75,7 @@ void _setDesktopSurface(WidgetTester tester, Size surfaceSize) {
 Future<void> _pumpDesktopScreen(
   WidgetTester tester, {
   required InventoryService service,
+  LanSyncService? lanSyncService,
   Size surfaceSize = const Size(1280, 800),
 }) async {
   _setDesktopSurface(tester, surfaceSize);
@@ -87,6 +92,7 @@ Future<void> _pumpDesktopScreen(
         inventoryService: service,
         storageMode: StorageMode.windowsInstalled,
         deviceId: kTestDeviceId,
+        lanSyncService: lanSyncService,
       ),
     ),
   );
@@ -969,5 +975,480 @@ void main() {
         expect(find.text('已存在同名仓库「仓库 B」'), findsOneWidget);
       },
     );
+
+    group('multi-warehouse creation & overflow-safe top bar', () {
+      testWidgets(
+        'adds a warehouse from Warehouse Settings dialog with validation',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 15)),
+          );
+
+          await _pumpDesktopScreen(tester, service: service);
+
+          await tester.tap(find.byKey(const Key('top_settings_button')));
+          await tester.pumpAndSettle();
+
+          await tester.tap(
+            find.byKey(const Key('windows_settings_add_warehouse_button')),
+          );
+          await tester.pumpAndSettle();
+
+          // Blank name validation
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('仓库名称不能为空'), findsOneWidget);
+
+          // Duplicate name validation
+          await tester.enterText(
+            find.byKey(const Key('create_warehouse_field')),
+            '仓库 A',
+          );
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('已存在同名仓库「仓库 A」'), findsOneWidget);
+
+          // Valid creation
+          await tester.enterText(
+            find.byKey(const Key('create_warehouse_field')),
+            '深圳南油仓',
+          );
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('深圳南油仓'), findsOneWidget);
+
+          // Close settings -> new warehouse tab appears in top bar
+          await tester.tap(find.byKey(const Key('settings_close_button')));
+          await tester.pumpAndSettle();
+
+          expect(find.text('深圳南油仓'), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'adds a warehouse from top bar and renders 8 warehouses without overflow on wide and narrow windows',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 15)),
+          );
+
+          for (var i = 1; i <= 6; i++) {
+            await service.createWarehouse(name: '合作分仓 $i');
+          }
+
+          // Wide desktop window (1280x800) with 8 warehouses
+          await _pumpDesktopScreen(
+            tester,
+            service: service,
+            surfaceSize: const Size(1280, 800),
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.byKey(const Key('desktop_search_field')), findsOneWidget);
+          expect(find.byKey(const Key('top_register_button')), findsOneWidget);
+          expect(find.byKey(const Key('top_settings_button')), findsOneWidget);
+          expect(
+            find.byKey(const Key('top_add_warehouse_button')),
+            findsOneWidget,
+          );
+
+          // Narrower desktop window (960x700) still renders without overflow
+          tester.view.physicalSize = const Size(960, 700);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          // Add a 9th warehouse via the top bar shortcut
+          await tester.tap(find.byKey(const Key('top_add_warehouse_button')));
+          await tester.pumpAndSettle();
+
+          await tester.enterText(
+            find.byKey(const Key('create_warehouse_field')),
+            '退货中转仓',
+          );
+          await tester.tap(
+            find.byKey(const Key('create_warehouse_save_button')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          final all = await service.listWarehouses();
+          expect(all.any((w) => w.name == '退货中转仓'), isTrue);
+        },
+      );
+    });
+
+    group('warehouse soft delete', () {
+      testWidgets(
+        'deletes non-empty Default Warehouse with impact summary confirmation, disables delete on last remaining Warehouse, and auto-switches active tab',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 15)),
+          );
+
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'WIN-A1',
+            color: '黑色',
+            size: 'M',
+            quantity: 8,
+          );
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseB,
+            itemCode: 'WIN-B2',
+            color: '白色',
+            size: 'L',
+            quantity: 3,
+          );
+
+          await _pumpDesktopScreen(tester, service: service);
+          expect(find.text('WIN-A1'), findsOneWidget);
+
+          // Open Warehouse Settings dialog.
+          await tester.tap(find.byKey(const Key('top_settings_button')));
+          await tester.pumpAndSettle();
+
+          // Tap delete on Default Warehouse A.
+          final deleteABtn = find.byKey(
+            const Key('settings_delete_${WarehouseIds.warehouseA}'),
+          );
+          expect(deleteABtn, findsOneWidget);
+          await tester.tap(deleteABtn);
+          await tester.pumpAndSettle();
+
+          // Confirmation dialog explicitly states Style count (1) and On-Hand Quantity (8).
+          expect(find.text('确认删除仓库？'), findsOneWidget);
+          expect(
+            find.textContaining('将删除仓库「仓库 A」及其下 1 个货号（共 8 件在库库存）'),
+            findsOneWidget,
+          );
+
+          // Confirm delete.
+          await tester.tap(find.byKey(const Key('confirm_delete_button')));
+          await tester.pumpAndSettle();
+
+          // Warehouse A removed; Warehouse B delete button disabled (last remaining).
+          expect(
+            find.byKey(const Key('settings_delete_${WarehouseIds.warehouseA}')),
+            findsNothing,
+          );
+          final deleteBBtn = find.byKey(
+            const Key('settings_delete_${WarehouseIds.warehouseB}'),
+          );
+          expect(deleteBBtn, findsOneWidget);
+          expect(tester.widget<IconButton>(deleteBBtn).onPressed, isNull);
+
+          // Close Settings dialog -> main screen auto-switches to Warehouse B showing WIN-B2.
+          await tester.tap(find.byKey(const Key('settings_close_button')));
+          await tester.pumpAndSettle();
+
+          expect(find.text('WIN-B2'), findsOneWidget);
+          expect(find.text('WIN-A1'), findsNothing);
+        },
+      );
+
+      testWidgets(
+        'reloads warehouses and switches away from deleted active Warehouse even when settings dialog is dismissed via backdrop or About tile',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 15)),
+          );
+
+          final whC = await service.createWarehouse(name: '仓库 C');
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'DEL-A',
+            color: '黑色',
+            size: 'M',
+            quantity: 2,
+          );
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseB,
+            itemCode: 'KEEP-B',
+            color: '白色',
+            size: 'L',
+            quantity: 5,
+          );
+          await service.registerStock(
+            warehouseId: whC.id,
+            itemCode: 'KEEP-C',
+            color: '卡其',
+            size: 'XL',
+            quantity: 1,
+          );
+
+          await _pumpDesktopScreen(tester, service: service);
+          expect(find.text('DEL-A'), findsOneWidget);
+
+          // 1. Delete active Warehouse A and dismiss dialog via backdrop tap (pop null).
+          await tester.tap(find.byKey(const Key('top_settings_button')));
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const Key('settings_delete_${WarehouseIds.warehouseA}')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('confirm_delete_button')));
+          await tester.pumpAndSettle();
+
+          // Dismiss via backdrop outside AlertDialog.
+          await tester.tapAt(const Offset(10, 10));
+          await tester.pumpAndSettle();
+
+          expect(find.text('KEEP-B'), findsOneWidget);
+          expect(find.text('DEL-A'), findsNothing);
+
+          // 2. Delete active Warehouse B and leave via About tile (pop false).
+          await tester.tap(find.byKey(const Key('top_settings_button')));
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const Key('settings_delete_${WarehouseIds.warehouseB}')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('confirm_delete_button')));
+          await tester.pumpAndSettle();
+
+          await tester.tap(
+            find.byKey(const Key('windows_settings_about_tile')),
+          );
+          await tester.pumpAndSettle();
+
+          // Pop About page back to main screen.
+          await tester.tap(find.byIcon(Icons.arrow_back));
+          await tester.pumpAndSettle();
+
+          expect(find.text('KEEP-C'), findsOneWidget);
+          expect(find.text('KEEP-B'), findsNothing);
+        },
+      );
+    });
+
+    group('live refresh on incoming background LAN Sync', () {
+      HttpOverrides? previousHttpOverrides;
+
+      setUp(() {
+        previousHttpOverrides = HttpOverrides.current;
+        HttpOverrides.global = null;
+      });
+
+      tearDown(() {
+        HttpOverrides.global = previousHttpOverrides;
+      });
+
+      testWidgets(
+        'immediately refreshes inventory, warehouse bar, and falls back from soft-deleted active warehouse with toast when receivedCount > 0',
+        (tester) async {
+          final clockHost = FakeClock(DateTime.utc(2026, 12, 15, 10));
+          final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+          final dbHost = createInMemoryTestDatabase(
+            deviceId: kTestDeviceId,
+            clock: clockHost,
+          );
+          final dbClient = createInMemoryTestDatabase(
+            deviceId: 'android-client-1',
+            clock: clockClient,
+          );
+          addTearDown(dbHost.close);
+          addTearDown(dbClient.close);
+          await dbHost.listWarehouses();
+          await dbClient.listWarehouses();
+
+          final inventoryHost = InventoryService(
+            db: dbHost,
+            deviceId: kTestDeviceId,
+            clock: clockHost,
+          );
+          final inventoryClient = InventoryService(
+            db: dbClient,
+            deviceId: 'android-client-1',
+            clock: clockClient,
+          );
+
+          final hostSync = LanSyncService(
+            db: dbHost,
+            deviceId: kTestDeviceId,
+            deviceName: 'Windows-PC',
+            peerStore: SyncPeerStore(
+              filePath: '/mem/win_live_host_peers.json',
+              platformIO: InMemoryPeerIO(),
+            ),
+            clock: clockHost,
+            hostBindAddress: InternetAddress.loopbackIPv4,
+            hostAdvertisedIp: '127.0.0.1',
+            hostPreferredPort: 0,
+            discoveryTransport: NoopDiscoveryTransport(),
+          );
+          final clientSync = LanSyncService(
+            db: dbClient,
+            deviceId: 'android-client-1',
+            deviceName: 'Android-Phone',
+            peerStore: SyncPeerStore(
+              filePath: '/mem/win_live_client_peers.json',
+              platformIO: InMemoryPeerIO(),
+            ),
+            clock: clockClient,
+            discoveryTransport: NoopDiscoveryTransport(),
+          );
+          addTearDown(hostSync.dispose);
+          addTearDown(clientSync.dispose);
+
+          final session = await tester.runAsync(() => hostSync.startHost());
+
+          await _pumpDesktopScreen(
+            tester,
+            service: inventoryHost,
+            lanSyncService: hostSync,
+          );
+          expect(find.text('LIVE-901'), findsNothing);
+
+          // 1. Phone adds a Style in Warehouse A and a new Warehouse C, then syncs.
+          clockClient.advance(const Duration(minutes: 1));
+          await inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'LIVE-901',
+            color: '黑色',
+            size: 'M',
+            quantity: 9,
+          );
+          await inventoryClient.createWarehouse(name: '手机新建仓');
+
+          await tester.runAsync(
+            () => clientSync.syncWithPairCode(
+              host: session!.host,
+              port: session.port,
+              pairCode: session.pairCode,
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('LIVE-901'), findsOneWidget);
+          expect(find.text('共 9 件'), findsOneWidget);
+          expect(find.text('手机新建仓'), findsOneWidget);
+          expect(find.text('已接收来自 Android-Phone 的同步'), findsOneWidget);
+
+          // 2. Phone soft-deletes Warehouse A (currently active on Windows) and adds stock to Warehouse B.
+          clockClient.advance(const Duration(minutes: 2));
+          await inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseB,
+            itemCode: 'FALLBACK-B',
+            color: '白色',
+            size: 'L',
+            quantity: 4,
+          );
+          await inventoryClient.softDeleteWarehouse(WarehouseIds.warehouseA);
+
+          final peers = await clientSync.listRememberedPeers();
+          await tester.runAsync(() => clientSync.syncWithPeer(peers.first));
+          await tester.pumpAndSettle();
+
+          // Windows automatically switches away from deleted Warehouse A to remaining Warehouse B.
+          expect(
+            find.byKey(const Key('warehouse_tab_${WarehouseIds.warehouseA}')),
+            findsNothing,
+          );
+          expect(find.text('FALLBACK-B'), findsOneWidget);
+          expect(find.text('LIVE-901'), findsNothing);
+        },
+      );
+
+      testWidgets(
+        'does not show incoming sync toast when receivedCount == 0',
+        (tester) async {
+          final clockHost = FakeClock(DateTime.utc(2026, 12, 15, 10));
+          final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+          final dbHost = createInMemoryTestDatabase(
+            deviceId: kTestDeviceId,
+            clock: clockHost,
+          );
+          final dbClient = createInMemoryTestDatabase(
+            deviceId: 'android-client-noop',
+            clock: clockClient,
+          );
+          addTearDown(dbHost.close);
+          addTearDown(dbClient.close);
+          await dbHost.listWarehouses();
+          await dbClient.listWarehouses();
+
+          final inventoryHost = InventoryService(
+            db: dbHost,
+            deviceId: kTestDeviceId,
+            clock: clockHost,
+          );
+
+          final hostSync = LanSyncService(
+            db: dbHost,
+            deviceId: kTestDeviceId,
+            deviceName: 'Windows-PC',
+            peerStore: SyncPeerStore(
+              filePath: '/mem/win_noop_host_peers.json',
+              platformIO: InMemoryPeerIO(),
+            ),
+            clock: clockHost,
+            hostBindAddress: InternetAddress.loopbackIPv4,
+            hostAdvertisedIp: '127.0.0.1',
+            hostPreferredPort: 0,
+            discoveryTransport: NoopDiscoveryTransport(),
+          );
+          final clientSync = LanSyncService(
+            db: dbClient,
+            deviceId: 'android-client-noop',
+            deviceName: 'Android-Quiet',
+            peerStore: SyncPeerStore(
+              filePath: '/mem/win_noop_client_peers.json',
+              platformIO: InMemoryPeerIO(),
+            ),
+            clock: clockClient,
+            discoveryTransport: NoopDiscoveryTransport(),
+          );
+          addTearDown(hostSync.dispose);
+          addTearDown(clientSync.dispose);
+
+          final session = await tester.runAsync(() => hostSync.startHost());
+          // Initial pairing sync before Windows screen opens so both DBs are already in sync.
+          await tester.runAsync(
+            () => clientSync.syncWithPairCode(
+              host: session!.host,
+              port: session.port,
+              pairCode: session.pairCode,
+            ),
+          );
+
+          await _pumpDesktopScreen(
+            tester,
+            service: inventoryHost,
+            lanSyncService: hostSync,
+          );
+
+          // Second sync with zero new records from client -> receivedCount == 0.
+          final peers = await clientSync.listRememberedPeers();
+          final summary =
+              await tester.runAsync(() => clientSync.syncWithPeer(peers.first));
+          expect(summary!.sentCount, 0);
+          await tester.pumpAndSettle();
+
+          expect(find.textContaining('已接收来自'), findsNothing);
+        },
+      );
+    });
   });
 }

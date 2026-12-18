@@ -3,14 +3,13 @@ import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
-enum _StyleCardAction { addToStyle, editStyle, deleteStyle }
-
-enum _SkuRowAction { edit, delete }
+enum _StyleCardAction { addToStyle, editStyle }
 
 class MobileStyleCard extends StatelessWidget {
   const MobileStyleCard({
     super.key,
     required this.detail,
+    this.isDeleteMode = false,
     this.onAddToStyle,
     this.onEditStyle,
     this.onDeleteStyle,
@@ -21,6 +20,7 @@ class MobileStyleCard extends StatelessWidget {
   });
 
   final StyleDetail detail;
+  final bool isDeleteMode;
   final VoidCallback? onAddToStyle;
   final VoidCallback? onEditStyle;
   final VoidCallback? onDeleteStyle;
@@ -54,7 +54,7 @@ class MobileStyleCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
+            padding: EdgeInsets.fromLTRB(14, 10, isDeleteMode ? 10 : 4, 10),
             decoration: BoxDecoration(
               color: colorScheme.surfaceContainerLow,
               border: Border(
@@ -121,7 +121,22 @@ class MobileStyleCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                PopupMenuButton<_StyleCardAction>(
+                if (isDeleteMode)
+                  FilledButton.icon(
+                    key: Key('mobile_style_delete_mode_btn_${style.id}'),
+                    onPressed: onDeleteStyle,
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    label: Text(l10n.mobileDeleteStyleShortButton),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: colorScheme.error,
+                      foregroundColor: colorScheme.onError,
+                      minimumSize: const Size(72, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                  )
+                else
+                  PopupMenuButton<_StyleCardAction>(
                   key: Key('mobile_style_menu_${style.id}'),
                   tooltip: l10n.styleActionsTooltip,
                   icon: const Icon(Icons.more_horiz),
@@ -135,8 +150,6 @@ class MobileStyleCard extends StatelessWidget {
                         onAddToStyle?.call();
                       case _StyleCardAction.editStyle:
                         onEditStyle?.call();
-                      case _StyleCardAction.deleteStyle:
-                        onDeleteStyle?.call();
                     }
                   },
                   itemBuilder: (context) => [
@@ -164,25 +177,6 @@ class MobileStyleCard extends StatelessWidget {
                           ],
                         ),
                       ),
-                    if (onDeleteStyle != null)
-                      PopupMenuItem(
-                        key: Key('mobile_style_delete_${style.id}'),
-                        value: _StyleCardAction.deleteStyle,
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.delete_outline,
-                              size: 18,
-                              color: colorScheme.error,
-                            ),
-                            const SizedBox(width: 10),
-                            Text(
-                              l10n.deleteStyleTooltip,
-                              style: TextStyle(color: colorScheme.error),
-                            ),
-                          ],
-                        ),
-                      ),
                   ],
                 ),
               ],
@@ -202,6 +196,7 @@ class MobileStyleCard extends StatelessWidget {
                   _MobileSkuRow(
                     key: ValueKey(detail.skus[i].sku.id),
                     skuEntry: detail.skus[i],
+                    isDeleteMode: isDeleteMode,
                     onStepQuantity: onStepSkuQuantity,
                     onSetQuantity: onSetSkuQuantity,
                     onEdit: onEditSku,
@@ -220,6 +215,7 @@ class _MobileSkuRow extends StatefulWidget {
   const _MobileSkuRow({
     super.key,
     required this.skuEntry,
+    this.isDeleteMode = false,
     this.onStepQuantity,
     this.onSetQuantity,
     this.onEdit,
@@ -227,6 +223,7 @@ class _MobileSkuRow extends StatefulWidget {
   });
 
   final SkuWithQuantity skuEntry;
+  final bool isDeleteMode;
   final Future<void> Function(SkuWithQuantity skuEntry, int step)?
       onStepQuantity;
   final Future<void> Function(SkuWithQuantity skuEntry, int targetQuantity)?
@@ -256,6 +253,10 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
   @override
   void didUpdateWidget(covariant _MobileSkuRow oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isDeleteMode && widget.isDeleteMode && _focusNode.hasFocus) {
+      _suppressNextBlurCommit = true;
+      _focusNode.unfocus();
+    }
     final updatedText = widget.skuEntry.onHandQuantity.toString();
     if (!_focusNode.hasFocus && _controller.text != updatedText) {
       _controller.text = updatedText;
@@ -338,67 +339,6 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
     }
   }
 
-  Future<void> _openSkuActionsSheet() async {
-    if (widget.onEdit == null && widget.onDelete == null) return;
-    final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final sku = widget.skuEntry.sku;
-
-    final action = await showModalBottomSheet<_SkuRowAction>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(
-                '${sku.color} · ${sku.size}',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            if (widget.onEdit != null)
-              ListTile(
-                key: Key('mobile_sku_edit_${sku.id}'),
-                leading: const Icon(Icons.edit_outlined),
-                title: Text(l10n.editSkuTooltip),
-                minTileHeight: 52,
-                onTap: () => Navigator.of(context).pop(_SkuRowAction.edit),
-              ),
-            if (widget.onDelete != null)
-              ListTile(
-                key: Key('mobile_sku_delete_${sku.id}'),
-                leading: Icon(Icons.delete_outline, color: colorScheme.error),
-                title: Text(
-                  l10n.deleteSkuTooltip,
-                  style: TextStyle(color: colorScheme.error),
-                ),
-                minTileHeight: 52,
-                onTap: () => Navigator.of(context).pop(_SkuRowAction.delete),
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
-
-    if (!mounted) return;
-    switch (action) {
-      case _SkuRowAction.edit:
-        widget.onEdit?.call(widget.skuEntry);
-      case _SkuRowAction.delete:
-        widget.onDelete?.call(widget.skuEntry);
-      case null:
-        break;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -420,7 +360,9 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
             child: InkWell(
               key: Key('mobile_sku_label_${sku.id}'),
               borderRadius: BorderRadius.circular(10),
-              onTap: _openSkuActionsSheet,
+              onTap: widget.isDeleteMode || widget.onEdit == null
+                  ? null
+                  : () => widget.onEdit!(widget.skuEntry),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
                 child: Padding(
@@ -469,7 +411,24 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
             ),
           ),
           const SizedBox(width: 6),
-          Container(
+          if (widget.isDeleteMode)
+            FilledButton.icon(
+              key: Key('mobile_sku_delete_mode_btn_${sku.id}'),
+              onPressed: widget.onDelete == null
+                  ? null
+                  : () => widget.onDelete!(widget.skuEntry),
+              icon: const Icon(Icons.delete_outline, size: 18),
+              label: Text(l10n.deleteButton),
+              style: FilledButton.styleFrom(
+                backgroundColor: colorScheme.error,
+                foregroundColor: colorScheme.onError,
+                minimumSize: const Size(76, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+            )
+          else
+            Container(
             decoration: BoxDecoration(
               color: colorScheme.surfaceContainerLow,
               borderRadius: BorderRadius.circular(12),

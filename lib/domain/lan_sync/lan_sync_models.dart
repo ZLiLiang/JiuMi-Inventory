@@ -6,7 +6,11 @@ class LanSyncProtocol {
   const LanSyncProtocol._();
 
   static const int protocolVersion = 1;
-  static const Duration defaultTokenTtl = Duration(days: 30);
+  static const int defaultHostPort = 45890;
+  static const int discoveryPort = 45891;
+  static const String discoveryMagic = 'jiumi_lan_sync_discover';
+  static const Duration defaultDiscoveryTimeout = Duration(milliseconds: 1200);
+  static const Duration defaultTokenTtl = Duration(days: 365);
   static final RegExp pairCodePattern = RegExp(r'^\d{6}$');
 }
 
@@ -147,6 +151,7 @@ class SyncWarehouseDto {
     required this.createdAt,
     required this.updatedAt,
     required this.updatedByDeviceId,
+    this.deletedAt,
   });
 
   final String id;
@@ -156,6 +161,7 @@ class SyncWarehouseDto {
   final int createdAt;
   final int updatedAt;
   final String updatedByDeviceId;
+  final int? deletedAt;
 
   Map<String, Object?> toJson() => {
         'id': id,
@@ -165,6 +171,7 @@ class SyncWarehouseDto {
         'createdAt': createdAt,
         'updatedAt': updatedAt,
         'updatedByDeviceId': updatedByDeviceId,
+        'deletedAt': deletedAt,
       };
 
   factory SyncWarehouseDto.fromJson(Map<String, dynamic> json) {
@@ -176,6 +183,7 @@ class SyncWarehouseDto {
       createdAt: json['createdAt'] as int,
       updatedAt: json['updatedAt'] as int,
       updatedByDeviceId: json['updatedByDeviceId'] as String,
+      deletedAt: json['deletedAt'] as int?,
     );
   }
 }

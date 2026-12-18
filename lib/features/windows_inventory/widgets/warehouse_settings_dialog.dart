@@ -1,5 +1,6 @@
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/features/shared/warehouse_actions.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
@@ -13,6 +14,7 @@ class WarehouseSettingsDialog extends StatefulWidget {
     required this.initialWarehouses,
     required this.storageMode,
     required this.deviceId,
+    this.onWarehousesChanged,
     this.onOpenBackupRestore,
     this.onOpenAbout,
   });
@@ -21,6 +23,7 @@ class WarehouseSettingsDialog extends StatefulWidget {
   final List<Warehouse> initialWarehouses;
   final StorageMode storageMode;
   final String deviceId;
+  final VoidCallback? onWarehousesChanged;
   final VoidCallback? onOpenBackupRestore;
   final VoidCallback? onOpenAbout;
 
@@ -47,6 +50,17 @@ class _WarehouseSettingsDialogState extends State<WarehouseSettingsDialog> {
       _warehouses = updated;
       _changed = true;
     });
+    widget.onWarehousesChanged?.call();
+  }
+
+  Future<void> _addWarehouse() async {
+    final created = await showCreateWarehouseDialog(
+      context: context,
+      inventoryService: widget.inventoryService,
+    );
+    if (created != null) {
+      await _reloadWarehouses();
+    }
   }
 
   Future<void> _renameWarehouse(Warehouse warehouse) async {
@@ -66,6 +80,23 @@ class _WarehouseSettingsDialogState extends State<WarehouseSettingsDialog> {
     setState(() => _errorMessage = null);
     try {
       await widget.inventoryService.setDefaultWarehouse(warehouse.id);
+      await _reloadWarehouses();
+    } catch (error) {
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
+      setState(() => _errorMessage = l10n.localizeInventoryError(error));
+    }
+  }
+
+  Future<void> _deleteWarehouse(Warehouse warehouse) async {
+    setState(() => _errorMessage = null);
+    try {
+      final deleted = await confirmAndSoftDeleteWarehouse(
+        context: context,
+        inventoryService: widget.inventoryService,
+        warehouse: warehouse,
+      );
+      if (!deleted || !mounted) return;
       await _reloadWarehouses();
     } catch (error) {
       if (!mounted) return;
@@ -157,9 +188,29 @@ class _WarehouseSettingsDialogState extends State<WarehouseSettingsDialog> {
                       icon: const Icon(Icons.edit_outlined, size: 18),
                       visualDensity: VisualDensity.compact,
                     ),
+                    IconButton(
+                      key: Key('settings_delete_${w.id}'),
+                      onPressed: _warehouses.length > 1
+                          ? () => _deleteWarehouse(w)
+                          : null,
+                      tooltip: l10n.deleteWarehouseTooltip,
+                      icon: Icon(
+                        Icons.delete_outline,
+                        size: 18,
+                        color:
+                            _warehouses.length > 1 ? colorScheme.error : null,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
                   ],
                 ),
               ),
+            OutlinedButton.icon(
+              key: const Key('windows_settings_add_warehouse_button'),
+              onPressed: _addWarehouse,
+              icon: const Icon(Icons.add, size: 18),
+              label: Text(l10n.addWarehouseButton),
+            ),
             if (widget.onOpenBackupRestore != null) ...[
               const SizedBox(height: 8),
               Material(

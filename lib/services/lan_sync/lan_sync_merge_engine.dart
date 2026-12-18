@@ -124,13 +124,48 @@ class LanSyncMergeEngine {
 
     if (merged.isEmpty) return received;
 
-    // Enforce unique single-default warehouse invariant before writing.
-    final defaults = merged.values.where((w) => w.isDefault == 1).toList();
+    // Enforce >=1 active warehouse and unique single-default warehouse
+    // invariants strictly among active (non-deleted) warehouses before writing.
+    final activeWarehouses =
+        merged.values.where((w) => w.deletedAt == null).toList();
+    if (activeWarehouses.isEmpty) {
+      // Concurrent cross-device soft deletes would leave zero active warehouses.
+      // Deterministically revive the warehouse with lowest (sortOrder, id) and
+      // bump updatedAt past the max warehouse updatedAt so the revival wins LWW
+      // identically across both devices.
+      final allSorted = merged.values.toList()
+        ..sort((a, b) {
+          final sortCmp = a.sortOrder.compareTo(b.sortOrder);
+          if (sortCmp != 0) return sortCmp;
+          return a.id.compareTo(b.id);
+        });
+      final maxUpdatedAt = merged.values
+          .map((w) => w.updatedAt)
+          .reduce((a, b) => a > b ? a : b);
+      final candidate = allSorted.first;
+      final revived = SyncWarehouseDto(
+        id: candidate.id,
+        name: candidate.name,
+        sortOrder: candidate.sortOrder,
+        isDefault: 1,
+        createdAt: candidate.createdAt,
+        updatedAt: maxUpdatedAt + 1,
+        updatedByDeviceId: candidate.updatedByDeviceId,
+        deletedAt: null,
+      );
+      merged[revived.id] = revived;
+      activeWarehouses.add(revived);
+    }
+
     String winningDefaultId;
+    final defaults = activeWarehouses.where((w) => w.isDefault == 1).toList();
     if (defaults.isEmpty) {
-      final sorted = merged.values.toList()
-        ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-      winningDefaultId = sorted.first.id;
+      activeWarehouses.sort((a, b) {
+        final sortCmp = a.sortOrder.compareTo(b.sortOrder);
+        if (sortCmp != 0) return sortCmp;
+        return a.id.compareTo(b.id);
+      });
+      winningDefaultId = activeWarehouses.first.id;
     } else if (defaults.length == 1) {
       winningDefaultId = defaults.single.id;
     } else {
@@ -165,6 +200,7 @@ class LanSyncMergeEngine {
               createdAt: w.createdAt,
               updatedAt: w.updatedAt,
               updatedByDeviceId: w.updatedByDeviceId,
+              deletedAt: Value(w.deletedAt),
             ),
           );
     }
@@ -613,6 +649,7 @@ class LanSyncMergeEngine {
       createdAt: w.createdAt,
       updatedAt: w.updatedAt,
       updatedByDeviceId: w.updatedByDeviceId,
+      deletedAt: w.deletedAt,
     );
   }
 
