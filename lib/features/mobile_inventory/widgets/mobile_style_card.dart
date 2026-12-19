@@ -10,6 +10,7 @@ class MobileStyleCard extends StatelessWidget {
     super.key,
     required this.detail,
     this.isDeleteMode = false,
+    this.dragHandle,
     this.onAddToStyle,
     this.onEditStyle,
     this.onDeleteStyle,
@@ -21,6 +22,7 @@ class MobileStyleCard extends StatelessWidget {
 
   final StyleDetail detail;
   final bool isDeleteMode;
+  final Widget? dragHandle;
   final VoidCallback? onAddToStyle;
   final VoidCallback? onEditStyle;
   final VoidCallback? onDeleteStyle;
@@ -54,7 +56,12 @@ class MobileStyleCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            padding: EdgeInsets.fromLTRB(14, 10, isDeleteMode ? 10 : 4, 10),
+            padding: EdgeInsets.fromLTRB(
+              dragHandle != null ? 4 : 14,
+              10,
+              isDeleteMode ? 10 : 4,
+              10,
+            ),
             decoration: BoxDecoration(
               color: colorScheme.surfaceContainerLow,
               border: Border(
@@ -66,6 +73,10 @@ class MobileStyleCard extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
+                if (dragHandle != null) ...[
+                  dragHandle!,
+                  const SizedBox(width: 4),
+                ],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
