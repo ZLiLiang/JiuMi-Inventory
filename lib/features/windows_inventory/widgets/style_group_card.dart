@@ -7,6 +7,7 @@ class StyleGroupCard extends StatelessWidget {
   const StyleGroupCard({
     super.key,
     required this.detail,
+    this.dragHandle,
     this.onAddToStyle,
     this.onEditStyle,
     this.onDeleteStyle,
@@ -17,6 +18,7 @@ class StyleGroupCard extends StatelessWidget {
   });
 
   final StyleDetail detail;
+  final Widget? dragHandle;
   final VoidCallback? onAddToStyle;
   final VoidCallback? onEditStyle;
   final VoidCallback? onDeleteStyle;
@@ -63,6 +65,10 @@ class StyleGroupCard extends StatelessWidget {
             ),
             child: Row(
               children: [
+                if (dragHandle != null) ...[
+                  dragHandle!,
+                  const SizedBox(width: 10),
+                ],
                 Expanded(
                   child: Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,

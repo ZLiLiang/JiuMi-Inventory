@@ -958,13 +958,10 @@ void main() {
     });
 
     group('warehouse inventory aggregation & sorting (listWarehouseInventory)', () {
-      test('orders styles by total quantity descending with natural item-code tie-break, sorts SKUs by color and natural size, retains 0-stock, and isolates warehouses', () async {
-        // Warehouse A:
-        // - Style A10: total 8 (黑色 L=5, 黑色 S=3)
-        // - Style A2:  total 8 (白色 M=8) -> ties A10, must come BEFORE A10 by natural order!
-        // - Style 6112: total 12 (2号黑 XL=4, 10号黑 S=8, 2号黑 S=0) -> highest total, first!
-        // - Style Z99: total 0 (灰色 均码=0) -> zero-stock retained at bottom
-        // - Style DEL: soft-deleted -> excluded
+      test('places newly registered styles at the top, sorts SKUs by color and natural size, retains 0-stock, and isolates warehouses', () async {
+        // Warehouse A registration order: A10 -> A2 -> 6112 -> Z99 -> DEL (soft-deleted).
+        // Each new Style is inserted at the top (min(sort_order) - 1000),
+        // so active order is Z99, 6112, A2, A10 regardless of total quantity.
         await service.registerStock(
           warehouseId: WarehouseIds.warehouseA,
           itemCode: 'A10',
@@ -1047,16 +1044,21 @@ void main() {
         expect(
           listA.map((d) => (d.style.itemCode, d.totalQuantity)).toList(),
           [
+            ('Z99', 0),
             ('6112', 12),
             ('A2', 8),
             ('A10', 8),
-            ('Z99', 0),
           ],
+        );
+        expect(
+          listA.map((d) => d.style.sortOrder).toList(),
+          [-3000, -2000, -1000, 0],
         );
 
         // Inside 6112: 2号黑 comes before 10号黑 (natural color order),
         // and within 2号黑, S (qty 0) comes before XL (qty 4); soft-deleted M is excluded.
-        final skus6112 = listA.first.skus
+        final skus6112 = listA[1]
+            .skus
             .map((s) => (s.sku.color, s.sku.size, s.onHandQuantity))
             .toList();
         expect(skus6112, [
@@ -1188,8 +1190,8 @@ void main() {
         expect(noMatch, isEmpty);
       });
 
-      test('re-ranks styles immediately after inline quantity updates', () async {
-        final low = await service.registerStock(
+      test('keeps style order stable when SKU on-hand quantities change', () async {
+        final first = await service.registerStock(
           warehouseId: WarehouseIds.warehouseA,
           itemCode: '1001',
           color: '黑色',
@@ -1204,22 +1206,267 @@ void main() {
           quantity: 5,
         );
 
+        // Top-insertion places 1002 first, 1001 second.
         var list = await service.listWarehouseInventory(
           warehouseId: WarehouseIds.warehouseA,
         );
         expect(list.map((d) => d.style.itemCode).toList(), ['1002', '1001']);
 
         // Boost 1001 from 2 -> 10 via setSkuQuantity, then +1 via stepSkuQuantity -> 11.
-        await service.setSkuQuantity(skuId: low.skuId, targetQuantity: 10);
-        await service.stepSkuQuantity(skuId: low.skuId, step: 1);
+        await service.setSkuQuantity(skuId: first.skuId, targetQuantity: 10);
+        await service.stepSkuQuantity(skuId: first.skuId, step: 1);
 
+        // Order MUST remain ['1002', '1001'] despite 1001 now having higher quantity.
         list = await service.listWarehouseInventory(
           warehouseId: WarehouseIds.warehouseA,
         );
         expect(
           list.map((d) => (d.style.itemCode, d.totalQuantity)).toList(),
-          [('1001', 11), ('1002', 5)],
+          [('1002', 5), ('1001', 11)],
         );
+      });
+
+      test('places soft-deleted style at the top (min - 1000) when restored via re-registration', () async {
+        final s1 = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'S-1',
+          color: '黑',
+          size: 'M',
+          quantity: 5,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'S-2',
+          color: '黑',
+          size: 'M',
+          quantity: 5,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'S-3',
+          color: '黑',
+          size: 'M',
+          quantity: 5,
+        );
+        // Active order: S-3 (-2000), S-2 (-1000), S-1 (0).
+        await service.softDeleteStyle(s1.styleId);
+
+        // Restore S-1 via re-registration -> must jump to top (-2000 - 1000 = -3000).
+        final restored = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'S-1',
+          color: '白',
+          size: 'L',
+          quantity: 3,
+        );
+        expect(restored.wasStyleRestored, isTrue);
+
+        final list = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(list.map((d) => d.style.itemCode).toList(), ['S-1', 'S-3', 'S-2']);
+        expect(list.map((d) => d.style.sortOrder).toList(), [-3000, -2000, -1000]);
+      });
+
+      test('reorders a style using single-row midpoint update and only touches moved style metadata', () async {
+        var mutationCount = 0;
+        final trackedService = InventoryService(
+          db: db,
+          deviceId: 'device-reorder',
+          clock: clock,
+          onDataMutated: () => mutationCount++,
+        );
+
+        await trackedService.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'S-3',
+          color: '黑',
+          size: 'M',
+          quantity: 1,
+        );
+        await trackedService.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'S-2',
+          color: '黑',
+          size: 'M',
+          quantity: 1,
+        );
+        await trackedService.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'S-1',
+          color: '黑',
+          size: 'M',
+          quantity: 1,
+        );
+        // Order: S-1 (-2000), S-2 (-1000), S-3 (0).
+        final before = await trackedService.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        final beforeUpdatedAt = {
+          for (final d in before) d.style.itemCode: d.style.updatedAt,
+        };
+        mutationCount = 0;
+
+        clock.advance(const Duration(seconds: 10));
+        // Move S-1 (index 0) between S-2 (-1000) and S-3 (0) -> index 1.
+        await trackedService.reorderStyles(
+          warehouseId: WarehouseIds.warehouseA,
+          oldIndex: 0,
+          newIndex: 1,
+        );
+
+        expect(mutationCount, 1);
+        final after = await trackedService.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(after.map((d) => d.style.itemCode).toList(), ['S-2', 'S-1', 'S-3']);
+        expect(after.map((d) => d.style.sortOrder).toList(), [-1000, -500, 0]);
+
+        // Only S-1's updatedAt changed; S-2 and S-3 remain untouched.
+        expect(after[0].style.updatedAt, beforeUpdatedAt['S-2']);
+        expect(after[1].style.updatedAt, greaterThan(beforeUpdatedAt['S-1']!));
+        expect(after[1].style.updatedByDeviceId, 'device-reorder');
+        expect(after[2].style.updatedAt, beforeUpdatedAt['S-3']);
+
+        // Move S-3 (index 2) to top (index 0) -> -1000 - 1000 = -2000.
+        await trackedService.reorderStyles(
+          warehouseId: WarehouseIds.warehouseA,
+          oldIndex: 2,
+          newIndex: 0,
+        );
+        final afterTop = await trackedService.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(afterTop.map((d) => d.style.itemCode).toList(), ['S-3', 'S-2', 'S-1']);
+        expect(afterTop.map((d) => d.style.sortOrder).toList(), [-2000, -1000, -500]);
+
+        // Move S-3 (index 0) to bottom (index 2) -> -500 + 1000 = 500.
+        await trackedService.reorderStyles(
+          warehouseId: WarehouseIds.warehouseA,
+          oldIndex: 0,
+          newIndex: 2,
+        );
+        final afterBottom = await trackedService.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(afterBottom.map((d) => d.style.itemCode).toList(), ['S-2', 'S-1', 'S-3']);
+        expect(afterBottom.map((d) => d.style.sortOrder).toList(), [-1000, -500, 500]);
+      });
+
+      test('rebalances warehouse styles at 1000-step intervals when adjacent gap <= 1', () async {
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'C',
+          color: '黑',
+          size: 'M',
+          quantity: 1,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'B',
+          color: '黑',
+          size: 'M',
+          quantity: 1,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A',
+          color: '黑',
+          size: 'M',
+          quantity: 1,
+        );
+        // Force adjacent gap <= 1: A=0, B=1, C=1000.
+        final initial = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        await db.customStatement(
+          'UPDATE styles SET sort_order = 0 WHERE id = ?',
+          [initial[0].style.id],
+        );
+        await db.customStatement(
+          'UPDATE styles SET sort_order = 1 WHERE id = ?',
+          [initial[1].style.id],
+        );
+        await db.customStatement(
+          'UPDATE styles SET sort_order = 1000 WHERE id = ?',
+          [initial[2].style.id],
+        );
+
+        // Move C (index 2) between A (0) and B (1) -> index 1. Gap is 1 <= 1 -> rebalance!
+        await service.reorderStyles(
+          warehouseId: WarehouseIds.warehouseA,
+          oldIndex: 2,
+          newIndex: 1,
+        );
+
+        final rebalanced = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(rebalanced.map((d) => d.style.itemCode).toList(), ['A', 'C', 'B']);
+        expect(rebalanced.map((d) => d.style.sortOrder).toList(), [0, 1000, 2000]);
+      });
+
+      test('breaks sort_order ties by created_at DESC then natural itemCode ASC and keeps warehouses isolated', () async {
+        // Register 3 styles in Warehouse A with distinct timestamps and codes.
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A10',
+          color: '黑',
+          size: 'M',
+          quantity: 50,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'A2',
+          color: '黑',
+          size: 'M',
+          quantity: 1,
+        );
+        clock.advance(const Duration(seconds: 5));
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'Z1',
+          color: '黑',
+          size: 'M',
+          quantity: 0,
+        );
+
+        // Force identical sort_order = 500 for all three.
+        await db.customStatement(
+          'UPDATE styles SET sort_order = 500 WHERE warehouse_id = ?',
+          [WarehouseIds.warehouseA],
+        );
+
+        // Z1 has newer created_at -> first; A2 and A10 share created_at -> natural A2 before A10.
+        final listA = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(listA.map((d) => d.style.itemCode).toList(), ['Z1', 'A2', 'A10']);
+
+        // Warehouse B has its own order unaffected by Warehouse A reorders.
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseB,
+          itemCode: 'B-OLD',
+          color: '黑',
+          size: 'M',
+          quantity: 1,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseB,
+          itemCode: 'B-NEW',
+          color: '黑',
+          size: 'M',
+          quantity: 1,
+        );
+        await service.reorderStyles(
+          warehouseId: WarehouseIds.warehouseA,
+          oldIndex: 0,
+          newIndex: 2,
+        );
+        final listB = await service.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseB,
+        );
+        expect(listB.map((d) => d.style.itemCode).toList(), ['B-NEW', 'B-OLD']);
       });
     });
 

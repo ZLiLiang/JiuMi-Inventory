@@ -1503,5 +1503,144 @@ void main() {
         expect(find.textContaining('离线优先极简服装库存本'), findsNothing);
       },
     );
+
+    group('custom Style drag-to-reorder', () {
+      testWidgets(
+        'renders drag handles when not searching, persists dragged order across reloads, keeps order on qty edit, and hides handles while searching',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 19)),
+          );
+
+          // Register 3 styles -> top-insertion order: S-3 (qty 1), S-2 (qty 5), S-1 (qty 20).
+          final s1 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'S-1',
+            color: '黑色',
+            size: 'M',
+            quantity: 20,
+          );
+          final s2 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'S-2',
+            color: '白色',
+            size: 'L',
+            quantity: 5,
+          );
+          final s3 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'S-3',
+            color: '灰色',
+            size: 'S',
+            quantity: 1,
+          );
+
+          await _pumpDesktopScreen(tester, service: service);
+
+          // 1. All 3 drag handles render when not searching.
+          final handleS1 = find.byKey(Key('style_drag_handle_${s1.styleId}'));
+          final handleS2 = find.byKey(Key('style_drag_handle_${s2.styleId}'));
+          final handleS3 = find.byKey(Key('style_drag_handle_${s3.styleId}'));
+          expect(handleS1, findsOneWidget);
+          expect(handleS2, findsOneWidget);
+          expect(handleS3, findsOneWidget);
+
+          final cardS1 = find.byKey(Key('style_card_${s1.styleId}'));
+          final cardS2 = find.byKey(Key('style_card_${s2.styleId}'));
+          final cardS3 = find.byKey(Key('style_card_${s3.styleId}'));
+
+          // Initial vertical order: S-3 above S-2 above S-1.
+          expect(
+            tester.getTopLeft(cardS3).dy,
+            lessThan(tester.getTopLeft(cardS2).dy),
+          );
+          expect(
+            tester.getTopLeft(cardS2).dy,
+            lessThan(tester.getTopLeft(cardS1).dy),
+          );
+
+          // 2. Increment S-1 quantity (+) -> order must NOT change.
+          await tester.tap(find.byKey(Key('sku_inc_${s1.skuId}')));
+          await tester.pumpAndSettle();
+          expect(
+            tester.getTopLeft(cardS3).dy,
+            lessThan(tester.getTopLeft(cardS2).dy),
+          );
+          expect(
+            tester.getTopLeft(cardS2).dy,
+            lessThan(tester.getTopLeft(cardS1).dy),
+          );
+
+          // 3. Drag S-1 (bottom) up above S-3 (top) using its drag handle.
+          final startPos = tester.getCenter(handleS1);
+          final targetPos = tester.getCenter(handleS3) - const Offset(0, 40);
+          final gesture = await tester.startGesture(startPos);
+          await tester.pump(const Duration(milliseconds: 50));
+          const steps = 10;
+          final delta = (targetPos - startPos) / steps.toDouble();
+          for (var i = 0; i < steps; i++) {
+            await gesture.moveBy(delta);
+            await tester.pump(const Duration(milliseconds: 20));
+          }
+          await gesture.up();
+          await tester.pumpAndSettle();
+
+          // S-1 is now above S-3, which is above S-2.
+          expect(
+            tester.getTopLeft(cardS1).dy,
+            lessThan(tester.getTopLeft(cardS3).dy),
+          );
+          expect(
+            tester.getTopLeft(cardS3).dy,
+            lessThan(tester.getTopLeft(cardS2).dy),
+          );
+
+          // Verify persisted in DB.
+          final persisted = await service.listWarehouseInventory(
+            warehouseId: WarehouseIds.warehouseA,
+          );
+          expect(
+            persisted.map((d) => d.style.itemCode).toList(),
+            ['S-1', 'S-3', 'S-2'],
+          );
+
+          // 4. Entering a search query hides drag handles and disables ReorderableListView.
+          await tester.enterText(
+            find.byKey(const Key('desktop_search_field')),
+            'S-',
+          );
+          await tester.pumpAndSettle();
+          expect(handleS1, findsNothing);
+          expect(handleS2, findsNothing);
+          expect(handleS3, findsNothing);
+          expect(find.byType(ReorderableListView), findsNothing);
+
+          // Clearing search restores drag handles and persisted order.
+          await tester.enterText(
+            find.byKey(const Key('desktop_search_field')),
+            '',
+          );
+          await tester.pumpAndSettle();
+          expect(handleS1, findsOneWidget);
+          expect(handleS2, findsOneWidget);
+          expect(handleS3, findsOneWidget);
+
+          // 5. Re-pumping a fresh WindowsInventoryScreen preserves the dragged order.
+          await _pumpDesktopScreen(tester, service: service);
+          expect(
+            tester.getTopLeft(cardS1).dy,
+            lessThan(tester.getTopLeft(cardS3).dy),
+          );
+          expect(
+            tester.getTopLeft(cardS3).dy,
+            lessThan(tester.getTopLeft(cardS2).dy),
+          );
+        },
+      );
+    });
   });
 }

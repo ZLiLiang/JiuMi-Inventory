@@ -303,12 +303,12 @@ void main() {
         warehouseId: WarehouseIds.warehouseA,
       );
 
-      expect(invA.map((s) => s.style.itemCode).toList(), ['1001', '6112']);
-      expect(invB.map((s) => s.style.itemCode).toList(), ['1001', '6112']);
-      expect(invA[0].skus.single.onHandQuantity, 13);
-      expect(invB[0].skus.single.onHandQuantity, 13);
-      expect(invA[1].skus.single.onHandQuantity, 10);
-      expect(invB[1].skus.single.onHandQuantity, 10);
+      expect(invA.map((s) => s.style.itemCode).toList(), ['6112', '1001']);
+      expect(invB.map((s) => s.style.itemCode).toList(), ['6112', '1001']);
+      expect(invA[0].skus.single.onHandQuantity, 10);
+      expect(invB[0].skus.single.onHandQuantity, 10);
+      expect(invA[1].skus.single.onHandQuantity, 13);
+      expect(invB[1].skus.single.onHandQuantity, 13);
 
       final whA = await inventoryA.listWarehouses();
       final whB = await inventoryB.listWarehouses();

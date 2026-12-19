@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/data/database/tables.dart';
 import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
+import 'package:jiumi_inventory/domain/inventory/natural_sorter.dart';
 
 part 'app_database.g.dart';
 
@@ -57,7 +58,8 @@ class AppDatabase extends _$AppDatabase {
   final String _deviceId;
   final Clock _clock;
 
-  static const int currentSchemaVersion = 2;
+  static const int currentSchemaVersion = 3;
+  static const int styleSortOrderStep = 1000;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -72,6 +74,10 @@ class AppDatabase extends _$AppDatabase {
         onUpgrade: (m, from, to) async {
           if (from < 2) {
             await m.addColumn(warehouses, warehouses.deletedAt);
+          }
+          if (from < 3) {
+            await m.addColumn(styles, styles.sortOrder);
+            await _initializeStyleSortOrdersForV3();
           }
         },
         beforeOpen: (details) async {
@@ -137,6 +143,52 @@ class AppDatabase extends _$AppDatabase {
         mode: InsertMode.insertOrIgnore,
       );
     });
+  }
+
+  /// Initializes `styles.sort_order` during v2 -> v3 upgrade so every
+  /// Warehouse's active Styles start in their pre-upgrade visual order
+  /// (total On-Hand Quantity descending, then natural Item Code ascending),
+  /// spaced by [styleSortOrderStep].
+  Future<void> _initializeStyleSortOrdersForV3() async {
+    final rows = await customSelect('''
+      SELECT
+        st.id,
+        st.warehouse_id,
+        st.item_code_norm,
+        COALESCE(SUM(CASE WHEN s.deleted_at IS NULL THEN m.delta ELSE 0 END), 0) AS total_qty
+      FROM styles st
+      LEFT JOIN skus s ON s.style_id = st.id AND s.deleted_at IS NULL
+      LEFT JOIN stock_movements m ON m.sku_id = s.id
+      WHERE st.deleted_at IS NULL
+      GROUP BY st.id
+    ''').get();
+
+    if (rows.isEmpty) return;
+
+    final byWarehouse = <String, List<({String id, String itemCodeNorm, int totalQty})>>{};
+    for (final row in rows) {
+      final warehouseId = row.read<String>('warehouse_id');
+      byWarehouse.putIfAbsent(warehouseId, () => []).add((
+        id: row.read<String>('id'),
+        itemCodeNorm: row.read<String>('item_code_norm'),
+        totalQty: row.read<int>('total_qty'),
+      ));
+    }
+
+    for (final warehouseStyles in byWarehouse.values) {
+      warehouseStyles.sort((a, b) {
+        final qtyCmp = b.totalQty.compareTo(a.totalQty);
+        if (qtyCmp != 0) return qtyCmp;
+        return NaturalSorter.compare(a.itemCodeNorm, b.itemCodeNorm);
+      });
+
+      for (var i = 0; i < warehouseStyles.length; i++) {
+        await customStatement(
+          'UPDATE styles SET sort_order = ? WHERE id = ?',
+          [i * styleSortOrderStep, warehouseStyles[i].id],
+        );
+      }
+    }
   }
 
   /// Returns all active (non-deleted) warehouses ordered by [Warehouses.sortOrder]

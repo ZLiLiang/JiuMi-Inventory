@@ -347,9 +347,9 @@ void main() {
     );
 
     test(
-      'migrates pre-existing v1 database to v2 by adding warehouses.deleted_at with zero data loss',
+      'migrates pre-existing v1 database to v3 by adding warehouses.deleted_at and styles.sort_order with zero data loss',
       () async {
-        expect(AppDatabase.currentSchemaVersion, 2);
+        expect(AppDatabase.currentSchemaVersion, 3);
 
         final tempDir = await Directory.systemTemp.createTemp('jiumi_v1_mig_');
         addTearDown(() async {
@@ -509,7 +509,7 @@ void main() {
 
         final versionRow =
             await migratedDb.customSelect('PRAGMA user_version;').getSingle();
-        expect(versionRow.data.values.first, 2);
+        expect(versionRow.data.values.first, 3);
 
         final styles = await migratedDb.select(migratedDb.styles).get();
         expect(styles, hasLength(1));
@@ -532,6 +532,239 @@ void main() {
         );
         final activeWarehouses = await migratedDb.listWarehouses();
         expect(activeWarehouses.map((w) => w.id), [WarehouseIds.warehouseA]);
+      },
+    );
+
+    test(
+      'migrates pre-existing v2 database to v3 initializing styles.sort_order per warehouse by pre-upgrade order spaced by 1000',
+      () async {
+        expect(AppDatabase.currentSchemaVersion, 3);
+
+        final tempDir = await Directory.systemTemp.createTemp('jiumi_v2_mig_');
+        addTearDown(() async {
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+
+        final dbFile = File(p.join(tempDir.path, 'legacy_v2.sqlite'));
+        final now = clock.nowUtcEpochMs();
+
+        // Build an authentic v2 database (with warehouses.deleted_at, without styles.sort_order).
+        final rawDb = sqlite.sqlite3.open(dbFile.path);
+        try {
+          rawDb.execute('PRAGMA foreign_keys = ON;');
+          rawDb.execute('''
+            CREATE TABLE warehouses (
+              id TEXT NOT NULL PRIMARY KEY,
+              name TEXT NOT NULL,
+              sort_order INTEGER NOT NULL,
+              is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL,
+              updated_by_device_id TEXT NOT NULL,
+              deleted_at INTEGER
+            );
+          ''');
+          rawDb.execute('''
+            CREATE TABLE styles (
+              id TEXT NOT NULL PRIMARY KEY,
+              warehouse_id TEXT NOT NULL REFERENCES warehouses(id),
+              item_code TEXT NOT NULL,
+              item_code_norm TEXT NOT NULL,
+              note TEXT,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL,
+              updated_by_device_id TEXT NOT NULL,
+              deleted_at INTEGER,
+              UNIQUE (warehouse_id, item_code_norm)
+            );
+          ''');
+          rawDb.execute('''
+            CREATE TABLE skus (
+              id TEXT NOT NULL PRIMARY KEY,
+              style_id TEXT NOT NULL REFERENCES styles(id),
+              color TEXT NOT NULL,
+              color_norm TEXT NOT NULL,
+              size TEXT NOT NULL,
+              size_norm TEXT NOT NULL,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL,
+              updated_by_device_id TEXT NOT NULL,
+              deleted_at INTEGER,
+              UNIQUE (style_id, color_norm, size_norm)
+            );
+          ''');
+          rawDb.execute('''
+            CREATE TABLE stock_movements (
+              id TEXT NOT NULL PRIMARY KEY,
+              sku_id TEXT NOT NULL REFERENCES skus(id),
+              delta INTEGER NOT NULL CHECK (delta != 0),
+              device_id TEXT NOT NULL,
+              created_at INTEGER NOT NULL
+            );
+          ''');
+          rawDb.execute('''
+            CREATE UNIQUE INDEX idx_warehouses_single_default
+            ON warehouses (is_default)
+            WHERE is_default = 1;
+          ''');
+          rawDb.execute('''
+            CREATE INDEX idx_stock_movements_sku_delta
+            ON stock_movements (sku_id, delta);
+          ''');
+          rawDb.execute('''
+            CREATE TRIGGER trg_stock_movements_no_update
+            BEFORE UPDATE ON stock_movements
+            BEGIN
+              SELECT RAISE(ABORT, 'stock_movements is append-only: UPDATE is forbidden');
+            END;
+          ''');
+          rawDb.execute('''
+            CREATE TRIGGER trg_stock_movements_no_delete
+            BEFORE DELETE ON stock_movements
+            BEGIN
+              SELECT RAISE(ABORT, 'stock_movements is append-only: DELETE is forbidden');
+            END;
+          ''');
+
+          // Seed warehouses A and B.
+          rawDb.execute(
+            'INSERT INTO warehouses (id, name, sort_order, is_default, created_at, updated_at, updated_by_device_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [WarehouseIds.warehouseA, '仓库 A', 0, 1, now, now, kTestDeviceId],
+          );
+          rawDb.execute(
+            'INSERT INTO warehouses (id, name, sort_order, is_default, created_at, updated_at, updated_by_device_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [WarehouseIds.warehouseB, '仓库 B', 1, 0, now, now, kTestDeviceId],
+          );
+
+          // Warehouse A styles:
+          // - A-10: active qty 5 (+ soft-deleted SKU qty 100 which must be ignored)
+          // - A-2:  active qty 5 (natural tie-break puts A-2 before A-10)
+          // - A-99: active qty 20 (highest qty -> first)
+          // - A-DEL: soft-deleted style -> excluded from active spacing
+          rawDb.execute(
+            'INSERT INTO styles (id, warehouse_id, item_code, item_code_norm, note, created_at, updated_at, updated_by_device_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            ['st-a10', WarehouseIds.warehouseA, 'A-10', 'a-10', '备注10', now, now, kTestDeviceId, null],
+          );
+          rawDb.execute(
+            'INSERT INTO styles (id, warehouse_id, item_code, item_code_norm, note, created_at, updated_at, updated_by_device_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            ['st-a2', WarehouseIds.warehouseA, 'A-2', 'a-2', null, now, now, kTestDeviceId, null],
+          );
+          rawDb.execute(
+            'INSERT INTO styles (id, warehouse_id, item_code, item_code_norm, note, created_at, updated_at, updated_by_device_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            ['st-a99', WarehouseIds.warehouseA, 'A-99', 'a-99', '爆款', now, now, kTestDeviceId, null],
+          );
+          rawDb.execute(
+            'INSERT INTO styles (id, warehouse_id, item_code, item_code_norm, note, created_at, updated_at, updated_by_device_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            ['st-adel', WarehouseIds.warehouseA, 'A-DEL', 'a-del', null, now, now, kTestDeviceId, now],
+          );
+
+          // Warehouse B styles:
+          // - B-1: qty 0
+          // - B-2: qty 10
+          rawDb.execute(
+            'INSERT INTO styles (id, warehouse_id, item_code, item_code_norm, note, created_at, updated_at, updated_by_device_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            ['st-b1', WarehouseIds.warehouseB, 'B-1', 'b-1', null, now, now, kTestDeviceId, null],
+          );
+          rawDb.execute(
+            'INSERT INTO styles (id, warehouse_id, item_code, item_code_norm, note, created_at, updated_at, updated_by_device_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            ['st-b2', WarehouseIds.warehouseB, 'B-2', 'b-2', null, now, now, kTestDeviceId, null],
+          );
+
+          // SKUs and stock movements.
+          rawDb.execute(
+            'INSERT INTO skus (id, style_id, color, color_norm, size, size_norm, created_at, updated_at, updated_by_device_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            ['sku-a10-active', 'st-a10', '黑', '黑', 'M', 'm', now, now, kTestDeviceId, null],
+          );
+          rawDb.execute(
+            'INSERT INTO skus (id, style_id, color, color_norm, size, size_norm, created_at, updated_at, updated_by_device_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            ['sku-a10-del', 'st-a10', '白', '白', 'L', 'l', now, now, kTestDeviceId, now],
+          );
+          rawDb.execute(
+            'INSERT INTO skus (id, style_id, color, color_norm, size, size_norm, created_at, updated_at, updated_by_device_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            ['sku-a2', 'st-a2', '黑', '黑', 'M', 'm', now, now, kTestDeviceId, null],
+          );
+          rawDb.execute(
+            'INSERT INTO skus (id, style_id, color, color_norm, size, size_norm, created_at, updated_at, updated_by_device_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            ['sku-a99', 'st-a99', '黑', '黑', 'M', 'm', now, now, kTestDeviceId, null],
+          );
+          rawDb.execute(
+            'INSERT INTO skus (id, style_id, color, color_norm, size, size_norm, created_at, updated_at, updated_by_device_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            ['sku-b1', 'st-b1', '黑', '黑', 'M', 'm', now, now, kTestDeviceId, null],
+          );
+          rawDb.execute(
+            'INSERT INTO skus (id, style_id, color, color_norm, size, size_norm, created_at, updated_at, updated_by_device_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            ['sku-b2', 'st-b2', '黑', '黑', 'M', 'm', now, now, kTestDeviceId, null],
+          );
+
+          rawDb.execute(
+            'INSERT INTO stock_movements (id, sku_id, delta, device_id, created_at) VALUES (?, ?, ?, ?, ?)',
+            ['mv-1', 'sku-a10-active', 5, kTestDeviceId, now],
+          );
+          rawDb.execute(
+            'INSERT INTO stock_movements (id, sku_id, delta, device_id, created_at) VALUES (?, ?, ?, ?, ?)',
+            ['mv-2', 'sku-a10-del', 100, kTestDeviceId, now],
+          );
+          rawDb.execute(
+            'INSERT INTO stock_movements (id, sku_id, delta, device_id, created_at) VALUES (?, ?, ?, ?, ?)',
+            ['mv-3', 'sku-a2', 5, kTestDeviceId, now],
+          );
+          rawDb.execute(
+            'INSERT INTO stock_movements (id, sku_id, delta, device_id, created_at) VALUES (?, ?, ?, ?, ?)',
+            ['mv-4', 'sku-a99', 20, kTestDeviceId, now],
+          );
+          rawDb.execute(
+            'INSERT INTO stock_movements (id, sku_id, delta, device_id, created_at) VALUES (?, ?, ?, ?, ?)',
+            ['mv-5', 'sku-b2', 10, kTestDeviceId, now],
+          );
+
+          rawDb.execute('PRAGMA user_version = 2;');
+        } finally {
+          rawDb.close();
+        }
+
+        final migratedDb = AppDatabase.forFile(
+          dbFile,
+          deviceId: kTestDeviceId,
+          clock: clock,
+        );
+        addTearDown(migratedDb.close);
+
+        // Trigger migration.
+        await migratedDb.listWarehouses();
+
+        final versionRow =
+            await migratedDb.customSelect('PRAGMA user_version;').getSingle();
+        expect(versionRow.data.values.first, 3);
+
+        final cols =
+            await migratedDb.customSelect('PRAGMA table_info(styles);').get();
+        final colNames = cols.map((r) => r.read<String>('name')).toList();
+        expect(colNames, contains('sort_order'));
+
+        final rows = await migratedDb.customSelect(
+          'SELECT id, warehouse_id, item_code, note, sort_order, deleted_at FROM styles;',
+        ).get();
+        final byId = {for (final r in rows) r.read<String>('id'): r};
+
+        expect(byId, hasLength(6));
+        // Warehouse A: A-99 (20) -> 0, A-2 (5) -> 1000, A-10 (5) -> 2000
+        expect(byId['st-a99']!.read<int>('sort_order'), 0);
+        expect(byId['st-a99']!.readNullable<String>('note'), '爆款');
+        expect(byId['st-a2']!.read<int>('sort_order'), 1000);
+        expect(byId['st-a10']!.read<int>('sort_order'), 2000);
+        expect(byId['st-a10']!.readNullable<String>('note'), '备注10');
+        expect(byId['st-adel']!.readNullable<int>('deleted_at'), now);
+
+        // Warehouse B: B-2 (10) -> 0, B-1 (0) -> 1000
+        expect(byId['st-b2']!.read<int>('sort_order'), 0);
+        expect(byId['st-b1']!.read<int>('sort_order'), 1000);
+
+        // Zero data loss on movements.
+        final movements =
+            await migratedDb.select(migratedDb.stockMovements).get();
+        expect(movements, hasLength(5));
       },
     );
   });

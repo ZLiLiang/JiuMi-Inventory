@@ -37,6 +37,9 @@ class Styles extends Table {
 
   TextColumn get note => text().nullable()();
 
+  IntColumn get sortOrder =>
+      integer().named('sort_order').withDefault(const Constant(0))();
+
   IntColumn get createdAt => integer().named('created_at')();
 
   IntColumn get updatedAt => integer().named('updated_at')();
