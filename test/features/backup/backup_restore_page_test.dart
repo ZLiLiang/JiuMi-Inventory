@@ -259,7 +259,8 @@ void main() {
 
       expect(find.text('RESTORED-ITEM'), findsOneWidget);
       expect(find.text('CURRENT-LIVE-ONLY'), findsNothing);
-      expect(find.text('恢复成功，已热重载最新库存数据'), findsOneWidget);
+      expect(find.text('已恢复备份数据'), findsOneWidget);
+      expect(find.textContaining('热重载'), findsNothing);
 
       // External identity files remain untouched.
       expect(File(layout.deviceJsonPath).readAsStringSync(), deviceJson);

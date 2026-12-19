@@ -566,22 +566,19 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
             ),
           ),
           const SizedBox(width: 6),
-          Tooltip(
-            message: l10n.addWarehouseButton,
-            child: OutlinedButton.icon(
-              key: const Key('top_add_warehouse_button'),
-              onPressed: _openAddWarehouseDialog,
-              icon: const Icon(Icons.add, size: 16),
-              label: Text(l10n.addWarehouseButton),
-              style: OutlinedButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
+          OutlinedButton.icon(
+            key: const Key('top_add_warehouse_button'),
+            onPressed: _openAddWarehouseDialog,
+            icon: const Icon(Icons.add, size: 16),
+            label: Text(l10n.addWarehouseButton),
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 8,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
               ),
             ),
           ),
@@ -696,17 +693,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                   ),
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  hasQuery
-                      ? l10n.emptySearchSubtitle
-                      : l10n.emptyInventorySubtitle,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
                 if (hasQuery)
                   OutlinedButton.icon(
                     onPressed: _clearSearch,

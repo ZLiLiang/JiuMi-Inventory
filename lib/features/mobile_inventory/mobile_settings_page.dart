@@ -243,7 +243,6 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                 key: const Key('mobile_settings_backup_tile'),
                 leading: const Icon(Icons.backup_outlined),
                 title: Text(l10n.backupRestoreSectionTitle),
-                subtitle: Text(l10n.backupRestoreSubtitle),
                 trailing: const Icon(Icons.chevron_right),
                 minTileHeight: 60,
                 onTap: _handleBackupRestore,

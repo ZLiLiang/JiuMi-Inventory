@@ -56,9 +56,12 @@ void main() {
       expect(find.text('v1'), findsOneWidget);
       expect(find.text('Windows 便携版'), findsOneWidget);
       expect(find.text(kTestDeviceId), findsOneWidget);
-      expect(find.text('纯离线运行 · 零公网请求'), findsOneWidget);
+      expect(find.text('纯离线运行 · 零公网请求'), findsNothing);
+      expect(find.textContaining('离线优先极简服装库存本'), findsNothing);
       expect(find.text('离线升级指引'), findsOneWidget);
-      expect(find.textContaining('backups/pre-migration/'), findsOneWidget);
+      expect(find.textContaining('portable.flag'), findsOneWidget);
+      expect(find.textContaining('APK'), findsNothing);
+      expect(find.textContaining('backups/pre-migration/'), findsNothing);
 
       await tester.tap(find.byKey(const Key('about_copy_device_id_button')));
       await tester.pumpAndSettle();
@@ -104,6 +107,8 @@ void main() {
       expect(find.byType(AboutPage), findsOneWidget);
       expect(find.text(AppBuildInfo.current.formattedVersion), findsOneWidget);
       expect(find.text('Windows 安装版'), findsOneWidget);
+      expect(find.textContaining('新版安装包'), findsOneWidget);
+      expect(find.textContaining('portable.flag'), findsNothing);
       expect(find.text(kTestDeviceId), findsOneWidget);
     },
   );
@@ -146,6 +151,8 @@ void main() {
       expect(find.byType(AboutPage), findsOneWidget);
       expect(find.text(AppBuildInfo.current.formattedVersion), findsOneWidget);
       expect(find.text('Android 私有目录'), findsOneWidget);
+      expect(find.textContaining('新版 APK'), findsOneWidget);
+      expect(find.textContaining('portable.flag'), findsNothing);
       expect(find.text(kTestDeviceId), findsOneWidget);
     },
   );

@@ -122,14 +122,18 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
                       colorScheme: colorScheme,
                       icon: Icons.system_update_alt_outlined,
                       title: l10n.migrationDowngradeGuidanceTitle,
-                      body: l10n.migrationDowngradeGuidanceBody,
+                      body: widget.isAndroid
+                          ? l10n.migrationDowngradeGuidanceBodyAndroid
+                          : l10n.migrationDowngradeGuidanceBodyWindows,
                     )
                   else ...[
-                    _buildRollbackStatusBanner(
-                      l10n: l10n,
-                      theme: theme,
-                      colorScheme: colorScheme,
-                    ),
+                    if (widget.error.reason !=
+                        MigrationBlockReason.preMigrationSnapshotFailed)
+                      _buildRollbackStatusBanner(
+                        l10n: l10n,
+                        theme: theme,
+                        colorScheme: colorScheme,
+                      ),
                     if (widget.error.preMigrationSnapshotPath != null) ...[
                       const SizedBox(height: 16),
                       FilledButton.icon(
@@ -147,7 +151,10 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
                         label: Text(l10n.migrationExportSnapshotButton),
                       ),
                     ],
-                    const SizedBox(height: 16),
+                    if (widget.error.reason !=
+                            MigrationBlockReason.preMigrationSnapshotFailed ||
+                        widget.error.preMigrationSnapshotPath != null)
+                      const SizedBox(height: 16),
                     _buildInfoCard(
                       theme: theme,
                       colorScheme: colorScheme,
@@ -258,20 +265,16 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
     required ThemeData theme,
     required ColorScheme colorScheme,
   }) {
-    final isSnapshotAborted =
-        widget.error.reason == MigrationBlockReason.preMigrationSnapshotFailed;
-    final safe = isSnapshotAborted || widget.error.databaseRestored;
+    final safe = widget.error.databaseRestored;
     final bgColor = safe
         ? colorScheme.primaryContainer.withValues(alpha: 0.65)
         : colorScheme.errorContainer.withValues(alpha: 0.7);
     final fgColor = safe
         ? colorScheme.onPrimaryContainer
         : colorScheme.onErrorContainer;
-    final noticeText = isSnapshotAborted
-        ? l10n.migrationSnapshotAbortedNotice
-        : (widget.error.databaseRestored
-            ? l10n.migrationRollbackRestoredNotice
-            : l10n.migrationRollbackFailedNotice);
+    final noticeText = widget.error.databaseRestored
+        ? l10n.migrationRollbackRestoredNotice
+        : l10n.migrationRollbackFailedNotice;
 
     return Container(
       padding: const EdgeInsets.all(14),

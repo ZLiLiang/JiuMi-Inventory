@@ -766,7 +766,7 @@ void main() {
         );
         await tester.tap(find.byKey(const Key('register_save_continue_button')));
         await tester.pumpAndSettle();
-        expect(find.text('已保存，可继续记本款'), findsOneWidget);
+        expect(find.text('已保存'), findsOneWidget);
 
         await tester.tap(find.text('取消'));
         await tester.pumpAndSettle();
@@ -1136,9 +1136,10 @@ void main() {
           // Confirmation dialog explicitly states Style count (1) and On-Hand Quantity (8).
           expect(find.text('确认删除仓库？'), findsOneWidget);
           expect(
-            find.textContaining('将删除仓库「仓库 A」及其下 1 个货号（共 8 件在库库存）'),
+            find.text('将删除仓库「仓库 A」及其下 1 个货号（共 8 件）。'),
             findsOneWidget,
           );
+          expect(find.textContaining('历史库存变动记录仍会保留'), findsNothing);
 
           // Confirm delete.
           await tester.tap(find.byKey(const Key('confirm_delete_button')));

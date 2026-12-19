@@ -92,7 +92,6 @@ class _LanSyncPageState extends State<LanSyncPage> {
   bool _isStartingHost = false;
   LanSyncHostSession? _hostSession;
   String? _errorMessage;
-  bool _showReconnectFallbackHint = false;
   LanSyncSummary? _lastSummary;
   StreamSubscription<LanSyncSummary>? _hostSyncSub;
   StreamSubscription<LanSyncHostSession?>? _hostSessionSub;
@@ -159,15 +158,11 @@ class _LanSyncPageState extends State<LanSyncPage> {
     }
   }
 
-  Future<void> _runSync(
-    Future<LanSyncSummary> Function() action, {
-    bool showReconnectFallbackOnError = false,
-  }) async {
+  Future<void> _runSync(Future<LanSyncSummary> Function() action) async {
     if (_isSyncing) return;
     setState(() {
       _isSyncing = true;
       _errorMessage = null;
-      _showReconnectFallbackHint = false;
     });
     try {
       final summary = await action();
@@ -186,16 +181,12 @@ class _LanSyncPageState extends State<LanSyncPage> {
       setState(() {
         _isSyncing = false;
         _errorMessage = l10n.localizeLanSyncError(error);
-        _showReconnectFallbackHint = showReconnectFallbackOnError;
       });
     }
   }
 
   Future<void> _syncWithRememberedPeer(SyncPeerRecord peer) {
-    return _runSync(
-      () => widget.lanSyncService.syncWithPeer(peer),
-      showReconnectFallbackOnError: true,
-    );
+    return _runSync(() => widget.lanSyncService.syncWithPeer(peer));
   }
 
   Future<void> _forgetPeer(SyncPeerRecord peer) async {
@@ -225,7 +216,6 @@ class _LanSyncPageState extends State<LanSyncPage> {
     if (host.isEmpty || port == null || port <= 0 || port > 65535) {
       setState(() {
         _errorMessage = l10n.lanSyncErrorInvalidHostOrPort;
-        _showReconnectFallbackHint = false;
       });
       return;
     }
@@ -244,7 +234,6 @@ class _LanSyncPageState extends State<LanSyncPage> {
     setState(() {
       _isStartingHost = true;
       _errorMessage = null;
-      _showReconnectFallbackHint = false;
     });
     try {
       final session = await widget.lanSyncService.startHost();
@@ -309,13 +298,6 @@ class _LanSyncPageState extends State<LanSyncPage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                 children: [
-                  Text(
-                    l10n.lanSyncSubtitle,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
                   SegmentedButton<_LanSyncMode>(
                     key: const Key('lan_sync_mode_segmented'),
                     segments: [
@@ -335,23 +317,12 @@ class _LanSyncPageState extends State<LanSyncPage> {
                       setState(() {
                         _mode = selection.first;
                         _errorMessage = null;
-                        _showReconnectFallbackHint = false;
                       });
                     },
                   ),
                   const SizedBox(height: 16),
                   if (_errorMessage != null) ...[
                     DialogErrorBanner(message: _errorMessage!),
-                    if (_showReconnectFallbackHint) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        l10n.lanSyncReconnectFallbackHint,
-                        key: const Key('lan_sync_reconnect_fallback_hint'),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
                     const SizedBox(height: 12),
                   ],
                   if (_lastSummary != null) ...[

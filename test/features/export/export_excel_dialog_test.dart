@@ -122,6 +122,9 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('导出 Excel 库存明细表'), findsOneWidget);
+        expect(find.textContaining('导出为标准 .xlsx'), findsNothing);
+        expect(find.text('共 0 条规格'), findsOneWidget);
+        expect(find.text('按仓库分表 · 共 1 条规格'), findsOneWidget);
         expect(find.text('当前条件下无可导出数据'), findsOneWidget);
 
         // Confirm button is disabled while current warehouse (0 SKUs) is selected

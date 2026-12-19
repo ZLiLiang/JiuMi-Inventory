@@ -1018,21 +1018,8 @@ void main() {
           find.descendant(of: toggleButton, matching: find.text('完成')),
           findsOneWidget,
         );
-        expect(bannerFinder, findsOneWidget);
-
-        // Banner is text-only: no "退出" text and no buttons inside the banner
-        expect(
-          find.descendant(of: bannerFinder, matching: find.textContaining('退出')),
-          findsNothing,
-        );
-        expect(
-          find.descendant(of: bannerFinder, matching: find.byType(TextButton)),
-          findsNothing,
-        );
-        expect(
-          find.descendant(of: bannerFinder, matching: find.byType(IconButton)),
-          findsNothing,
-        );
+        // No redundant full-width red banner in delete mode.
+        expect(bannerFinder, findsNothing);
         expect(
           find.descendant(of: bannerFinder, matching: find.byType(FilledButton)),
           findsNothing,
@@ -1244,7 +1231,11 @@ void main() {
         final toggleButton = find.byKey(const Key('mobile_manage_mode_button'));
         await tester.tap(toggleButton);
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('mobile_delete_mode_banner')), findsOneWidget);
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('完成')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('mobile_delete_mode_banner')), findsNothing);
 
         // Switch to Warehouse B
         await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
@@ -1300,7 +1291,11 @@ void main() {
         // 1. Enter delete mode, then create & switch to a new warehouse via switcher sheet.
         await tester.tap(toggleButton);
         await tester.pumpAndSettle();
-        expect(bannerFinder, findsOneWidget);
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('完成')),
+          findsOneWidget,
+        );
+        expect(bannerFinder, findsNothing);
 
         await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
         await tester.pumpAndSettle();
@@ -1323,7 +1318,11 @@ void main() {
         // 2. Re-enter delete mode in '临时分仓', then delete it in Settings and return.
         await tester.tap(toggleButton);
         await tester.pumpAndSettle();
-        expect(bannerFinder, findsOneWidget);
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('完成')),
+          findsOneWidget,
+        );
+        expect(bannerFinder, findsNothing);
 
         final createdWarehouse = (await service.listWarehouses())
             .firstWhere((w) => w.name == '临时分仓');
@@ -1678,7 +1677,7 @@ void main() {
         });
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('无法连接到对方同步服务'), findsOneWidget);
+        expect(find.textContaining('无法连接，请确认在同一 Wi-Fi'), findsOneWidget);
         expect(find.text('打开同步页'), findsOneWidget);
 
         // Tapping the quick action opens the full LanSyncPage.

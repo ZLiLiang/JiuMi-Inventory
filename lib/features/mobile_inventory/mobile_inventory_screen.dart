@@ -564,7 +564,6 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       body: Column(
         children: [
           _buildTopHeader(context, l10n, theme, colorScheme),
-          if (_isDeleteMode) _buildDeleteModeBanner(l10n, theme, colorScheme),
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
@@ -818,33 +817,6 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     );
   }
 
-  Widget _buildDeleteModeBanner(
-    AppLocalizations l10n,
-    ThemeData theme,
-    ColorScheme colorScheme,
-  ) {
-    return Container(
-      key: const Key('mobile_delete_mode_banner'),
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: colorScheme.errorContainer,
-        border: Border(
-          bottom: BorderSide(
-            color: colorScheme.error.withValues(alpha: 0.25),
-          ),
-        ),
-      ),
-      child: Text(
-        l10n.mobileDeleteModeBanner,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: colorScheme.onErrorContainer,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-
   Widget _buildBody(
     BuildContext context,
     AppLocalizations l10n,
@@ -870,16 +842,6 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                 hasQuery ? l10n.emptySearchTitle : l10n.emptyInventoryTitle,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                hasQuery
-                    ? l10n.emptySearchSubtitle
-                    : l10n.emptyInventorySubtitle,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
                 ),
                 textAlign: TextAlign.center,
               ),
