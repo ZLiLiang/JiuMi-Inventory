@@ -263,7 +263,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 50));
         await tester.pump();
         if (find
-            .byKey(const Key('lan_sync_reconnect_fallback_hint'))
+            .textContaining('无法连接，请确认在同一 Wi-Fi')
             .evaluate()
             .isNotEmpty) {
           break;
@@ -272,9 +272,14 @@ void main() {
     });
     await tester.pumpAndSettle();
 
+    expect(find.textContaining('免服务器双向同步'), findsNothing);
+    expect(
+      find.text('无法连接，请确认在同一 Wi-Fi 且对方已开启服务，或重新扫码配对'),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const Key('lan_sync_reconnect_fallback_hint')),
-      findsOneWidget,
+      findsNothing,
     );
     // Manual form and QR button remain immediately accessible for fallback.
     expect(find.byKey(const Key('lan_sync_host_field')), findsOneWidget);
@@ -432,7 +437,7 @@ void main() {
 
     // Immediately shows Host / QR tab with live running background status.
     expect(find.byKey(const Key('lan_sync_host_qr')), findsOneWidget);
-    expect(find.text('后台同步服务运行中（仅限局域网，关闭此页后保持运行）'), findsOneWidget);
+    expect(find.text('后台运行中（关闭此页保持开启）'), findsOneWidget);
     expect(find.text('127.0.0.1'), findsOneWidget);
     expect(find.text('${session!.port}'), findsOneWidget);
 

@@ -53,10 +53,38 @@ void main() {
       expect(find.textContaining('v5'), findsOneWidget);
       expect(find.textContaining('v1'), findsOneWidget);
       expect(find.textContaining('安装更新版本'), findsOneWidget);
+      expect(find.textContaining('安装包或便携包'), findsOneWidget);
+      expect(find.textContaining('APK'), findsNothing);
       expect(
         find.byKey(const Key('migration_export_snapshot_button')),
         findsNothing,
       );
+    },
+  );
+
+  testWidgets(
+    'downgrade guard on Android displays Android-specific APK upgrade guidance',
+    (tester) async {
+      final completer = Completer<AppSession>();
+
+      await tester.pumpWidget(
+        JiuMiInventoryApp(
+          targetPlatformOverride: TargetPlatform.android,
+          sessionFuture: completer.future,
+        ),
+      );
+      completer.completeError(
+        const MigrationBlockedException(
+          reason: MigrationBlockReason.downgradeUnsupported,
+          databaseSchemaVersion: 5,
+          appSchemaVersion: 1,
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('APK'), findsOneWidget);
+      expect(find.textContaining('安装包或便携包'), findsNothing);
     },
   );
 
@@ -170,7 +198,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(MobileInventoryScreen), findsNothing);
-      expect(find.textContaining('PRAGMA integrity_check'), findsOneWidget);
+      expect(find.textContaining('数据库完整性校验未通过'), findsOneWidget);
+      expect(find.textContaining('PRAGMA integrity_check'), findsNothing);
 
       await tester.tap(
         find.byKey(const Key('migration_export_snapshot_button')),
@@ -206,7 +235,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('本次升级已在迁移前安全中止'), findsOneWidget);
+      expect(find.textContaining('升级前创建保护快照失败，已中止迁移，原数据库未被修改'), findsOneWidget);
+      expect(find.textContaining('本次升级已在迁移前安全中止'), findsNothing);
       expect(find.textContaining('已自动从迁移前保护快照完整还原'), findsNothing);
       expect(find.textContaining('请检查本机磁盘剩余空间'), findsOneWidget);
       expect(find.textContaining('Disk full'), findsOneWidget);

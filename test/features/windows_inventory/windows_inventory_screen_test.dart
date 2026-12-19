@@ -766,7 +766,7 @@ void main() {
         );
         await tester.tap(find.byKey(const Key('register_save_continue_button')));
         await tester.pumpAndSettle();
-        expect(find.text('已保存，可继续记本款'), findsOneWidget);
+        expect(find.text('已保存'), findsOneWidget);
 
         await tester.tap(find.text('取消'));
         await tester.pumpAndSettle();
@@ -1136,9 +1136,10 @@ void main() {
           // Confirmation dialog explicitly states Style count (1) and On-Hand Quantity (8).
           expect(find.text('确认删除仓库？'), findsOneWidget);
           expect(
-            find.textContaining('将删除仓库「仓库 A」及其下 1 个货号（共 8 件在库库存）'),
+            find.text('将删除仓库「仓库 A」及其下 1 个货号（共 8 件）。'),
             findsOneWidget,
           );
+          expect(find.textContaining('历史库存变动记录仍会保留'), findsNothing);
 
           // Confirm delete.
           await tester.tap(find.byKey(const Key('confirm_delete_button')));
@@ -1450,5 +1451,57 @@ void main() {
         },
       );
     });
+
+    testWidgets(
+      'streamlined desktop copy omits redundant subtitles, jargon hints, and duplicate add-warehouse tooltip',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 19)),
+        );
+
+        await _pumpDesktopScreen(tester, service: service);
+
+        // Empty warehouse shows headline + CTA without developer subtitle.
+        expect(find.text('当前仓库暂无库存记录'), findsOneWidget);
+        expect(find.textContaining('已完成离线数据库初始化'), findsNothing);
+
+        // Search placeholder omits parenthetical "(空格分词)".
+        final searchField = tester.widget<TextField>(
+          find.byKey(const Key('desktop_search_field')),
+        );
+        expect(searchField.decoration?.hintText, '搜索货号、颜色、码数或备注');
+
+        // "新增仓库" button has no redundant Tooltip ancestor.
+        expect(
+          find.ancestor(
+            of: find.byKey(const Key('top_add_warehouse_button')),
+            matching: find.byType(Tooltip),
+          ),
+          findsNothing,
+        );
+
+        // Registration dialog omits "非负整数" and "货号级".
+        await tester.tap(find.byKey(const Key('top_register_button')));
+        await tester.pumpAndSettle();
+        final qtyField = tester.widget<TextField>(
+          find.byKey(const Key('register_qty_field')),
+        );
+        expect(qtyField.decoration?.hintText, isNull);
+        expect(find.text('备注（可选）'), findsOneWidget);
+        expect(find.textContaining('货号级'), findsNothing);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+
+        // Settings dialog omits redundant tile subtitles.
+        await tester.tap(find.byKey(const Key('top_settings_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('本地 .jmbak 备份与恢复'), findsNothing);
+        expect(find.textContaining('离线优先极简服装库存本'), findsNothing);
+      },
+    );
   });
 }

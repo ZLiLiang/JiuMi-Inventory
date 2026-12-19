@@ -31,6 +31,17 @@ extension AppErrorLocalizer on AppLocalizations {
     }
   }
 
+  String localizeAboutOfflineUpgradeBody(StorageMode mode) {
+    switch (mode) {
+      case StorageMode.windowsInstalled:
+        return aboutOfflineUpgradeBodyWindowsInstalled;
+      case StorageMode.windowsPortable:
+        return aboutOfflineUpgradeBodyWindowsPortable;
+      case StorageMode.androidPrivate:
+        return aboutOfflineUpgradeBodyAndroid;
+    }
+  }
+
   String localizeMigrationBlockReason(MigrationBlockedException error) {
     switch (error.reason) {
       case MigrationBlockReason.downgradeUnsupported:

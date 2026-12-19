@@ -1018,29 +1018,8 @@ void main() {
           find.descendant(of: toggleButton, matching: find.text('完成')),
           findsOneWidget,
         );
-        expect(bannerFinder, findsOneWidget);
-
-        // Banner is text-only: no "退出" text and no buttons inside the banner
-        expect(
-          find.descendant(of: bannerFinder, matching: find.textContaining('退出')),
-          findsNothing,
-        );
-        expect(
-          find.descendant(of: bannerFinder, matching: find.byType(TextButton)),
-          findsNothing,
-        );
-        expect(
-          find.descendant(of: bannerFinder, matching: find.byType(IconButton)),
-          findsNothing,
-        );
-        expect(
-          find.descendant(of: bannerFinder, matching: find.byType(FilledButton)),
-          findsNothing,
-        );
-        expect(
-          find.descendant(of: bannerFinder, matching: find.byType(OutlinedButton)),
-          findsNothing,
-        );
+        // No redundant full-width red banner in delete mode.
+        expect(bannerFinder, findsNothing);
 
         // Exit delete mode via "完成"
         await tester.tap(toggleButton);
@@ -1244,7 +1223,11 @@ void main() {
         final toggleButton = find.byKey(const Key('mobile_manage_mode_button'));
         await tester.tap(toggleButton);
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('mobile_delete_mode_banner')), findsOneWidget);
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('完成')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('mobile_delete_mode_banner')), findsNothing);
 
         // Switch to Warehouse B
         await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
@@ -1300,7 +1283,11 @@ void main() {
         // 1. Enter delete mode, then create & switch to a new warehouse via switcher sheet.
         await tester.tap(toggleButton);
         await tester.pumpAndSettle();
-        expect(bannerFinder, findsOneWidget);
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('完成')),
+          findsOneWidget,
+        );
+        expect(bannerFinder, findsNothing);
 
         await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
         await tester.pumpAndSettle();
@@ -1323,7 +1310,11 @@ void main() {
         // 2. Re-enter delete mode in '临时分仓', then delete it in Settings and return.
         await tester.tap(toggleButton);
         await tester.pumpAndSettle();
-        expect(bannerFinder, findsOneWidget);
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('完成')),
+          findsOneWidget,
+        );
+        expect(bannerFinder, findsNothing);
 
         final createdWarehouse = (await service.listWarehouses())
             .firstWhere((w) => w.name == '临时分仓');
@@ -1678,7 +1669,7 @@ void main() {
         });
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('无法连接到对方同步服务'), findsOneWidget);
+        expect(find.textContaining('无法连接，请确认在同一 Wi-Fi'), findsOneWidget);
         expect(find.text('打开同步页'), findsOneWidget);
 
         // Tapping the quick action opens the full LanSyncPage.
@@ -2106,7 +2097,42 @@ void main() {
 
         expect(find.byType(LanSyncPage), findsNothing);
         expect(find.textContaining('已自动同步来自'), findsNothing);
-        expect(find.textContaining('无法连接到对方同步服务'), findsNothing);
+        expect(find.textContaining('无法连接，请确认在同一 Wi-Fi'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'streamlined mobile copy omits empty-state subtitle, search parenthetical, and form jargon hints',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 19)),
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        // Empty warehouse omits developer subtitle.
+        expect(find.text('当前仓库暂无库存记录'), findsOneWidget);
+        expect(find.textContaining('已完成离线数据库初始化'), findsNothing);
+
+        // Search placeholder omits parenthetical "(空格分词)".
+        final searchField = tester.widget<TextField>(
+          find.byKey(const Key('mobile_search_field')),
+        );
+        expect(searchField.decoration?.hintText, '搜索货号、颜色、码数或备注');
+
+        // Registration page omits "非负整数" and "货号级".
+        await tester.tap(find.byKey(const Key('mobile_register_button')));
+        await tester.pumpAndSettle();
+        final qtyField = tester.widget<TextField>(
+          find.byKey(const Key('mobile_register_qty_field')),
+        );
+        expect(qtyField.decoration?.hintText, isNull);
+        expect(find.text('备注（可选）'), findsOneWidget);
+        expect(find.textContaining('货号级'), findsNothing);
       },
     );
   });
