@@ -663,6 +663,36 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     );
   }
 
+  Future<void> _handleReorderStyle(int oldIndex, int newIndex) async {
+    if (_searchController.text.trim().isNotEmpty) return;
+    if (oldIndex == newIndex ||
+        oldIndex < 0 ||
+        oldIndex >= _styles.length ||
+        newIndex < 0 ||
+        newIndex >= _styles.length) {
+      return;
+    }
+    final warehouseId = _activeWarehouseId;
+    if (warehouseId == null) return;
+
+    setState(() {
+      final moved = _styles.removeAt(oldIndex);
+      _styles.insert(newIndex, moved);
+    });
+
+    try {
+      await widget.inventoryService.reorderStyles(
+        warehouseId: warehouseId,
+        oldIndex: oldIndex,
+        newIndex: newIndex,
+      );
+      await _refreshInventory();
+    } catch (error) {
+      _showErrorSnackBar(error);
+      await _refreshInventory();
+    }
+  }
+
   Widget _buildBody(
     BuildContext context,
     AppLocalizations l10n,
@@ -723,41 +753,110 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1080),
-        child: ListView.separated(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-          itemCount: _styles.length + 1,
-          separatorBuilder: (_, _) => const SizedBox(height: 12),
-          itemBuilder: (context, index) {
-            if (index == 0) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Text(
-                  l10n.warehouseSummaryLabel(_styles.length, totalQuantity),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              );
-            }
+        child: hasQuery
+            ? ListView.separated(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+                itemCount: _styles.length + 1,
+                separatorBuilder: (_, _) => const SizedBox(height: 12),
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return _buildSummaryHeader(
+                      l10n,
+                      theme,
+                      colorScheme,
+                      totalQuantity,
+                    );
+                  }
 
-            final detail = _styles[index - 1];
-            return StyleGroupCard(
-              detail: detail,
-              onAddToStyle: () => _openRegisterDialog(
-                initialItemCode: detail.style.itemCode,
-                initialNote: detail.style.note,
+                  final detail = _styles[index - 1];
+                  return _buildStyleCard(detail);
+                },
+              )
+            : ReorderableListView.builder(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+                buildDefaultDragHandles: false,
+                onReorderItem: _handleReorderStyle,
+                proxyDecorator: (child, index, animation) {
+                  return Material(
+                    elevation: 4,
+                    borderRadius: BorderRadius.circular(14),
+                    color: Colors.transparent,
+                    child: child,
+                  );
+                },
+                header: _buildSummaryHeader(
+                  l10n,
+                  theme,
+                  colorScheme,
+                  totalQuantity,
+                  bottomPadding: 12,
+                ),
+                itemCount: _styles.length,
+                itemBuilder: (context, index) {
+                  final detail = _styles[index];
+                  return Padding(
+                    key: ValueKey(detail.style.id),
+                    padding: EdgeInsets.only(
+                      bottom: index == _styles.length - 1 ? 0 : 12,
+                    ),
+                    child: _buildStyleCard(
+                      detail,
+                      dragHandle: ReorderableDragStartListener(
+                        index: index,
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.grab,
+                          child: Padding(
+                            key: Key('style_drag_handle_${detail.style.id}'),
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(
+                              Icons.drag_handle,
+                              size: 20,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
-              onEditStyle: () => _editStyle(detail.style),
-              onDeleteStyle: () => _deleteStyle(detail.style),
-              onStepSkuQuantity: _stepSkuQuantity,
-              onSetSkuQuantity: _setSkuQuantity,
-              onEditSku: _editSku,
-              onDeleteSku: (skuEntry) => _deleteSku(detail.style, skuEntry),
-            );
-          },
+      ),
+    );
+  }
+
+  Widget _buildSummaryHeader(
+    AppLocalizations l10n,
+    ThemeData theme,
+    ColorScheme colorScheme,
+    int totalQuantity, {
+    double bottomPadding = 0,
+  }) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(4, 0, 4, bottomPadding),
+      child: Text(
+        l10n.warehouseSummaryLabel(_styles.length, totalQuantity),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w500,
         ),
       ),
+    );
+  }
+
+  Widget _buildStyleCard(StyleDetail detail, {Widget? dragHandle}) {
+    return StyleGroupCard(
+      detail: detail,
+      dragHandle: dragHandle,
+      onAddToStyle: () => _openRegisterDialog(
+        initialItemCode: detail.style.itemCode,
+        initialNote: detail.style.note,
+      ),
+      onEditStyle: () => _editStyle(detail.style),
+      onDeleteStyle: () => _deleteStyle(detail.style),
+      onStepSkuQuantity: _stepSkuQuantity,
+      onSetSkuQuantity: _setSkuQuantity,
+      onEditSku: _editSku,
+      onDeleteSku: (skuEntry) => _deleteSku(detail.style, skuEntry),
     );
   }
 }

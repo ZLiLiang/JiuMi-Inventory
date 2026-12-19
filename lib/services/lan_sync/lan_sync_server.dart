@@ -440,6 +440,7 @@ class LanSyncServer {
       if (c == null ||
           c.updatedAt != s.updatedAt ||
           c.updatedByDeviceId != s.updatedByDeviceId ||
+          c.sortOrder != s.sortOrder ||
           c.deletedAt != s.deletedAt) {
         missingStyles.add(s);
       }

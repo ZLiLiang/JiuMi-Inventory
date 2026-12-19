@@ -303,12 +303,12 @@ void main() {
         warehouseId: WarehouseIds.warehouseA,
       );
 
-      expect(invA.map((s) => s.style.itemCode).toList(), ['1001', '6112']);
-      expect(invB.map((s) => s.style.itemCode).toList(), ['1001', '6112']);
-      expect(invA[0].skus.single.onHandQuantity, 13);
-      expect(invB[0].skus.single.onHandQuantity, 13);
-      expect(invA[1].skus.single.onHandQuantity, 10);
-      expect(invB[1].skus.single.onHandQuantity, 10);
+      expect(invA.map((s) => s.style.itemCode).toList(), ['6112', '1001']);
+      expect(invB.map((s) => s.style.itemCode).toList(), ['6112', '1001']);
+      expect(invA[0].skus.single.onHandQuantity, 10);
+      expect(invB[0].skus.single.onHandQuantity, 10);
+      expect(invA[1].skus.single.onHandQuantity, 13);
+      expect(invB[1].skus.single.onHandQuantity, 13);
 
       final whA = await inventoryA.listWarehouses();
       final whB = await inventoryB.listWarehouses();
@@ -499,6 +499,198 @@ void main() {
         );
         expect(repeat.sentCount, 0);
         expect(repeat.receivedCount, 0);
+      },
+    );
+
+    test(
+      'propagates custom Style sortOrder bidirectionally over HTTP LAN Sync and preserves conflict isolation',
+      () async {
+        final session = await serverA.start(
+          bindAddress: InternetAddress.loopbackIPv4,
+          advertisedHost: '127.0.0.1',
+        );
+
+        // Seed 3 styles on Windows host (A): newest first -> [ST-3, ST-2, ST-1].
+        await inventoryA.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'ST-1',
+          color: '黑色',
+          size: 'M',
+          quantity: 10,
+        );
+        clockA.advance(const Duration(seconds: 10));
+        final style2 = await inventoryA.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'ST-2',
+          color: '黑色',
+          size: 'M',
+          quantity: 10,
+          note: '初始备注',
+        );
+        clockA.advance(const Duration(seconds: 10));
+        await inventoryA.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'ST-3',
+          color: '黑色',
+          size: 'M',
+          quantity: 10,
+        );
+
+        // Initial pair & sync to Android client (B).
+        await clientB.syncWithPairCode(
+          host: session.host,
+          port: session.port,
+          pairCode: session.pairCode,
+        );
+
+        expect(
+          (await inventoryB.listWarehouseInventory(
+            warehouseId: WarehouseIds.warehouseA,
+          ))
+              .map((d) => d.style.itemCode)
+              .toList(),
+          ['ST-3', 'ST-2', 'ST-1'],
+        );
+
+        // 1) Reorder on Windows (A): move ST-1 (index 2) to top (index 0) -> [ST-1, ST-3, ST-2].
+        clockA.advance(const Duration(minutes: 1));
+        await inventoryA.reorderStyles(
+          warehouseId: WarehouseIds.warehouseA,
+          oldIndex: 2,
+          newIndex: 0,
+        );
+        await clientB.syncWithPeer((await peerStoreB.listPeers()).first);
+
+        expect(
+          (await inventoryB.listWarehouseInventory(
+            warehouseId: WarehouseIds.warehouseA,
+          ))
+              .map((d) => d.style.itemCode)
+              .toList(),
+          ['ST-1', 'ST-3', 'ST-2'],
+        );
+
+        // 2) Reorder on Android (B): move ST-2 (index 2) to middle (index 1) -> [ST-1, ST-2, ST-3].
+        clockB.advance(const Duration(minutes: 2));
+        await inventoryB.reorderStyles(
+          warehouseId: WarehouseIds.warehouseA,
+          oldIndex: 2,
+          newIndex: 1,
+        );
+        await clientB.syncWithPeer((await peerStoreB.listPeers()).first);
+
+        expect(
+          (await inventoryA.listWarehouseInventory(
+            warehouseId: WarehouseIds.warehouseA,
+          ))
+              .map((d) => d.style.itemCode)
+              .toList(),
+          ['ST-1', 'ST-2', 'ST-3'],
+        );
+
+        // 3) Conflict isolation: Android (B) edits ST-2's note while Windows (A)
+        // concurrently drags ST-3 (index 2) to top (index 0) -> [ST-3, ST-1, ST-2].
+        clockB.advance(const Duration(minutes: 1));
+        await inventoryB.updateStyle(
+          styleId: style2.styleId,
+          note: '手机端更新备注',
+        );
+        clockA.advance(const Duration(minutes: 2));
+        await inventoryA.reorderStyles(
+          warehouseId: WarehouseIds.warehouseA,
+          oldIndex: 2,
+          newIndex: 0,
+        );
+
+        await clientB.syncWithPeer((await peerStoreB.listPeers()).first);
+
+        final invA = await inventoryA.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        final invB = await inventoryB.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        expect(invA.map((d) => d.style.itemCode).toList(), ['ST-3', 'ST-1', 'ST-2']);
+        expect(invB.map((d) => d.style.itemCode).toList(), ['ST-3', 'ST-1', 'ST-2']);
+        expect(
+          invA.firstWhere((d) => d.style.id == style2.styleId).style.note,
+          '手机端更新备注',
+        );
+        expect(
+          invB.firstWhere((d) => d.style.id == style2.styleId).style.note,
+          '手机端更新备注',
+        );
+
+        // Idempotent follow-up sync reports zero delta.
+        final repeat = await clientB.syncWithPeer(
+          (await peerStoreB.listPeers()).first,
+        );
+        expect(repeat.sentCount, 0);
+        expect(repeat.receivedCount, 0);
+      },
+    );
+
+    test(
+      'converges concurrent offline Style creations with identical sortOrder deterministically over HTTP LAN Sync',
+      () async {
+        final session = await serverA.start(
+          bindAddress: InternetAddress.loopbackIPv4,
+          advertisedHost: '127.0.0.1',
+        );
+
+        // Both devices start with an empty Warehouse A, so first Style on each
+        // gets sortOrder = 0 and second gets sortOrder = -1000.
+        await inventoryA.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'W-OLD',
+          color: '黑色',
+          size: 'M',
+          quantity: 3,
+        );
+        clockB.advance(const Duration(seconds: 15));
+        await inventoryB.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'M-NEW',
+          color: '黑色',
+          size: 'M',
+          quantity: 3,
+        );
+
+        // Second pair shares both sortOrder (-1000) and createdAt (T+30s):
+        // natural itemCodeNorm orders K-2 before K-10.
+        clockA.advance(const Duration(seconds: 30));
+        clockB.advance(const Duration(seconds: 15));
+        await inventoryA.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'K-10',
+          color: '白色',
+          size: 'L',
+          quantity: 1,
+        );
+        await inventoryB.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'K-2',
+          color: '白色',
+          size: 'L',
+          quantity: 1,
+        );
+
+        await clientB.syncWithPairCode(
+          host: session.host,
+          port: session.port,
+          pairCode: session.pairCode,
+        );
+
+        final invA = await inventoryA.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        final invB = await inventoryB.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+
+        const expected = ['K-2', 'K-10', 'M-NEW', 'W-OLD'];
+        expect(invA.map((d) => d.style.itemCode).toList(), expected);
+        expect(invB.map((d) => d.style.itemCode).toList(), expected);
       },
     );
   });

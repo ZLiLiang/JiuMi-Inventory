@@ -200,6 +200,57 @@ void main() {
     );
 
     test(
+      'exports styles in user custom sort_order rather than descending total quantity',
+      () async {
+        // Register low-qty, high-qty, mid-qty -> top-insertion order: MID(10), HIGH(100), LOW(2).
+        await inventoryService.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'LOW-1',
+          color: '黑色',
+          size: 'S',
+          quantity: 2,
+        );
+        await inventoryService.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'HIGH-1',
+          color: '白色',
+          size: 'M',
+          quantity: 100,
+        );
+        await inventoryService.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'MID-1',
+          color: '灰色',
+          size: 'L',
+          quantity: 10,
+        );
+
+        // Move LOW-1 (index 2) to top (index 0) -> custom order: LOW-1(2), MID-1(10), HIGH-1(100).
+        await inventoryService.reorderStyles(
+          warehouseId: WarehouseIds.warehouseA,
+          oldIndex: 2,
+          newIndex: 0,
+        );
+
+        final result = await exportService.buildWorkbook(
+          scope: ExportScope.currentWarehouse,
+          currentWarehouseId: WarehouseIds.warehouseA,
+        );
+        final decoded = Excel.decodeBytes(result.bytes);
+        final sheet = decoded.tables['仓库 A']!;
+
+        final exportedItemCodes = [
+          for (var r = 1; r <= 3; r++)
+            sheet
+                .cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: r))
+                .value
+                .toString(),
+        ];
+        expect(exportedItemCodes, ['LOW-1', 'MID-1', 'HIGH-1']);
+      },
+    );
+
+    test(
       'allWarehouses exports two isolated sheets in sort_order and keeps empty warehouse sheet with 合计 0',
       () async {
         await inventoryService.registerStock(

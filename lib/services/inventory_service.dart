@@ -110,6 +110,7 @@ class InventoryService {
         resolvedItemCode = normItemCode.display;
         resolvedNote = DimensionNormalizer.normalizeNote(note);
         wasStyleCreated = true;
+        final topSortOrder = await _nextTopSortOrder(warehouseId);
 
         await _db.into(_db.styles).insert(
               StylesCompanion.insert(
@@ -118,6 +119,7 @@ class InventoryService {
                 itemCode: resolvedItemCode,
                 itemCodeNorm: normItemCode.norm,
                 note: Value(resolvedNote),
+                sortOrder: Value(topSortOrder),
                 createdAt: now,
                 updatedAt: now,
                 updatedByDeviceId: _deviceId,
@@ -132,12 +134,16 @@ class InventoryService {
         resolvedNote = note != null
             ? DimensionNormalizer.normalizeNote(note)
             : (wasStyleRestored ? null : existingStyle.note);
+        final restoredSortOrder = wasStyleRestored
+            ? Value(await _nextTopSortOrder(warehouseId))
+            : const Value<int>.absent();
 
         await (_db.update(_db.styles)..where((t) => t.id.equals(styleId)))
             .write(
           StylesCompanion(
             itemCode: Value(resolvedItemCode),
             note: Value(resolvedNote),
+            sortOrder: restoredSortOrder,
             updatedAt: Value(now),
             updatedByDeviceId: Value(_deviceId),
             deletedAt: const Value(null),
@@ -456,13 +462,88 @@ class InventoryService {
       );
     }
 
-    details.sort((a, b) {
-      final qtyCmp = b.totalQuantity.compareTo(a.totalQuantity);
-      if (qtyCmp != 0) return qtyCmp;
-      return NaturalSorter.compare(a.style.itemCodeNorm, b.style.itemCodeNorm);
-    });
+    details.sort((a, b) => _compareStyles(a.style, b.style));
 
     return details;
+  }
+
+  /// Moves the active Style at [oldIndex] to final 0-based [newIndex] within
+  /// [warehouseId].
+  ///
+  /// Uses spaced integer midpoint insertion (`(prev + next) ~/ 2`) so dragging
+  /// a single Style updates only that Style's row when adjacent spacing > 1,
+  /// falling back to a transactional 1000-step rebalance of the Warehouse only
+  /// when adjacent spacing <= 1.
+  Future<void> reorderStyles({
+    required String warehouseId,
+    required int oldIndex,
+    required int newIndex,
+  }) async {
+    if (oldIndex == newIndex) return;
+
+    final now = _clock.nowUtcEpochMs();
+    final didMutate = await _db.transaction(() async {
+      final styles = await (_db.select(_db.styles)
+            ..where(
+              (t) => t.warehouseId.equals(warehouseId) & t.deletedAt.isNull(),
+            ))
+          .get();
+      if (styles.length <= 1 ||
+          oldIndex < 0 ||
+          oldIndex >= styles.length ||
+          newIndex < 0 ||
+          newIndex >= styles.length) {
+        return false;
+      }
+
+      styles.sort(_compareStyles);
+      final moved = styles.removeAt(oldIndex);
+      styles.insert(newIndex, moved);
+
+      int? singleTargetSortOrder;
+      if (newIndex == 0) {
+        singleTargetSortOrder =
+            styles[1].sortOrder - AppDatabase.styleSortOrderStep;
+      } else if (newIndex == styles.length - 1) {
+        singleTargetSortOrder =
+            styles[styles.length - 2].sortOrder + AppDatabase.styleSortOrderStep;
+      } else {
+        final prevSort = styles[newIndex - 1].sortOrder;
+        final nextSort = styles[newIndex + 1].sortOrder;
+        final gap = nextSort - prevSort;
+        if (gap > 1) {
+          singleTargetSortOrder = prevSort + (gap ~/ 2);
+        }
+      }
+
+      if (singleTargetSortOrder != null) {
+        await (_db.update(_db.styles)..where((t) => t.id.equals(moved.id)))
+            .write(
+          StylesCompanion(
+            sortOrder: Value(singleTargetSortOrder),
+            updatedAt: Value(now),
+            updatedByDeviceId: Value(_deviceId),
+          ),
+        );
+      } else {
+        for (var i = 0; i < styles.length; i++) {
+          await (_db.update(_db.styles)
+                ..where((t) => t.id.equals(styles[i].id)))
+              .write(
+            StylesCompanion(
+              sortOrder: Value(i * AppDatabase.styleSortOrderStep),
+              updatedAt: Value(now),
+              updatedByDeviceId: Value(_deviceId),
+            ),
+          );
+        }
+      }
+      return true;
+    });
+
+    if (didMutate) {
+      _onDataMutated?.call();
+    }
   }
 
   /// Lists all active Styles in [warehouseId] with their sorted active SKUs.
@@ -1170,6 +1251,28 @@ class InventoryService {
       sku: sku,
       onHandQuantity: row.read<int>('qty'),
     );
+  }
+
+  Future<int> _nextTopSortOrder(String warehouseId) async {
+    final row = await _db.customSelect(
+      '''
+      SELECT MIN(sort_order) AS min_sort
+      FROM styles
+      WHERE warehouse_id = ? AND deleted_at IS NULL
+      ''',
+      variables: [Variable.withString(warehouseId)],
+      readsFrom: {_db.styles},
+    ).getSingle();
+    final minSort = row.readNullable<int>('min_sort');
+    return minSort == null ? 0 : minSort - AppDatabase.styleSortOrderStep;
+  }
+
+  static int _compareStyles(Style a, Style b) {
+    final sortCmp = a.sortOrder.compareTo(b.sortOrder);
+    if (sortCmp != 0) return sortCmp;
+    final createdCmp = b.createdAt.compareTo(a.createdAt);
+    if (createdCmp != 0) return createdCmp;
+    return NaturalSorter.compare(a.itemCodeNorm, b.itemCodeNorm);
   }
 
   void _sortSkusNaturally(List<SkuWithQuantity> items) {

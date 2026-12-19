@@ -195,6 +195,7 @@ class SyncStyleDto {
     required this.itemCode,
     required this.itemCodeNorm,
     required this.note,
+    required this.sortOrder,
     required this.createdAt,
     required this.updatedAt,
     required this.updatedByDeviceId,
@@ -206,6 +207,7 @@ class SyncStyleDto {
   final String itemCode;
   final String itemCodeNorm;
   final String? note;
+  final int sortOrder;
   final int createdAt;
   final int updatedAt;
   final String updatedByDeviceId;
@@ -217,6 +219,7 @@ class SyncStyleDto {
         'itemCode': itemCode,
         'itemCodeNorm': itemCodeNorm,
         'note': note,
+        'sortOrder': sortOrder,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
         'updatedByDeviceId': updatedByDeviceId,
@@ -230,6 +233,7 @@ class SyncStyleDto {
       itemCode: json['itemCode'] as String,
       itemCodeNorm: json['itemCodeNorm'] as String,
       note: json['note'] as String?,
+      sortOrder: (json['sortOrder'] as int?) ?? 0,
       createdAt: json['createdAt'] as int,
       updatedAt: json['updatedAt'] as int,
       updatedByDeviceId: json['updatedByDeviceId'] as String,
