@@ -63,6 +63,32 @@ void main() {
   );
 
   testWidgets(
+    'downgrade guard on Android displays Android-specific APK upgrade guidance',
+    (tester) async {
+      final completer = Completer<AppSession>();
+
+      await tester.pumpWidget(
+        JiuMiInventoryApp(
+          targetPlatformOverride: TargetPlatform.android,
+          sessionFuture: completer.future,
+        ),
+      );
+      completer.completeError(
+        const MigrationBlockedException(
+          reason: MigrationBlockReason.downgradeUnsupported,
+          databaseSchemaVersion: 5,
+          appSchemaVersion: 1,
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('APK'), findsOneWidget);
+      expect(find.textContaining('安装包或便携包'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'migration recovery page blocks main UI and exports pre-migration .jmbak on Windows via PlatformIO',
     (tester) async {
       final tempDir = Directory.systemTemp.createTempSync('jiumi_rec_win_');

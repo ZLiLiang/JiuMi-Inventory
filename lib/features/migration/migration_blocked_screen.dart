@@ -89,6 +89,8 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDowngrade = widget.error.isDowngrade;
+    final showRollbackBanner =
+        widget.error.reason != MigrationBlockReason.preMigrationSnapshotFailed;
 
     return PopScope(
       canPop: false,
@@ -127,15 +129,15 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
                           : l10n.migrationDowngradeGuidanceBodyWindows,
                     )
                   else ...[
-                    if (widget.error.reason !=
-                        MigrationBlockReason.preMigrationSnapshotFailed)
+                    if (showRollbackBanner) ...[
                       _buildRollbackStatusBanner(
                         l10n: l10n,
                         theme: theme,
                         colorScheme: colorScheme,
                       ),
-                    if (widget.error.preMigrationSnapshotPath != null) ...[
                       const SizedBox(height: 16),
+                    ],
+                    if (widget.error.preMigrationSnapshotPath != null) ...[
                       FilledButton.icon(
                         key: const Key('migration_export_snapshot_button'),
                         onPressed: _isExporting ? null : _exportSnapshot,
@@ -150,11 +152,8 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
                             : const Icon(Icons.download_outlined),
                         label: Text(l10n.migrationExportSnapshotButton),
                       ),
-                    ],
-                    if (widget.error.reason !=
-                            MigrationBlockReason.preMigrationSnapshotFailed ||
-                        widget.error.preMigrationSnapshotPath != null)
                       const SizedBox(height: 16),
+                    ],
                     _buildInfoCard(
                       theme: theme,
                       colorScheme: colorScheme,

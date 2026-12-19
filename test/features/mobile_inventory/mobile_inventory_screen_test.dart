@@ -1020,14 +1020,6 @@ void main() {
         );
         // No redundant full-width red banner in delete mode.
         expect(bannerFinder, findsNothing);
-        expect(
-          find.descendant(of: bannerFinder, matching: find.byType(FilledButton)),
-          findsNothing,
-        );
-        expect(
-          find.descendant(of: bannerFinder, matching: find.byType(OutlinedButton)),
-          findsNothing,
-        );
 
         // Exit delete mode via "完成"
         await tester.tap(toggleButton);
@@ -2105,7 +2097,42 @@ void main() {
 
         expect(find.byType(LanSyncPage), findsNothing);
         expect(find.textContaining('已自动同步来自'), findsNothing);
-        expect(find.textContaining('无法连接到对方同步服务'), findsNothing);
+        expect(find.textContaining('无法连接，请确认在同一 Wi-Fi'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'streamlined mobile copy omits empty-state subtitle, search parenthetical, and form jargon hints',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 19)),
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        // Empty warehouse omits developer subtitle.
+        expect(find.text('当前仓库暂无库存记录'), findsOneWidget);
+        expect(find.textContaining('已完成离线数据库初始化'), findsNothing);
+
+        // Search placeholder omits parenthetical "(空格分词)".
+        final searchField = tester.widget<TextField>(
+          find.byKey(const Key('mobile_search_field')),
+        );
+        expect(searchField.decoration?.hintText, '搜索货号、颜色、码数或备注');
+
+        // Registration page omits "非负整数" and "货号级".
+        await tester.tap(find.byKey(const Key('mobile_register_button')));
+        await tester.pumpAndSettle();
+        final qtyField = tester.widget<TextField>(
+          find.byKey(const Key('mobile_register_qty_field')),
+        );
+        expect(qtyField.decoration?.hintText, isNull);
+        expect(find.text('备注（可选）'), findsOneWidget);
+        expect(find.textContaining('货号级'), findsNothing);
       },
     );
   });
