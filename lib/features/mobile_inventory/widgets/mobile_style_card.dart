@@ -9,7 +9,7 @@ class MobileStyleCard extends StatelessWidget {
   const MobileStyleCard({
     super.key,
     required this.detail,
-    this.isDeleteMode = false,
+    this.isManageMode = false,
     this.dragHandle,
     this.onAddToStyle,
     this.onEditStyle,
@@ -21,7 +21,7 @@ class MobileStyleCard extends StatelessWidget {
   });
 
   final StyleDetail detail;
-  final bool isDeleteMode;
+  final bool isManageMode;
   final Widget? dragHandle;
   final VoidCallback? onAddToStyle;
   final VoidCallback? onEditStyle;
@@ -59,7 +59,7 @@ class MobileStyleCard extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(
               dragHandle != null ? 4 : 14,
               10,
-              isDeleteMode ? 10 : 4,
+              isManageMode ? 10 : 4,
               10,
             ),
             decoration: BoxDecoration(
@@ -132,7 +132,7 @@ class MobileStyleCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (isDeleteMode)
+                if (isManageMode)
                   FilledButton.icon(
                     key: Key('mobile_style_delete_mode_btn_${style.id}'),
                     onPressed: onDeleteStyle,
@@ -207,7 +207,7 @@ class MobileStyleCard extends StatelessWidget {
                   _MobileSkuRow(
                     key: ValueKey(detail.skus[i].sku.id),
                     skuEntry: detail.skus[i],
-                    isDeleteMode: isDeleteMode,
+                    isManageMode: isManageMode,
                     onStepQuantity: onStepSkuQuantity,
                     onSetQuantity: onSetSkuQuantity,
                     onEdit: onEditSku,
@@ -226,7 +226,7 @@ class _MobileSkuRow extends StatefulWidget {
   const _MobileSkuRow({
     super.key,
     required this.skuEntry,
-    this.isDeleteMode = false,
+    this.isManageMode = false,
     this.onStepQuantity,
     this.onSetQuantity,
     this.onEdit,
@@ -234,7 +234,7 @@ class _MobileSkuRow extends StatefulWidget {
   });
 
   final SkuWithQuantity skuEntry;
-  final bool isDeleteMode;
+  final bool isManageMode;
   final Future<void> Function(SkuWithQuantity skuEntry, int step)?
       onStepQuantity;
   final Future<void> Function(SkuWithQuantity skuEntry, int targetQuantity)?
@@ -264,7 +264,7 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
   @override
   void didUpdateWidget(covariant _MobileSkuRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!oldWidget.isDeleteMode && widget.isDeleteMode && _focusNode.hasFocus) {
+    if (!oldWidget.isManageMode && widget.isManageMode && _focusNode.hasFocus) {
       _suppressNextBlurCommit = true;
       _focusNode.unfocus();
     }
@@ -371,7 +371,7 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
             child: InkWell(
               key: Key('mobile_sku_label_${sku.id}'),
               borderRadius: BorderRadius.circular(10),
-              onTap: widget.isDeleteMode || widget.onEdit == null
+              onTap: widget.isManageMode || widget.onEdit == null
                   ? null
                   : () => widget.onEdit!(widget.skuEntry),
               child: ConstrainedBox(
@@ -422,7 +422,7 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
             ),
           ),
           const SizedBox(width: 6),
-          if (widget.isDeleteMode)
+          if (widget.isManageMode)
             FilledButton.icon(
               key: Key('mobile_sku_delete_mode_btn_${sku.id}'),
               onPressed: widget.onDelete == null

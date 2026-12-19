@@ -64,6 +64,7 @@ class MobileInventoryScreen extends StatefulWidget {
 class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     with WidgetsBindingObserver {
   static const Duration _autoSyncCooldown = Duration(seconds: 5);
+  static const double _jigglePhaseStride = 0.31;
 
   final TextEditingController _searchController = TextEditingController();
 
@@ -73,14 +74,14 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
   bool _isLoading = true;
   Object? _loadError;
   int _refreshRequestSeq = 0;
-  bool _isDeleteMode = false;
+  bool _isManageMode = false;
   bool _isQuickSyncing = false;
   bool _isSyncInFlight = false;
   DateTime? _lastAutoSyncAt;
 
-  void _toggleDeleteMode() {
+  void _toggleManageMode() {
     setState(() {
-      _isDeleteMode = !_isDeleteMode;
+      _isManageMode = !_isManageMode;
     });
   }
 
@@ -160,7 +161,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         if (!mounted || seq != _refreshRequestSeq) return false;
         setState(() {
           if (_activeWarehouseId != null) {
-            _isDeleteMode = false;
+            _isManageMode = false;
           }
           _warehouses = warehouses;
           _activeWarehouseId = null;
@@ -178,7 +179,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       if (!mounted || seq != _refreshRequestSeq) return false;
       setState(() {
         if (resolvedActiveId != _activeWarehouseId) {
-          _isDeleteMode = false;
+          _isManageMode = false;
         }
         _warehouses = warehouses;
         _activeWarehouseId = resolvedActiveId;
@@ -218,7 +219,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         }
         setState(() {
           _activeWarehouseId = warehouseId;
-          _isDeleteMode = false;
+          _isManageMode = false;
         });
         await _refreshInventory();
     }
@@ -232,7 +233,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     if (!mounted || created == null) return;
     setState(() {
       _activeWarehouseId = created.id;
-      _isDeleteMode = false;
+      _isManageMode = false;
     });
     await _refreshInventory(reloadWarehouses: true);
     if (!mounted) return;
@@ -511,7 +512,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     if (last != null && last.warehouseId != _activeWarehouseId) {
       setState(() {
         _activeWarehouseId = last.warehouseId;
-        _isDeleteMode = false;
+        _isManageMode = false;
       });
     }
     await _refreshInventory();
@@ -667,10 +668,10 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                       ),
                     ),
                     const Spacer(),
-                    if (_isDeleteMode)
+                    if (_isManageMode)
                       FilledButton(
                         key: const Key('mobile_manage_mode_button'),
-                        onPressed: _toggleDeleteMode,
+                        onPressed: _toggleManageMode,
                         style: FilledButton.styleFrom(
                           backgroundColor: colorScheme.error,
                           foregroundColor: colorScheme.onError,
@@ -683,7 +684,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                     else
                       TextButton(
                         key: const Key('mobile_manage_mode_button'),
-                        onPressed: _toggleDeleteMode,
+                        onPressed: _toggleManageMode,
                         style: TextButton.styleFrom(
                           minimumSize: const Size(52, 40),
                           padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -819,7 +820,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
   }
 
   Future<void> _handleReorderStyle(int oldIndex, int newIndex) async {
-    if (!_isDeleteMode || _searchController.text.trim().isNotEmpty) return;
+    if (!_isManageMode || _searchController.text.trim().isNotEmpty) return;
     if (oldIndex == newIndex ||
         oldIndex < 0 ||
         oldIndex >= _styles.length ||
@@ -848,10 +849,29 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     }
   }
 
+  Widget _buildSummaryHeader(
+    AppLocalizations l10n,
+    ThemeData theme,
+    ColorScheme colorScheme,
+    int totalQuantity, {
+    double bottomPadding = 0,
+  }) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(4, 0, 4, bottomPadding),
+      child: Text(
+        l10n.warehouseSummaryLabel(_styles.length, totalQuantity),
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: colorScheme.onSurfaceVariant,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+
   Widget _buildStyleCard(StyleDetail detail, {Widget? dragHandle}) {
     return MobileStyleCard(
       detail: detail,
-      isDeleteMode: _isDeleteMode,
+      isManageMode: _isManageMode,
       dragHandle: dragHandle,
       onAddToStyle: () => _openRegisterPage(
         initialItemCode: detail.style.itemCode,
@@ -914,7 +934,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       (sum, detail) => sum + detail.totalQuantity,
     );
 
-    if (_isDeleteMode && !hasQuery) {
+    if (_isManageMode && !hasQuery) {
       return ReorderableListView.builder(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
         buildDefaultDragHandles: false,
@@ -930,15 +950,12 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
             ),
           );
         },
-        header: Padding(
-          padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-          child: Text(
-            l10n.warehouseSummaryLabel(_styles.length, totalQuantity),
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
+        header: _buildSummaryHeader(
+          l10n,
+          theme,
+          colorScheme,
+          totalQuantity,
+          bottomPadding: 10,
         ),
         itemCount: _styles.length,
         itemBuilder: (context, index) {
@@ -949,8 +966,8 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
               bottom: index == _styles.length - 1 ? 0 : 12,
             ),
             child: MobileJiggleCard(
-              enabled: _isDeleteMode && !hasQuery,
-              phaseOffset: (index * 0.31) % 1.0,
+              enabled: _isManageMode && !hasQuery,
+              phaseOffset: (index * _jigglePhaseStride) % 1.0,
               child: _buildStyleCard(
                 detail,
                 dragHandle: ReorderableDragStartListener(
@@ -981,16 +998,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       separatorBuilder: (_, index) => SizedBox(height: index == 0 ? 10 : 12),
       itemBuilder: (context, index) {
         if (index == 0) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              l10n.warehouseSummaryLabel(_styles.length, totalQuantity),
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          );
+          return _buildSummaryHeader(l10n, theme, colorScheme, totalQuantity);
         }
 
         final detail = _styles[index - 1];

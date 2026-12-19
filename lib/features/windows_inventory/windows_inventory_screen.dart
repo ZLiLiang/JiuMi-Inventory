@@ -687,7 +687,8 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
         newIndex: newIndex,
       );
       await _refreshInventory();
-    } catch (_) {
+    } catch (error) {
+      _showErrorSnackBar(error);
       await _refreshInventory();
     }
   }
@@ -759,18 +760,11 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                 separatorBuilder: (_, _) => const SizedBox(height: 12),
                 itemBuilder: (context, index) {
                   if (index == 0) {
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text(
-                        l10n.warehouseSummaryLabel(
-                          _styles.length,
-                          totalQuantity,
-                        ),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
+                    return _buildSummaryHeader(
+                      l10n,
+                      theme,
+                      colorScheme,
+                      totalQuantity,
                     );
                   }
 
@@ -790,15 +784,12 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                     child: child,
                   );
                 },
-                header: Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
-                  child: Text(
-                    l10n.warehouseSummaryLabel(_styles.length, totalQuantity),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+                header: _buildSummaryHeader(
+                  l10n,
+                  theme,
+                  colorScheme,
+                  totalQuantity,
+                  bottomPadding: 12,
                 ),
                 itemCount: _styles.length,
                 itemBuilder: (context, index) {
@@ -829,6 +820,25 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                   );
                 },
               ),
+      ),
+    );
+  }
+
+  Widget _buildSummaryHeader(
+    AppLocalizations l10n,
+    ThemeData theme,
+    ColorScheme colorScheme,
+    int totalQuantity, {
+    double bottomPadding = 0,
+  }) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(4, 0, 4, bottomPadding),
+      child: Text(
+        l10n.warehouseSummaryLabel(_styles.length, totalQuantity),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w500,
+        ),
       ),
     );
   }
