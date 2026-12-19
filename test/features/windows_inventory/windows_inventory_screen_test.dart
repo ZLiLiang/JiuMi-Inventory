@@ -766,7 +766,7 @@ void main() {
         );
         await tester.tap(find.byKey(const Key('register_save_continue_button')));
         await tester.pumpAndSettle();
-        expect(find.text('已保存，可继续记本款'), findsOneWidget);
+        expect(find.text('已保存'), findsOneWidget);
 
         await tester.tap(find.text('取消'));
         await tester.pumpAndSettle();
@@ -1136,9 +1136,10 @@ void main() {
           // Confirmation dialog explicitly states Style count (1) and On-Hand Quantity (8).
           expect(find.text('确认删除仓库？'), findsOneWidget);
           expect(
-            find.textContaining('将删除仓库「仓库 A」及其下 1 个货号（共 8 件在库库存）'),
+            find.text('将删除仓库「仓库 A」及其下 1 个货号（共 8 件）。'),
             findsOneWidget,
           );
+          expect(find.textContaining('历史库存变动记录仍会保留'), findsNothing);
 
           // Confirm delete.
           await tester.tap(find.byKey(const Key('confirm_delete_button')));
@@ -1447,6 +1448,197 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.textContaining('已接收来自'), findsNothing);
+        },
+      );
+    });
+
+    testWidgets(
+      'streamlined desktop copy omits redundant subtitles, jargon hints, and duplicate add-warehouse tooltip',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 19)),
+        );
+
+        await _pumpDesktopScreen(tester, service: service);
+
+        // Empty warehouse shows headline + CTA without developer subtitle.
+        expect(find.text('当前仓库暂无库存记录'), findsOneWidget);
+        expect(find.textContaining('已完成离线数据库初始化'), findsNothing);
+
+        // Search placeholder omits parenthetical "(空格分词)".
+        final searchField = tester.widget<TextField>(
+          find.byKey(const Key('desktop_search_field')),
+        );
+        expect(searchField.decoration?.hintText, '搜索货号、颜色、码数或备注');
+
+        // "新增仓库" button has no redundant Tooltip ancestor.
+        expect(
+          find.ancestor(
+            of: find.byKey(const Key('top_add_warehouse_button')),
+            matching: find.byType(Tooltip),
+          ),
+          findsNothing,
+        );
+
+        // Registration dialog omits "非负整数" and "货号级".
+        await tester.tap(find.byKey(const Key('top_register_button')));
+        await tester.pumpAndSettle();
+        final qtyField = tester.widget<TextField>(
+          find.byKey(const Key('register_qty_field')),
+        );
+        expect(qtyField.decoration?.hintText, isNull);
+        expect(find.text('备注（可选）'), findsOneWidget);
+        expect(find.textContaining('货号级'), findsNothing);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+
+        // Settings dialog omits redundant tile subtitles.
+        await tester.tap(find.byKey(const Key('top_settings_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('本地 .jmbak 备份与恢复'), findsNothing);
+        expect(find.textContaining('离线优先极简服装库存本'), findsNothing);
+      },
+    );
+
+    group('custom Style drag-to-reorder', () {
+      testWidgets(
+        'renders drag handles when not searching, persists dragged order across reloads, keeps order on qty edit, and hides handles while searching',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 19)),
+          );
+
+          // Register 3 styles -> top-insertion order: S-3 (qty 1), S-2 (qty 5), S-1 (qty 20).
+          final s1 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'S-1',
+            color: '黑色',
+            size: 'M',
+            quantity: 20,
+          );
+          final s2 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'S-2',
+            color: '白色',
+            size: 'L',
+            quantity: 5,
+          );
+          final s3 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'S-3',
+            color: '灰色',
+            size: 'S',
+            quantity: 1,
+          );
+
+          await _pumpDesktopScreen(tester, service: service);
+
+          // 1. All 3 drag handles render when not searching.
+          final handleS1 = find.byKey(Key('style_drag_handle_${s1.styleId}'));
+          final handleS2 = find.byKey(Key('style_drag_handle_${s2.styleId}'));
+          final handleS3 = find.byKey(Key('style_drag_handle_${s3.styleId}'));
+          expect(handleS1, findsOneWidget);
+          expect(handleS2, findsOneWidget);
+          expect(handleS3, findsOneWidget);
+
+          final cardS1 = find.byKey(Key('style_card_${s1.styleId}'));
+          final cardS2 = find.byKey(Key('style_card_${s2.styleId}'));
+          final cardS3 = find.byKey(Key('style_card_${s3.styleId}'));
+
+          // Initial vertical order: S-3 above S-2 above S-1.
+          expect(
+            tester.getTopLeft(cardS3).dy,
+            lessThan(tester.getTopLeft(cardS2).dy),
+          );
+          expect(
+            tester.getTopLeft(cardS2).dy,
+            lessThan(tester.getTopLeft(cardS1).dy),
+          );
+
+          // 2. Increment S-1 quantity (+) -> order must NOT change.
+          await tester.tap(find.byKey(Key('sku_inc_${s1.skuId}')));
+          await tester.pumpAndSettle();
+          expect(
+            tester.getTopLeft(cardS3).dy,
+            lessThan(tester.getTopLeft(cardS2).dy),
+          );
+          expect(
+            tester.getTopLeft(cardS2).dy,
+            lessThan(tester.getTopLeft(cardS1).dy),
+          );
+
+          // 3. Drag S-1 (bottom) up above S-3 (top) using its drag handle.
+          final startPos = tester.getCenter(handleS1);
+          final targetPos = tester.getCenter(handleS3) - const Offset(0, 40);
+          final gesture = await tester.startGesture(startPos);
+          await tester.pump(const Duration(milliseconds: 50));
+          const steps = 10;
+          final delta = (targetPos - startPos) / steps.toDouble();
+          for (var i = 0; i < steps; i++) {
+            await gesture.moveBy(delta);
+            await tester.pump(const Duration(milliseconds: 20));
+          }
+          await gesture.up();
+          await tester.pumpAndSettle();
+
+          // S-1 is now above S-3, which is above S-2.
+          expect(
+            tester.getTopLeft(cardS1).dy,
+            lessThan(tester.getTopLeft(cardS3).dy),
+          );
+          expect(
+            tester.getTopLeft(cardS3).dy,
+            lessThan(tester.getTopLeft(cardS2).dy),
+          );
+
+          // Verify persisted in DB.
+          final persisted = await service.listWarehouseInventory(
+            warehouseId: WarehouseIds.warehouseA,
+          );
+          expect(
+            persisted.map((d) => d.style.itemCode).toList(),
+            ['S-1', 'S-3', 'S-2'],
+          );
+
+          // 4. Entering a search query hides drag handles and disables ReorderableListView.
+          await tester.enterText(
+            find.byKey(const Key('desktop_search_field')),
+            'S-',
+          );
+          await tester.pumpAndSettle();
+          expect(handleS1, findsNothing);
+          expect(handleS2, findsNothing);
+          expect(handleS3, findsNothing);
+          expect(find.byType(ReorderableListView), findsNothing);
+
+          // Clearing search restores drag handles and persisted order.
+          await tester.enterText(
+            find.byKey(const Key('desktop_search_field')),
+            '',
+          );
+          await tester.pumpAndSettle();
+          expect(handleS1, findsOneWidget);
+          expect(handleS2, findsOneWidget);
+          expect(handleS3, findsOneWidget);
+
+          // 5. Re-pumping a fresh WindowsInventoryScreen preserves the dragged order.
+          await _pumpDesktopScreen(tester, service: service);
+          expect(
+            tester.getTopLeft(cardS1).dy,
+            lessThan(tester.getTopLeft(cardS3).dy),
+          );
+          expect(
+            tester.getTopLeft(cardS3).dy,
+            lessThan(tester.getTopLeft(cardS2).dy),
+          );
         },
       );
     });

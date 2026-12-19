@@ -361,51 +361,39 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
                 _SectionCard(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
                       children: [
-                        Text(
-                          l10n.backupManualSubtitle,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
+                        FilledButton.icon(
+                          key: const Key('backup_manual_export_button'),
+                          onPressed:
+                              _isBusy ? null : _handleManualBackupPrimary,
+                          icon: const Icon(Icons.backup_outlined, size: 18),
+                          label: Text(l10n.backupNowButton),
                         ),
-                        const SizedBox(height: 14),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 10,
-                          children: [
-                            FilledButton.icon(
-                              key: const Key('backup_manual_export_button'),
-                              onPressed:
-                                  _isBusy ? null : _handleManualBackupPrimary,
-                              icon: const Icon(Icons.backup_outlined, size: 18),
-                              label: Text(l10n.backupNowButton),
+                        if (widget.isAndroid)
+                          OutlinedButton.icon(
+                            key: const Key('backup_android_saf_button'),
+                            onPressed: _isBusy
+                                ? null
+                                : _handleManualBackupAndroidSaf,
+                            icon: const Icon(
+                              Icons.save_alt_outlined,
+                              size: 18,
                             ),
-                            if (widget.isAndroid)
-                              OutlinedButton.icon(
-                                key: const Key('backup_android_saf_button'),
-                                onPressed: _isBusy
-                                    ? null
-                                    : _handleManualBackupAndroidSaf,
-                                icon: const Icon(
-                                  Icons.save_alt_outlined,
-                                  size: 18,
-                                ),
-                                label: Text(l10n.backupSaveToFolderButton),
-                              ),
-                            OutlinedButton.icon(
-                              key: const Key('backup_restore_external_button'),
-                              onPressed: _isBusy
-                                  ? null
-                                  : _handlePickExternalAndRestore,
-                              icon: const Icon(
-                                Icons.restore_page_outlined,
-                                size: 18,
-                              ),
-                              label: Text(l10n.backupRestoreExternalButton),
-                            ),
-                          ],
+                            label: Text(l10n.backupSaveToFolderButton),
+                          ),
+                        OutlinedButton.icon(
+                          key: const Key('backup_restore_external_button'),
+                          onPressed: _isBusy
+                              ? null
+                              : _handlePickExternalAndRestore,
+                          icon: const Icon(
+                            Icons.restore_page_outlined,
+                            size: 18,
+                          ),
+                          label: Text(l10n.backupRestoreExternalButton),
                         ),
                       ],
                     ),

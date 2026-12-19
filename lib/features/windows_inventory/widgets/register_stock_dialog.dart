@@ -414,7 +414,6 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       decoration: InputDecoration(
                         labelText: '${l10n.quantityLabel} *',
-                        hintText: l10n.quantityHint,
                         border: const OutlineInputBorder(),
                         isDense: true,
                       ),

@@ -219,13 +219,6 @@ class _ExportExcelDialogState extends State<ExportExcelDialog> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      l10n.exportDialogSubtitle,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
                     if (summary != null) ...[
                       _ScopeOptionTile(
                         title: l10n.exportScopeCurrentWarehouse(

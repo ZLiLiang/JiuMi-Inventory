@@ -578,6 +578,18 @@ class $StylesTable extends Styles with TableInfo<$StylesTable, Style> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _sortOrderMeta = const VerificationMeta(
+    'sortOrder',
+  );
+  @override
+  late final GeneratedColumn<int> sortOrder = GeneratedColumn<int>(
+    'sort_order',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -630,6 +642,7 @@ class $StylesTable extends Styles with TableInfo<$StylesTable, Style> {
     itemCode,
     itemCodeNorm,
     note,
+    sortOrder,
     createdAt,
     updatedAt,
     updatedByDeviceId,
@@ -686,6 +699,12 @@ class $StylesTable extends Styles with TableInfo<$StylesTable, Style> {
       context.handle(
         _noteMeta,
         note.isAcceptableOrUnknown(data['note']!, _noteMeta),
+      );
+    }
+    if (data.containsKey('sort_order')) {
+      context.handle(
+        _sortOrderMeta,
+        sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta),
       );
     }
     if (data.containsKey('created_at')) {
@@ -754,6 +773,10 @@ class $StylesTable extends Styles with TableInfo<$StylesTable, Style> {
         DriftSqlType.string,
         data['${effectivePrefix}note'],
       ),
+      sortOrder: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sort_order'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}created_at'],
@@ -785,6 +808,7 @@ class Style extends DataClass implements Insertable<Style> {
   final String itemCode;
   final String itemCodeNorm;
   final String? note;
+  final int sortOrder;
   final int createdAt;
   final int updatedAt;
   final String updatedByDeviceId;
@@ -795,6 +819,7 @@ class Style extends DataClass implements Insertable<Style> {
     required this.itemCode,
     required this.itemCodeNorm,
     this.note,
+    required this.sortOrder,
     required this.createdAt,
     required this.updatedAt,
     required this.updatedByDeviceId,
@@ -810,6 +835,7 @@ class Style extends DataClass implements Insertable<Style> {
     if (!nullToAbsent || note != null) {
       map['note'] = Variable<String>(note);
     }
+    map['sort_order'] = Variable<int>(sortOrder);
     map['created_at'] = Variable<int>(createdAt);
     map['updated_at'] = Variable<int>(updatedAt);
     map['updated_by_device_id'] = Variable<String>(updatedByDeviceId);
@@ -826,6 +852,7 @@ class Style extends DataClass implements Insertable<Style> {
       itemCode: Value(itemCode),
       itemCodeNorm: Value(itemCodeNorm),
       note: note == null && nullToAbsent ? const Value.absent() : Value(note),
+      sortOrder: Value(sortOrder),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       updatedByDeviceId: Value(updatedByDeviceId),
@@ -846,6 +873,7 @@ class Style extends DataClass implements Insertable<Style> {
       itemCode: serializer.fromJson<String>(json['itemCode']),
       itemCodeNorm: serializer.fromJson<String>(json['itemCodeNorm']),
       note: serializer.fromJson<String?>(json['note']),
+      sortOrder: serializer.fromJson<int>(json['sortOrder']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
       updatedByDeviceId: serializer.fromJson<String>(json['updatedByDeviceId']),
@@ -861,6 +889,7 @@ class Style extends DataClass implements Insertable<Style> {
       'itemCode': serializer.toJson<String>(itemCode),
       'itemCodeNorm': serializer.toJson<String>(itemCodeNorm),
       'note': serializer.toJson<String?>(note),
+      'sortOrder': serializer.toJson<int>(sortOrder),
       'createdAt': serializer.toJson<int>(createdAt),
       'updatedAt': serializer.toJson<int>(updatedAt),
       'updatedByDeviceId': serializer.toJson<String>(updatedByDeviceId),
@@ -874,6 +903,7 @@ class Style extends DataClass implements Insertable<Style> {
     String? itemCode,
     String? itemCodeNorm,
     Value<String?> note = const Value.absent(),
+    int? sortOrder,
     int? createdAt,
     int? updatedAt,
     String? updatedByDeviceId,
@@ -884,6 +914,7 @@ class Style extends DataClass implements Insertable<Style> {
     itemCode: itemCode ?? this.itemCode,
     itemCodeNorm: itemCodeNorm ?? this.itemCodeNorm,
     note: note.present ? note.value : this.note,
+    sortOrder: sortOrder ?? this.sortOrder,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     updatedByDeviceId: updatedByDeviceId ?? this.updatedByDeviceId,
@@ -900,6 +931,7 @@ class Style extends DataClass implements Insertable<Style> {
           ? data.itemCodeNorm.value
           : this.itemCodeNorm,
       note: data.note.present ? data.note.value : this.note,
+      sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       updatedByDeviceId: data.updatedByDeviceId.present
@@ -917,6 +949,7 @@ class Style extends DataClass implements Insertable<Style> {
           ..write('itemCode: $itemCode, ')
           ..write('itemCodeNorm: $itemCodeNorm, ')
           ..write('note: $note, ')
+          ..write('sortOrder: $sortOrder, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('updatedByDeviceId: $updatedByDeviceId, ')
@@ -932,6 +965,7 @@ class Style extends DataClass implements Insertable<Style> {
     itemCode,
     itemCodeNorm,
     note,
+    sortOrder,
     createdAt,
     updatedAt,
     updatedByDeviceId,
@@ -946,6 +980,7 @@ class Style extends DataClass implements Insertable<Style> {
           other.itemCode == this.itemCode &&
           other.itemCodeNorm == this.itemCodeNorm &&
           other.note == this.note &&
+          other.sortOrder == this.sortOrder &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.updatedByDeviceId == this.updatedByDeviceId &&
@@ -958,6 +993,7 @@ class StylesCompanion extends UpdateCompanion<Style> {
   final Value<String> itemCode;
   final Value<String> itemCodeNorm;
   final Value<String?> note;
+  final Value<int> sortOrder;
   final Value<int> createdAt;
   final Value<int> updatedAt;
   final Value<String> updatedByDeviceId;
@@ -969,6 +1005,7 @@ class StylesCompanion extends UpdateCompanion<Style> {
     this.itemCode = const Value.absent(),
     this.itemCodeNorm = const Value.absent(),
     this.note = const Value.absent(),
+    this.sortOrder = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.updatedByDeviceId = const Value.absent(),
@@ -981,6 +1018,7 @@ class StylesCompanion extends UpdateCompanion<Style> {
     required String itemCode,
     required String itemCodeNorm,
     this.note = const Value.absent(),
+    this.sortOrder = const Value.absent(),
     required int createdAt,
     required int updatedAt,
     required String updatedByDeviceId,
@@ -999,6 +1037,7 @@ class StylesCompanion extends UpdateCompanion<Style> {
     Expression<String>? itemCode,
     Expression<String>? itemCodeNorm,
     Expression<String>? note,
+    Expression<int>? sortOrder,
     Expression<int>? createdAt,
     Expression<int>? updatedAt,
     Expression<String>? updatedByDeviceId,
@@ -1011,6 +1050,7 @@ class StylesCompanion extends UpdateCompanion<Style> {
       if (itemCode != null) 'item_code': itemCode,
       if (itemCodeNorm != null) 'item_code_norm': itemCodeNorm,
       if (note != null) 'note': note,
+      if (sortOrder != null) 'sort_order': sortOrder,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (updatedByDeviceId != null) 'updated_by_device_id': updatedByDeviceId,
@@ -1025,6 +1065,7 @@ class StylesCompanion extends UpdateCompanion<Style> {
     Value<String>? itemCode,
     Value<String>? itemCodeNorm,
     Value<String?>? note,
+    Value<int>? sortOrder,
     Value<int>? createdAt,
     Value<int>? updatedAt,
     Value<String>? updatedByDeviceId,
@@ -1037,6 +1078,7 @@ class StylesCompanion extends UpdateCompanion<Style> {
       itemCode: itemCode ?? this.itemCode,
       itemCodeNorm: itemCodeNorm ?? this.itemCodeNorm,
       note: note ?? this.note,
+      sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       updatedByDeviceId: updatedByDeviceId ?? this.updatedByDeviceId,
@@ -1062,6 +1104,9 @@ class StylesCompanion extends UpdateCompanion<Style> {
     }
     if (note.present) {
       map['note'] = Variable<String>(note.value);
+    }
+    if (sortOrder.present) {
+      map['sort_order'] = Variable<int>(sortOrder.value);
     }
     if (createdAt.present) {
       map['created_at'] = Variable<int>(createdAt.value);
@@ -1089,6 +1134,7 @@ class StylesCompanion extends UpdateCompanion<Style> {
           ..write('itemCode: $itemCode, ')
           ..write('itemCodeNorm: $itemCodeNorm, ')
           ..write('note: $note, ')
+          ..write('sortOrder: $sortOrder, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('updatedByDeviceId: $updatedByDeviceId, ')
@@ -2453,6 +2499,7 @@ typedef $$StylesTableCreateCompanionBuilder = StylesCompanion Function({
   required String itemCode,
   required String itemCodeNorm,
   Value<String?> note,
+  Value<int> sortOrder,
   required int createdAt,
   required int updatedAt,
   required String updatedByDeviceId,
@@ -2465,6 +2512,7 @@ typedef $$StylesTableUpdateCompanionBuilder = StylesCompanion Function({
   Value<String> itemCode,
   Value<String> itemCodeNorm,
   Value<String?> note,
+  Value<int> sortOrder,
   Value<int> createdAt,
   Value<int> updatedAt,
   Value<String> updatedByDeviceId,
@@ -2539,6 +2587,11 @@ class $$StylesTableFilterComposer
 
   ColumnFilters<String> get note => $composableBuilder(
     column: $table.note,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2640,6 +2693,11 @@ class $$StylesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -2706,6 +2764,9 @@ class $$StylesTableAnnotationComposer
 
   GeneratedColumn<String> get note =>
       $composableBuilder(column: $table.note, builder: (column) => column);
+
+  GeneratedColumn<int> get sortOrder =>
+      $composableBuilder(column: $table.sortOrder, builder: (column) => column);
 
   GeneratedColumn<int> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -2803,6 +2864,7 @@ class $$StylesTableTableManager
                 Value<String> itemCode = const Value.absent(),
                 Value<String> itemCodeNorm = const Value.absent(),
                 Value<String?> note = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
                 Value<int> createdAt = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
                 Value<String> updatedByDeviceId = const Value.absent(),
@@ -2814,6 +2876,7 @@ class $$StylesTableTableManager
                 itemCode: itemCode,
                 itemCodeNorm: itemCodeNorm,
                 note: note,
+                sortOrder: sortOrder,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 updatedByDeviceId: updatedByDeviceId,
@@ -2827,6 +2890,7 @@ class $$StylesTableTableManager
                 required String itemCode,
                 required String itemCodeNorm,
                 Value<String?> note = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
                 required int createdAt,
                 required int updatedAt,
                 required String updatedByDeviceId,
@@ -2838,6 +2902,7 @@ class $$StylesTableTableManager
                 itemCode: itemCode,
                 itemCodeNorm: itemCodeNorm,
                 note: note,
+                sortOrder: sortOrder,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 updatedByDeviceId: updatedByDeviceId,

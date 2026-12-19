@@ -115,12 +115,6 @@ abstract class AppLocalizations {
   /// **'当前仓库暂无库存记录'**
   String get emptyInventoryTitle;
 
-  /// Empty state helper text for an initialized empty warehouse
-  ///
-  /// In zh, this message translates to:
-  /// **'已完成离线数据库初始化，可随时登记货号与库存。'**
-  String get emptyInventorySubtitle;
-
   /// Label for Windows installed storage mode
   ///
   /// In zh, this message translates to:
@@ -178,7 +172,7 @@ abstract class AppLocalizations {
   /// No description provided for @searchHint.
   ///
   /// In zh, this message translates to:
-  /// **'搜索货号、颜色、码数或备注（空格分词）'**
+  /// **'搜索货号、颜色、码数或备注'**
   String get searchHint;
 
   /// No description provided for @clearSearchTooltip.
@@ -192,12 +186,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'未找到匹配的库存记录'**
   String get emptySearchTitle;
-
-  /// No description provided for @emptySearchSubtitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'试试更换关键词，或清空搜索查看当前仓库全部库存。'**
-  String get emptySearchSubtitle;
 
   /// No description provided for @clearSearchButton.
   ///
@@ -319,16 +307,10 @@ abstract class AppLocalizations {
   /// **'数量'**
   String get quantityLabel;
 
-  /// No description provided for @quantityHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'非负整数'**
-  String get quantityHint;
-
   /// No description provided for @noteLabel.
   ///
   /// In zh, this message translates to:
-  /// **'备注（可选，货号级）'**
+  /// **'备注（可选）'**
   String get noteLabel;
 
   /// No description provided for @noteHint.
@@ -382,7 +364,7 @@ abstract class AppLocalizations {
   /// No description provided for @savedContinueSnack.
   ///
   /// In zh, this message translates to:
-  /// **'已保存，可继续记本款'**
+  /// **'已保存'**
   String get savedContinueSnack;
 
   /// No description provided for @savedStockSnack.
@@ -412,7 +394,7 @@ abstract class AppLocalizations {
   /// No description provided for @deleteStyleDialogMessage.
   ///
   /// In zh, this message translates to:
-  /// **'将从当前仓库删除货号「{itemCode}」及其下全部规格，历史流水仍会保留以支持同步。'**
+  /// **'将从当前仓库删除货号「{itemCode}」及其下全部规格。'**
   String deleteStyleDialogMessage(String itemCode);
 
   /// No description provided for @deleteSkuDialogTitle.
@@ -424,7 +406,7 @@ abstract class AppLocalizations {
   /// No description provided for @deleteSkuDialogMessage.
   ///
   /// In zh, this message translates to:
-  /// **'将从货号「{itemCode}」下删除「{color} · {size}」，历史流水仍会保留以支持同步。'**
+  /// **'将从货号「{itemCode}」下删除「{color} · {size}」。'**
   String deleteSkuDialogMessage(String itemCode, String color, String size);
 
   /// No description provided for @settingsDialogTitle.
@@ -496,7 +478,7 @@ abstract class AppLocalizations {
   /// No description provided for @deleteWarehouseNonEmptyMessage.
   ///
   /// In zh, this message translates to:
-  /// **'将删除仓库「{warehouseName}」及其下 {styleCount} 个货号（共 {totalQuantity} 件在库库存），历史库存变动记录仍会保留以支持同步。'**
+  /// **'将删除仓库「{warehouseName}」及其下 {styleCount} 个货号（共 {totalQuantity} 件）。'**
   String deleteWarehouseNonEmptyMessage(
     String warehouseName,
     int styleCount,
@@ -506,7 +488,7 @@ abstract class AppLocalizations {
   /// No description provided for @deleteWarehouseEmptyMessage.
   ///
   /// In zh, this message translates to:
-  /// **'将删除空仓库「{warehouseName}」，删除后不会影响其他仓库的库存。'**
+  /// **'将删除空仓库「{warehouseName}」。'**
   String deleteWarehouseEmptyMessage(String warehouseName);
 
   /// No description provided for @warehouseDeletedSnack.
@@ -586,12 +568,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'备份与恢复'**
   String get backupRestoreSectionTitle;
-
-  /// No description provided for @backupRestoreSubtitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'本地 .jmbak 备份与恢复'**
-  String get backupRestoreSubtitle;
 
   /// No description provided for @aboutSectionTitle.
   ///
@@ -755,12 +731,6 @@ abstract class AppLocalizations {
   /// **'作为被连接端'**
   String get lanSyncTabHost;
 
-  /// No description provided for @lanSyncSubtitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'同一 Wi-Fi 下手机与电脑免服务器双向同步，不经过任何公网。'**
-  String get lanSyncSubtitle;
-
   /// No description provided for @lanSyncRememberedPeerTitle.
   ///
   /// In zh, this message translates to:
@@ -824,7 +794,7 @@ abstract class AppLocalizations {
   /// No description provided for @lanSyncPairCodeHint.
   ///
   /// In zh, this message translates to:
-  /// **'输入对方屏幕显示的 6 位数字'**
+  /// **'6 位数字'**
   String get lanSyncPairCodeHint;
 
   /// No description provided for @lanSyncStartSyncButton.
@@ -839,12 +809,6 @@ abstract class AppLocalizations {
   /// **'正在同步…'**
   String get lanSyncSyncingLabel;
 
-  /// No description provided for @lanSyncReconnectFallbackHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'对方可能未开启同步服务或 IP 已变更，请确认服务已开启，或改用扫码 / 手动输入重新配对。'**
-  String get lanSyncReconnectFallbackHint;
-
   /// No description provided for @lanSyncForgetPeerTooltip.
   ///
   /// In zh, this message translates to:
@@ -854,7 +818,7 @@ abstract class AppLocalizations {
   /// No description provided for @lanSyncHostIdleHint.
   ///
   /// In zh, this message translates to:
-  /// **'开启本地同步服务后，另一端可扫码或输入下方 IP、端口与 6 位配对码完成双向同步。'**
+  /// **'开启后，另一端可扫码或手动输入同步'**
   String get lanSyncHostIdleHint;
 
   /// No description provided for @lanSyncStartHostButton.
@@ -878,19 +842,19 @@ abstract class AppLocalizations {
   /// No description provided for @lanSyncHostRunningBadge.
   ///
   /// In zh, this message translates to:
-  /// **'同步服务已开启（仅限局域网）'**
+  /// **'同步服务已开启'**
   String get lanSyncHostRunningBadge;
 
   /// No description provided for @lanSyncHostBackgroundRunningBadge.
   ///
   /// In zh, this message translates to:
-  /// **'后台同步服务运行中（仅限局域网，关闭此页后保持运行）'**
+  /// **'后台运行中（关闭此页保持开启）'**
   String get lanSyncHostBackgroundRunningBadge;
 
   /// No description provided for @lanSyncQrCaption.
   ///
   /// In zh, this message translates to:
-  /// **'另一端扫码即可自动配对并同步'**
+  /// **'扫码同步'**
   String get lanSyncQrCaption;
 
   /// No description provided for @lanSyncManualFallbackTitle.
@@ -908,7 +872,7 @@ abstract class AppLocalizations {
   /// No description provided for @lanSyncWaitingForPeerHint.
   ///
   /// In zh, this message translates to:
-  /// **'等待另一端连接… 同步完成后将自动刷新库存。'**
+  /// **'等待另一端连接…'**
   String get lanSyncWaitingForPeerHint;
 
   /// No description provided for @lanSyncCompletedSnack.
@@ -980,7 +944,7 @@ abstract class AppLocalizations {
   /// No description provided for @lanSyncErrorServerUnavailable.
   ///
   /// In zh, this message translates to:
-  /// **'无法连接到对方同步服务，请确认双方在同一 Wi-Fi 下且对方已开启「作为被连接端」。'**
+  /// **'无法连接，请确认在同一 Wi-Fi 且对方已开启服务，或重新扫码配对'**
   String get lanSyncErrorServerUnavailable;
 
   /// No description provided for @lanSyncErrorProtocol.
@@ -1013,12 +977,6 @@ abstract class AppLocalizations {
   /// **'导出 Excel 库存明细表'**
   String get exportDialogTitle;
 
-  /// No description provided for @exportDialogSubtitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'导出为标准 .xlsx 表格，第 1 行为纯表头，可直接筛选排序。'**
-  String get exportDialogSubtitle;
-
   /// No description provided for @exportScopeCurrentWarehouse.
   ///
   /// In zh, this message translates to:
@@ -1028,7 +986,7 @@ abstract class AppLocalizations {
   /// No description provided for @exportScopeCurrentWarehouseSubtitle.
   ///
   /// In zh, this message translates to:
-  /// **'生成 1 个 Sheet · 共 {skuCount} 条规格'**
+  /// **'共 {skuCount} 条规格'**
   String exportScopeCurrentWarehouseSubtitle(int skuCount);
 
   /// No description provided for @exportScopeAllWarehouses.
@@ -1040,7 +998,7 @@ abstract class AppLocalizations {
   /// No description provided for @exportScopeAllWarehousesSubtitle.
   ///
   /// In zh, this message translates to:
-  /// **'按仓库拆分为独立 Sheet，不混仓合计 · 共 {skuCount} 条规格'**
+  /// **'按仓库分表 · 共 {skuCount} 条规格'**
   String exportScopeAllWarehousesSubtitle(int skuCount);
 
   /// No description provided for @exportNoDataHint.
@@ -1157,12 +1115,6 @@ abstract class AppLocalizations {
   /// **'手动备份与外部恢复'**
   String get backupManualSectionTitle;
 
-  /// No description provided for @backupManualSubtitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'生成自包含 .jmbak 备份文件，可在 Windows 与 Android 之间互通恢复。'**
-  String get backupManualSubtitle;
-
   /// No description provided for @backupNowButton.
   ///
   /// In zh, this message translates to:
@@ -1220,7 +1172,7 @@ abstract class AppLocalizations {
   /// No description provided for @backupRestoringSubtitle.
   ///
   /// In zh, this message translates to:
-  /// **'请勿关闭应用，系统正在安全备份当前数据并热重载数据库。'**
+  /// **'请勿关闭应用，正在恢复数据…'**
   String get backupRestoringSubtitle;
 
   /// No description provided for @backupSuccessWindowsSnack.
@@ -1250,13 +1202,13 @@ abstract class AppLocalizations {
   /// No description provided for @backupSnapshotsRetentionHint.
   ///
   /// In zh, this message translates to:
-  /// **'每日首次数据变动自动保留最近 7 份快照；覆盖恢复前自动保留最近 3 份保护快照。'**
+  /// **'自动保留近 7 份日常快照与 3 份恢复前快照'**
   String get backupSnapshotsRetentionHint;
 
   /// No description provided for @backupSnapshotsEmpty.
   ///
   /// In zh, this message translates to:
-  /// **'暂无本机快照，发生数据变动或恢复操作后将自动生成。'**
+  /// **'暂无本机快照'**
   String get backupSnapshotsEmpty;
 
   /// No description provided for @backupSnapshotKindAuto.
@@ -1308,7 +1260,7 @@ abstract class AppLocalizations {
   /// No description provided for @backupCompareDialogWarning.
   ///
   /// In zh, this message translates to:
-  /// **'恢复操作将使用备份中的全部仓库与库存数据覆盖本机当前数据（不会修改本机设备 ID 与局域网已记住设备）。'**
+  /// **'恢复将用备份覆盖本机全部仓库与库存数据。'**
   String get backupCompareDialogWarning;
 
   /// No description provided for @backupCompareCurrentHeading.
@@ -1356,7 +1308,7 @@ abstract class AppLocalizations {
   /// No description provided for @backupCompareConfirmCheckbox.
   ///
   /// In zh, this message translates to:
-  /// **'我已核对以上数据差异，确认覆盖当前本机库存数据'**
+  /// **'我已核对差异，确认覆盖本机库存数据'**
   String get backupCompareConfirmCheckbox;
 
   /// No description provided for @backupCompareConfirmButton.
@@ -1368,7 +1320,7 @@ abstract class AppLocalizations {
   /// No description provided for @backupRestoreSuccessSnack.
   ///
   /// In zh, this message translates to:
-  /// **'恢复成功，已热重载最新库存数据'**
+  /// **'已恢复备份数据'**
   String get backupRestoreSuccessSnack;
 
   /// No description provided for @backupErrorInvalidZip.
@@ -1485,11 +1437,17 @@ abstract class AppLocalizations {
   /// **'如何处理'**
   String get migrationDowngradeGuidanceTitle;
 
-  /// No description provided for @migrationDowngradeGuidanceBody.
+  /// No description provided for @migrationDowngradeGuidanceBodyWindows.
   ///
   /// In zh, this message translates to:
-  /// **'请安装更新版本的JiuMi库存本（Windows 安装包 / 便携包，或 Android 新版 APK）后再重新启动。请勿降级覆盖安装或手动删除本地数据库文件。'**
-  String get migrationDowngradeGuidanceBody;
+  /// **'请安装更新版本的JiuMi库存本（安装包或便携包）后再启动。请勿降级覆盖或手动删除本地数据库文件。'**
+  String get migrationDowngradeGuidanceBodyWindows;
+
+  /// No description provided for @migrationDowngradeGuidanceBodyAndroid.
+  ///
+  /// In zh, this message translates to:
+  /// **'请安装更新版本的JiuMi库存本 APK 后再启动。请勿降级覆盖或手动删除本地数据库文件。'**
+  String get migrationDowngradeGuidanceBodyAndroid;
 
   /// No description provided for @migrationRecoveryTitle.
   ///
@@ -1512,7 +1470,7 @@ abstract class AppLocalizations {
   /// No description provided for @migrationReasonSnapshotFailed.
   ///
   /// In zh, this message translates to:
-  /// **'升级前自动创建 .jmbak 保护快照失败，为保障数据安全已中止本次迁移，原数据库未被修改。'**
+  /// **'升级前创建保护快照失败，已中止迁移，原数据库未被修改。'**
   String get migrationReasonSnapshotFailed;
 
   /// No description provided for @migrationReasonExecutionFailed.
@@ -1524,7 +1482,7 @@ abstract class AppLocalizations {
   /// No description provided for @migrationReasonIntegrityFailed.
   ///
   /// In zh, this message translates to:
-  /// **'升级完成后数据库完整性校验（PRAGMA integrity_check）未通过，已判定本次迁移不可信。'**
+  /// **'升级完成后数据库完整性校验未通过，已判定本次迁移不可信。'**
   String get migrationReasonIntegrityFailed;
 
   /// No description provided for @migrationRollbackRestoredNotice.
@@ -1538,12 +1496,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'自动还原原数据库时遇到异常，请务必先导出下方迁移前 .jmbak 快照妥善保存，再联系排查。'**
   String get migrationRollbackFailedNotice;
-
-  /// No description provided for @migrationSnapshotAbortedNotice.
-  ///
-  /// In zh, this message translates to:
-  /// **'本次升级已在迁移前安全中止，原数据库文件未被修改，您的历史库存数据保持原样。'**
-  String get migrationSnapshotAbortedNotice;
 
   /// No description provided for @migrationSnapshotAbortedGuidanceBody.
   ///
@@ -1610,12 +1562,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'关于JiuMi库存本'**
   String get aboutPageTitle;
-
-  /// No description provided for @aboutSubtitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'离线优先极简服装库存本 · 本机版本与离线升级指引'**
-  String get aboutSubtitle;
 
   /// No description provided for @aboutAppVersionLabel.
   ///
@@ -1689,17 +1635,23 @@ abstract class AppLocalizations {
   /// **'离线升级指引'**
   String get aboutOfflineUpgradeTitle;
 
-  /// No description provided for @aboutOfflineUpgradeBody.
+  /// No description provided for @aboutOfflineUpgradeBodyWindowsInstalled.
   ///
   /// In zh, this message translates to:
-  /// **'• 本版本为纯离线局域网架构，不会发起任何公网更新检查或云端数据请求。\n• 升级前建议先在「设置 → 备份与恢复」中手动导出一份 .jmbak 备份文件留存。\n• Windows 安装版：直接运行新版安装程序覆盖安装，数据目录保留在 %LOCALAPPDATA%\\JiuMi-Inventory 下不会丢失。\n• Windows 便携版：将新版便携包解压覆盖程序文件，并完整保留同级 portable.flag 与 ./data/ 目录。\n• Android 版：直接覆盖安装同签名的新版 APK 即可平滑保留本机私有库存数据。\n• 若新版包含数据库结构升级，启动前会自动在 backups/pre-migration/ 生成迁移前保护快照。'**
-  String get aboutOfflineUpgradeBody;
+  /// **'直接运行新版安装包覆盖即可，数据不会丢失；升级前建议先备份。'**
+  String get aboutOfflineUpgradeBodyWindowsInstalled;
 
-  /// No description provided for @aboutZeroInternetBadge.
+  /// No description provided for @aboutOfflineUpgradeBodyWindowsPortable.
   ///
   /// In zh, this message translates to:
-  /// **'纯离线运行 · 零公网请求'**
-  String get aboutZeroInternetBadge;
+  /// **'解压新版覆盖程序文件，保留同级 portable.flag 与 data 目录；升级前建议先备份。'**
+  String get aboutOfflineUpgradeBodyWindowsPortable;
+
+  /// No description provided for @aboutOfflineUpgradeBodyAndroid.
+  ///
+  /// In zh, this message translates to:
+  /// **'直接覆盖安装新版 APK 即可保留本机数据；升级前建议先备份。'**
+  String get aboutOfflineUpgradeBodyAndroid;
 
   /// No description provided for @mobileManageModeButton.
   ///
@@ -1712,12 +1664,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'完成'**
   String get mobileManageModeDoneButton;
-
-  /// No description provided for @mobileDeleteModeBanner.
-  ///
-  /// In zh, this message translates to:
-  /// **'删除模式：点击「删款」或「删除」移除货号与规格，每次删除均需二次确认'**
-  String get mobileDeleteModeBanner;
 
   /// No description provided for @mobileDeleteStyleShortButton.
   ///

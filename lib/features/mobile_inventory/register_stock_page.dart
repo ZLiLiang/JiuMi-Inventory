@@ -428,7 +428,6 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
                           ),
                           decoration: InputDecoration(
                             labelText: '${l10n.quantityLabel} *',
-                            hintText: l10n.quantityHint,
                             border: const OutlineInputBorder(),
                           ),
                         ),

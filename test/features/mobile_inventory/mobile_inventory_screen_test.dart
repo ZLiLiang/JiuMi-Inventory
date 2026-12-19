@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
@@ -30,6 +31,7 @@ Future<void> _pumpMobileScreen(
   required InventoryService service,
   Size surfaceSize = const Size(390, 844),
   Brightness brightness = Brightness.light,
+  bool disableAnimations = false,
   Clock clock = const SystemClock(),
   LanSyncService? lanSyncService,
   VoidCallback? onLanSync,
@@ -39,34 +41,44 @@ Future<void> _pumpMobileScreen(
 }) async {
   _setPhoneSurface(tester, surfaceSize);
 
-  await tester.pumpWidget(
-    MaterialApp(
-      locale: const Locale('zh'),
-      supportedLocales: AppLocalizations.supportedLocales,
-      localizationsDelegates: const [
-        AppLocalizations.delegate,
-        ...GlobalMaterialLocalizations.delegates,
-      ],
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF1F6F5F),
-          brightness: brightness,
-        ),
-        useMaterial3: true,
+  Widget app = MaterialApp(
+    locale: const Locale('zh'),
+    supportedLocales: AppLocalizations.supportedLocales,
+    localizationsDelegates: const [
+      AppLocalizations.delegate,
+      ...GlobalMaterialLocalizations.delegates,
+    ],
+    theme: ThemeData(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color(0xFF1F6F5F),
+        brightness: brightness,
       ),
-      home: MobileInventoryScreen(
-        inventoryService: service,
-        storageMode: StorageMode.androidPrivate,
-        deviceId: kTestDeviceId,
-        clock: clock,
-        lanSyncService: lanSyncService,
-        onLanSync: onLanSync,
-        onExportExcel: onExportExcel,
-        onBackupRestore: onBackupRestore,
-        onAbout: onAbout,
-      ),
+      useMaterial3: true,
+    ),
+    home: MobileInventoryScreen(
+      inventoryService: service,
+      storageMode: StorageMode.androidPrivate,
+      deviceId: kTestDeviceId,
+      clock: clock,
+      lanSyncService: lanSyncService,
+      onLanSync: onLanSync,
+      onExportExcel: onExportExcel,
+      onBackupRestore: onBackupRestore,
+      onAbout: onAbout,
     ),
   );
+
+  if (disableAnimations) {
+    app = MediaQuery(
+      data: MediaQueryData(
+        size: surfaceSize,
+        disableAnimations: true,
+      ),
+      child: app,
+    );
+  }
+
+  await tester.pumpWidget(app);
   await tester.pumpAndSettle();
 }
 
@@ -77,6 +89,12 @@ void _simulateAppResume(WidgetTester tester) {
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+}
+
+Future<void> _pumpManageFrames(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.pump(const Duration(milliseconds: 50));
 }
 
 Future<void> _drainRealAsync(
@@ -668,21 +686,21 @@ void main() {
 
         // 3. Enter delete mode: tapping SKU label does not open Edit SKU dialog
         await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
 
         await tester.tap(find.byKey(Key('mobile_sku_label_${s1L.skuId}')));
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
         expect(find.byKey(const Key('edit_sku_size_field')), findsNothing);
 
         // Soft delete single SKU with confirmation dialog in delete mode
         await tester.tap(
           find.byKey(Key('mobile_sku_delete_mode_btn_${s1L.skuId}')),
         );
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
         expect(find.text('确认删除规格？'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('confirm_delete_button')));
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
         expect(find.text('黑色 · XL'), findsNothing);
         expect(find.text('共 5 件'), findsOneWidget);
 
@@ -690,11 +708,11 @@ void main() {
         await tester.tap(
           find.byKey(Key('mobile_style_delete_mode_btn_${s2.styleId}')),
         );
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
         expect(find.text('确认删除整款？'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('confirm_delete_button')));
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
         expect(find.text('B200'), findsNothing);
       },
     );
@@ -1012,35 +1030,14 @@ void main() {
 
         // Enter delete mode
         await tester.tap(toggleButton);
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
 
         expect(
           find.descendant(of: toggleButton, matching: find.text('完成')),
           findsOneWidget,
         );
-        expect(bannerFinder, findsOneWidget);
-
-        // Banner is text-only: no "退出" text and no buttons inside the banner
-        expect(
-          find.descendant(of: bannerFinder, matching: find.textContaining('退出')),
-          findsNothing,
-        );
-        expect(
-          find.descendant(of: bannerFinder, matching: find.byType(TextButton)),
-          findsNothing,
-        );
-        expect(
-          find.descendant(of: bannerFinder, matching: find.byType(IconButton)),
-          findsNothing,
-        );
-        expect(
-          find.descendant(of: bannerFinder, matching: find.byType(FilledButton)),
-          findsNothing,
-        );
-        expect(
-          find.descendant(of: bannerFinder, matching: find.byType(OutlinedButton)),
-          findsNothing,
-        );
+        // No redundant full-width red banner in delete mode.
+        expect(bannerFinder, findsNothing);
 
         // Exit delete mode via "完成"
         await tester.tap(toggleButton);
@@ -1107,7 +1104,7 @@ void main() {
 
         // Enter delete mode
         await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
 
         // Steppers replaced by "删除", Style headers show "删款"
         expect(find.byKey(Key('mobile_sku_dec_${s1M.skuId}')), findsNothing);
@@ -1141,12 +1138,12 @@ void main() {
 
         // 1. Tap SKU "删除" -> cancel keeps data unchanged
         await tester.tap(sku1MDeleteBtn);
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
         expect(find.text('确认删除规格？'), findsOneWidget);
         expect(find.textContaining('黑色 · M'), findsAtLeastNWidgets(1));
 
         await tester.tap(find.text('取消'));
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
         expect(find.text('黑色 · M'), findsOneWidget);
         var styles = await service.listWarehouseInventory(
           warehouseId: WarehouseIds.warehouseA,
@@ -1158,9 +1155,9 @@ void main() {
 
         // 2. Tap SKU "删除" -> confirm soft deletes SKU
         await tester.tap(sku1MDeleteBtn);
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
         await tester.tap(find.byKey(const Key('confirm_delete_button')));
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
 
         expect(find.text('黑色 · M'), findsNothing);
         expect(find.text('黑色 · L'), findsOneWidget);
@@ -1174,19 +1171,19 @@ void main() {
 
         // 3. Tap Style "删款" -> cancel keeps Style intact
         await tester.tap(style1DeleteBtn);
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
         expect(find.text('确认删除整款？'), findsOneWidget);
         expect(find.textContaining('6112'), findsAtLeastNWidgets(1));
 
         await tester.tap(find.text('取消'));
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
         expect(find.text('6112'), findsOneWidget);
 
         // 4. Tap Style "删款" -> confirm soft deletes Style
         await tester.tap(style1DeleteBtn);
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
         await tester.tap(find.byKey(const Key('confirm_delete_button')));
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
 
         expect(find.text('6112'), findsNothing);
         expect(find.text('7200'), findsOneWidget);
@@ -1243,12 +1240,16 @@ void main() {
         // Enter delete mode in Warehouse A
         final toggleButton = find.byKey(const Key('mobile_manage_mode_button'));
         await tester.tap(toggleButton);
-        await tester.pumpAndSettle();
-        expect(find.byKey(const Key('mobile_delete_mode_banner')), findsOneWidget);
+        await _pumpManageFrames(tester);
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('完成')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('mobile_delete_mode_banner')), findsNothing);
 
         // Switch to Warehouse B
         await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
         await tester.tap(
           find.byKey(const Key('warehouse_sheet_item_${WarehouseIds.warehouseB}')),
         );
@@ -1299,13 +1300,17 @@ void main() {
 
         // 1. Enter delete mode, then create & switch to a new warehouse via switcher sheet.
         await tester.tap(toggleButton);
-        await tester.pumpAndSettle();
-        expect(bannerFinder, findsOneWidget);
+        await _pumpManageFrames(tester);
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('完成')),
+          findsOneWidget,
+        );
+        expect(bannerFinder, findsNothing);
 
         await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
         await tester.tap(find.byKey(const Key('warehouse_sheet_add_button')));
-        await tester.pumpAndSettle();
+        await _pumpManageFrames(tester);
         await tester.enterText(
           find.byKey(const Key('create_warehouse_field')),
           '临时分仓',
@@ -1323,7 +1328,11 @@ void main() {
         // 2. Re-enter delete mode in '临时分仓', then delete it in Settings and return.
         await tester.tap(toggleButton);
         await tester.pumpAndSettle();
-        expect(bannerFinder, findsOneWidget);
+        expect(
+          find.descendant(of: toggleButton, matching: find.text('完成')),
+          findsOneWidget,
+        );
+        expect(bannerFinder, findsNothing);
 
         final createdWarehouse = (await service.listWarehouses())
             .firstWhere((w) => w.name == '临时分仓');
@@ -1678,7 +1687,7 @@ void main() {
         });
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('无法连接到对方同步服务'), findsOneWidget);
+        expect(find.textContaining('无法连接，请确认在同一 Wi-Fi'), findsOneWidget);
         expect(find.text('打开同步页'), findsOneWidget);
 
         // Tapping the quick action opens the full LanSyncPage.
@@ -2106,8 +2115,547 @@ void main() {
 
         expect(find.byType(LanSyncPage), findsNothing);
         expect(find.textContaining('已自动同步来自'), findsNothing);
-        expect(find.textContaining('无法连接到对方同步服务'), findsNothing);
+        expect(find.textContaining('无法连接，请确认在同一 Wi-Fi'), findsNothing);
       },
     );
+
+    testWidgets(
+      'streamlined mobile copy omits empty-state subtitle, search parenthetical, and form jargon hints',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 19)),
+        );
+
+        await _pumpMobileScreen(tester, service: service);
+
+        // Empty warehouse omits developer subtitle.
+        expect(find.text('当前仓库暂无库存记录'), findsOneWidget);
+        expect(find.textContaining('已完成离线数据库初始化'), findsNothing);
+
+        // Search placeholder omits parenthetical "(空格分词)".
+        final searchField = tester.widget<TextField>(
+          find.byKey(const Key('mobile_search_field')),
+        );
+        expect(searchField.decoration?.hintText, '搜索货号、颜色、码数或备注');
+
+        // Registration page omits "非负整数" and "货号级".
+        await tester.tap(find.byKey(const Key('mobile_register_button')));
+        await tester.pumpAndSettle();
+        final qtyField = tester.widget<TextField>(
+          find.byKey(const Key('mobile_register_qty_field')),
+        );
+        expect(qtyField.decoration?.hintText, isNull);
+        expect(find.text('备注（可选）'), findsOneWidget);
+        expect(find.textContaining('货号级'), findsNothing);
+      },
+    );
+
+    group('manage-mode drag-to-reorder & jiggle', () {
+      testWidgets(
+        'normal mode has no drag handles and quantity edits keep order; manage mode shows handles and drag-reorders persistently',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 19)),
+          );
+
+          // Top-insertion order: S-3 (qty 1), S-2 (qty 5), S-1 (qty 20).
+          final s1 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'S-1',
+            color: '黑色',
+            size: 'M',
+            quantity: 20,
+          );
+          final s2 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'S-2',
+            color: '白色',
+            size: 'L',
+            quantity: 5,
+          );
+          final s3 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'S-3',
+            color: '灰色',
+            size: 'S',
+            quantity: 1,
+          );
+
+          await _pumpMobileScreen(tester, service: service);
+
+          final handleS1 = find.byKey(
+            Key('mobile_style_drag_handle_${s1.styleId}'),
+          );
+          final handleS2 = find.byKey(
+            Key('mobile_style_drag_handle_${s2.styleId}'),
+          );
+          final handleS3 = find.byKey(
+            Key('mobile_style_drag_handle_${s3.styleId}'),
+          );
+          final cardS1 = find.byKey(Key('mobile_style_card_${s1.styleId}'));
+          final cardS2 = find.byKey(Key('mobile_style_card_${s2.styleId}'));
+          final cardS3 = find.byKey(Key('mobile_style_card_${s3.styleId}'));
+
+          // 1. Normal mode: no drag handles, no ReorderableListView.
+          expect(handleS1, findsNothing);
+          expect(handleS2, findsNothing);
+          expect(handleS3, findsNothing);
+          expect(find.byType(ReorderableListView), findsNothing);
+
+          // Initial order: S-3 above S-2 above S-1.
+          expect(
+            tester.getTopLeft(cardS3).dy,
+            lessThan(tester.getTopLeft(cardS2).dy),
+          );
+          expect(
+            tester.getTopLeft(cardS2).dy,
+            lessThan(tester.getTopLeft(cardS1).dy),
+          );
+
+          // Adjusting SKU quantity in normal mode never changes Style order.
+          await tester.tap(find.byKey(Key('mobile_sku_inc_${s1.skuId}')));
+          await tester.pumpAndSettle();
+          expect(
+            tester.getTopLeft(cardS3).dy,
+            lessThan(tester.getTopLeft(cardS2).dy),
+          );
+          expect(
+            tester.getTopLeft(cardS2).dy,
+            lessThan(tester.getTopLeft(cardS1).dy),
+          );
+
+          // 2. Enter manage mode -> drag handles appear alongside 删款 & 删除.
+          await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+          await tester.pump(const Duration(milliseconds: 100));
+
+          expect(handleS1, findsOneWidget);
+          expect(handleS2, findsOneWidget);
+          expect(handleS3, findsOneWidget);
+          expect(
+            find.byKey(Key('mobile_style_delete_mode_btn_${s1.styleId}')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(Key('mobile_sku_delete_mode_btn_${s1.skuId}')),
+            findsOneWidget,
+          );
+
+          // 3. Drag S-1 (bottom) above S-3 (top) via its drag handle.
+          final startPos = tester.getCenter(handleS1);
+          final targetPos = tester.getCenter(handleS3) - const Offset(0, 40);
+          final gesture = await tester.startGesture(startPos);
+          await tester.pump(const Duration(milliseconds: 50));
+          const steps = 10;
+          final delta = (targetPos - startPos) / steps.toDouble();
+          for (var i = 0; i < steps; i++) {
+            await gesture.moveBy(delta);
+            await tester.pump(const Duration(milliseconds: 20));
+          }
+          await gesture.up();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.pump(const Duration(milliseconds: 100));
+
+          // S-1 is now above S-3, which is above S-2.
+          expect(
+            tester.getTopLeft(cardS1).dy,
+            lessThan(tester.getTopLeft(cardS3).dy),
+          );
+          expect(
+            tester.getTopLeft(cardS3).dy,
+            lessThan(tester.getTopLeft(cardS2).dy),
+          );
+
+          // Persisted in DB.
+          final persisted = await service.listWarehouseInventory(
+            warehouseId: WarehouseIds.warehouseA,
+          );
+          expect(
+            persisted.map((d) => d.style.itemCode).toList(),
+            ['S-1', 'S-3', 'S-2'],
+          );
+
+          // 4. Reloading a fresh MobileInventoryScreen preserves the dragged order.
+          await tester.pumpWidget(const SizedBox.shrink());
+          await _pumpMobileScreen(tester, service: service);
+          expect(
+            tester.getTopLeft(cardS1).dy,
+            lessThan(tester.getTopLeft(cardS3).dy),
+          );
+          expect(
+            tester.getTopLeft(cardS3).dy,
+            lessThan(tester.getTopLeft(cardS2).dy),
+          );
+        },
+      );
+
+      double readCardRotationRadians(WidgetTester tester, Finder cardFinder) {
+        final transforms = tester.widgetList<Transform>(
+          find.ancestor(of: cardFinder, matching: find.byType(Transform)),
+        );
+        var totalAngle = 0.0;
+        for (final t in transforms) {
+          final m = t.transform;
+          totalAngle += math.atan2(m.storage[1], m.storage[0]);
+        }
+        return totalAngle;
+      }
+
+      testWidgets(
+        'manage mode applies subtle phase-staggered jiggle animation and pauses jiggle on actively dragged proxy card',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 19)),
+          );
+
+          final s1 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'J-1',
+            color: '黑色',
+            size: 'M',
+            quantity: 10,
+          );
+          final s2 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'J-2',
+            color: '白色',
+            size: 'L',
+            quantity: 5,
+          );
+          final s3 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'J-3',
+            color: '灰色',
+            size: 'S',
+            quantity: 2,
+          );
+
+          await _pumpMobileScreen(tester, service: service);
+
+          final cardS1 = find.byKey(Key('mobile_style_card_${s1.styleId}'));
+          final cardS2 = find.byKey(Key('mobile_style_card_${s2.styleId}'));
+          final cardS3 = find.byKey(Key('mobile_style_card_${s3.styleId}'));
+
+          // Normal mode: zero rotation on all cards.
+          expect(readCardRotationRadians(tester, cardS1), closeTo(0.0, 1e-6));
+          expect(readCardRotationRadians(tester, cardS2), closeTo(0.0, 1e-6));
+          expect(readCardRotationRadians(tester, cardS3), closeTo(0.0, 1e-6));
+
+          // Enter manage mode -> subtle, phase-staggered jiggle begins.
+          await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 70));
+
+          final a1t1 = readCardRotationRadians(tester, cardS1);
+          final a2t1 = readCardRotationRadians(tester, cardS2);
+          final a3t1 = readCardRotationRadians(tester, cardS3);
+
+          // All angles stay subtle (<= ~0.85°, targeting ~±0.6° / 0.0105 rad).
+          expect(a1t1.abs(), lessThanOrEqualTo(0.015));
+          expect(a2t1.abs(), lessThanOrEqualTo(0.015));
+          expect(a3t1.abs(), lessThanOrEqualTo(0.015));
+
+          // At least one card has non-zero tilt at t1, and cards are phase-staggered (not lockstep).
+          expect(
+            math.max(a1t1.abs(), math.max(a2t1.abs(), a3t1.abs())),
+            greaterThan(0.002),
+          );
+          expect((a1t1 - a2t1).abs() + (a2t1 - a3t1).abs(), greaterThan(0.002));
+
+          // Advance half-cycle -> tilt changes over time (oscillating).
+          await tester.pump(const Duration(milliseconds: 140));
+          final a1t2 = readCardRotationRadians(tester, cardS1);
+          final a2t2 = readCardRotationRadians(tester, cardS2);
+          expect(
+            (a1t2 - a1t1).abs() + (a2t2 - a2t1).abs(),
+            greaterThan(0.002),
+          );
+
+          // Start dragging S-1 by its handle -> dragged proxy card has zero rotation.
+          final handleS1 = find.byKey(
+            Key('mobile_style_drag_handle_${s1.styleId}'),
+          );
+          final startPos = tester.getCenter(handleS1);
+          final gesture = await tester.startGesture(startPos);
+          await tester.pump(const Duration(milliseconds: 50));
+          await gesture.moveBy(const Offset(0, -40));
+          await tester.pump(const Duration(milliseconds: 70));
+
+          // While dragging, S-1's visible card (rendered in overlay proxy) must not jiggle.
+          expect(
+            readCardRotationRadians(tester, cardS1.last),
+            closeTo(0.0, 1e-6),
+          );
+
+          await gesture.up();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+        },
+      );
+
+      testWidgets(
+        'search query in manage mode hides drag handles, disables reordering, and stops jiggle; clearing restores them',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 19)),
+          );
+
+          final s1 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'Q-1',
+            color: '黑色',
+            size: 'M',
+            quantity: 10,
+          );
+          final s2 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'Q-2',
+            color: '白色',
+            size: 'L',
+            quantity: 5,
+          );
+
+          await _pumpMobileScreen(tester, service: service);
+
+          // Enter manage mode.
+          await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 70));
+
+          final handleS1 = find.byKey(
+            Key('mobile_style_drag_handle_${s1.styleId}'),
+          );
+          final handleS2 = find.byKey(
+            Key('mobile_style_drag_handle_${s2.styleId}'),
+          );
+          final cardS1 = find.byKey(Key('mobile_style_card_${s1.styleId}'));
+          final cardS2 = find.byKey(Key('mobile_style_card_${s2.styleId}'));
+
+          expect(handleS1, findsOneWidget);
+          expect(handleS2, findsOneWidget);
+          expect(find.byType(ReorderableListView), findsOneWidget);
+
+          // Enter search query while in manage mode -> handles hidden, no ReorderableListView, jiggle stops (pumpAndSettle succeeds).
+          await tester.enterText(
+            find.byKey(const Key('mobile_search_field')),
+            'Q-',
+          );
+          await tester.pumpAndSettle();
+
+          expect(handleS1, findsNothing);
+          expect(handleS2, findsNothing);
+          expect(find.byType(ReorderableListView), findsNothing);
+          expect(readCardRotationRadians(tester, cardS1), closeTo(0.0, 1e-6));
+          expect(readCardRotationRadians(tester, cardS2), closeTo(0.0, 1e-6));
+
+          // Delete buttons still remain visible in manage mode while searching.
+          expect(
+            find.byKey(Key('mobile_style_delete_mode_btn_${s1.styleId}')),
+            findsOneWidget,
+          );
+
+          // Clear search -> drag handles and jiggle resume.
+          await tester.tap(find.byKey(const Key('mobile_search_clear_button')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 70));
+
+          expect(handleS1, findsOneWidget);
+          expect(handleS2, findsOneWidget);
+          expect(find.byType(ReorderableListView), findsOneWidget);
+          expect(
+            math.max(
+              readCardRotationRadians(tester, cardS1).abs(),
+              readCardRotationRadians(tester, cardS2).abs(),
+            ),
+            greaterThan(0.002),
+          );
+        },
+      );
+
+      testWidgets(
+        'exiting manage mode via Done or switching Warehouses stops jiggle, hides drag handles, and restores steppers',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 19)),
+          );
+
+          final sA = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'EX-A',
+            color: '黑色',
+            size: 'M',
+            quantity: 8,
+          );
+          final sB = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseB,
+            itemCode: 'EX-B',
+            color: '白色',
+            size: 'L',
+            quantity: 4,
+          );
+
+          await _pumpMobileScreen(tester, service: service);
+
+          // 1. Enter manage mode -> then tap "完成".
+          await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 70));
+          expect(
+            find.byKey(Key('mobile_style_drag_handle_${sA.styleId}')),
+            findsOneWidget,
+          );
+
+          await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+          await tester.pumpAndSettle();
+
+          expect(
+            find.byKey(Key('mobile_style_drag_handle_${sA.styleId}')),
+            findsNothing,
+          );
+          expect(
+            readCardRotationRadians(
+              tester,
+              find.byKey(Key('mobile_style_card_${sA.styleId}')),
+            ),
+            closeTo(0.0, 1e-6),
+          );
+          expect(
+            find.byKey(Key('mobile_sku_inc_${sA.skuId}')),
+            findsOneWidget,
+          );
+
+          // 2. Re-enter manage mode -> switch to Warehouse B.
+          await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 70));
+          expect(
+            find.byKey(Key('mobile_style_drag_handle_${sA.styleId}')),
+            findsOneWidget,
+          );
+
+          await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.tap(
+            find.byKey(const Key('warehouse_sheet_item_${WarehouseIds.warehouseB}')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(
+            find.byKey(Key('mobile_style_drag_handle_${sB.styleId}')),
+            findsNothing,
+          );
+          expect(
+            readCardRotationRadians(
+              tester,
+              find.byKey(Key('mobile_style_card_${sB.styleId}')),
+            ),
+            closeTo(0.0, 1e-6),
+          );
+          expect(
+            find.byKey(Key('mobile_sku_inc_${sB.skuId}')),
+            findsOneWidget,
+          );
+        },
+      );
+
+      testWidgets(
+        'MediaQuery.disableAnimations keeps manage-mode cards draggable by handle without jiggling',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 19)),
+          );
+
+          final s1 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'RM-1',
+            color: '黑色',
+            size: 'M',
+            quantity: 10,
+          );
+          final s2 = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'RM-2',
+            color: '白色',
+            size: 'L',
+            quantity: 5,
+          );
+
+          await _pumpMobileScreen(
+            tester,
+            service: service,
+            disableAnimations: true,
+          );
+
+          // Enter manage mode -> pumpAndSettle must succeed (no repeating jiggle).
+          await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+          await tester.pumpAndSettle();
+
+          final handleS1 = find.byKey(
+            Key('mobile_style_drag_handle_${s1.styleId}'),
+          );
+          final handleS2 = find.byKey(
+            Key('mobile_style_drag_handle_${s2.styleId}'),
+          );
+          final cardS1 = find.byKey(Key('mobile_style_card_${s1.styleId}'));
+          final cardS2 = find.byKey(Key('mobile_style_card_${s2.styleId}'));
+
+          expect(handleS1, findsOneWidget);
+          expect(handleS2, findsOneWidget);
+          expect(readCardRotationRadians(tester, cardS1), closeTo(0.0, 1e-6));
+          expect(readCardRotationRadians(tester, cardS2), closeTo(0.0, 1e-6));
+
+          // Drag RM-1 (bottom) above RM-2 (top) still reorders persistently.
+          final startPos = tester.getCenter(handleS1);
+          final targetPos = tester.getCenter(handleS2) - const Offset(0, 40);
+          final gesture = await tester.startGesture(startPos);
+          await tester.pump(const Duration(milliseconds: 50));
+          const steps = 10;
+          final delta = (targetPos - startPos) / steps.toDouble();
+          for (var i = 0; i < steps; i++) {
+            await gesture.moveBy(delta);
+            await tester.pump(const Duration(milliseconds: 20));
+          }
+          await gesture.up();
+          await tester.pumpAndSettle();
+
+          expect(
+            tester.getTopLeft(cardS1).dy,
+            lessThan(tester.getTopLeft(cardS2).dy),
+          );
+          final persisted = await service.listWarehouseInventory(
+            warehouseId: WarehouseIds.warehouseA,
+          );
+          expect(
+            persisted.map((d) => d.style.itemCode).toList(),
+            ['RM-1', 'RM-2'],
+          );
+        },
+      );
+    });
   });
 }

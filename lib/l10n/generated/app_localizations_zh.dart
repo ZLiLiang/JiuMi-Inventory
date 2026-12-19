@@ -22,9 +22,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get emptyInventoryTitle => '当前仓库暂无库存记录';
 
   @override
-  String get emptyInventorySubtitle => '已完成离线数据库初始化，可随时登记货号与库存。';
-
-  @override
   String get storageModeInstalled => '安装模式';
 
   @override
@@ -54,16 +51,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsButton => '设置';
 
   @override
-  String get searchHint => '搜索货号、颜色、码数或备注（空格分词）';
+  String get searchHint => '搜索货号、颜色、码数或备注';
 
   @override
   String get clearSearchTooltip => '清空搜索';
 
   @override
   String get emptySearchTitle => '未找到匹配的库存记录';
-
-  @override
-  String get emptySearchSubtitle => '试试更换关键词，或清空搜索查看当前仓库全部库存。';
 
   @override
   String get clearSearchButton => '清空搜索';
@@ -130,10 +124,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get quantityLabel => '数量';
 
   @override
-  String get quantityHint => '非负整数';
-
-  @override
-  String get noteLabel => '备注（可选，货号级）';
+  String get noteLabel => '备注（可选）';
 
   @override
   String get noteHint => '例如：十三行三楼档口';
@@ -162,7 +153,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get savedContinueSnack => '已保存，可继续记本款';
+  String get savedContinueSnack => '已保存';
 
   @override
   String get savedStockSnack => '已登记库存';
@@ -178,7 +169,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String deleteStyleDialogMessage(String itemCode) {
-    return '将从当前仓库删除货号「$itemCode」及其下全部规格，历史流水仍会保留以支持同步。';
+    return '将从当前仓库删除货号「$itemCode」及其下全部规格。';
   }
 
   @override
@@ -186,7 +177,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String deleteSkuDialogMessage(String itemCode, String color, String size) {
-    return '将从货号「$itemCode」下删除「$color · $size」，历史流水仍会保留以支持同步。';
+    return '将从货号「$itemCode」下删除「$color · $size」。';
   }
 
   @override
@@ -230,12 +221,12 @@ class AppLocalizationsZh extends AppLocalizations {
     int styleCount,
     int totalQuantity,
   ) {
-    return '将删除仓库「$warehouseName」及其下 $styleCount 个货号（共 $totalQuantity 件在库库存），历史库存变动记录仍会保留以支持同步。';
+    return '将删除仓库「$warehouseName」及其下 $styleCount 个货号（共 $totalQuantity 件）。';
   }
 
   @override
   String deleteWarehouseEmptyMessage(String warehouseName) {
-    return '将删除空仓库「$warehouseName」，删除后不会影响其他仓库的库存。';
+    return '将删除空仓库「$warehouseName」。';
   }
 
   @override
@@ -278,9 +269,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backupRestoreSectionTitle => '备份与恢复';
-
-  @override
-  String get backupRestoreSubtitle => '本地 .jmbak 备份与恢复';
 
   @override
   String get aboutSectionTitle => '关于';
@@ -384,9 +372,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanSyncTabHost => '作为被连接端';
 
   @override
-  String get lanSyncSubtitle => '同一 Wi-Fi 下手机与电脑免服务器双向同步，不经过任何公网。';
-
-  @override
   String get lanSyncRememberedPeerTitle => '已配对设备';
 
   @override
@@ -421,7 +406,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanSyncPairCodeLabel => '6 位配对码';
 
   @override
-  String get lanSyncPairCodeHint => '输入对方屏幕显示的 6 位数字';
+  String get lanSyncPairCodeHint => '6 位数字';
 
   @override
   String get lanSyncStartSyncButton => '开始同步';
@@ -430,15 +415,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanSyncSyncingLabel => '正在同步…';
 
   @override
-  String get lanSyncReconnectFallbackHint =>
-      '对方可能未开启同步服务或 IP 已变更，请确认服务已开启，或改用扫码 / 手动输入重新配对。';
-
-  @override
   String get lanSyncForgetPeerTooltip => '移除已记住设备';
 
   @override
-  String get lanSyncHostIdleHint =>
-      '开启本地同步服务后，另一端可扫码或输入下方 IP、端口与 6 位配对码完成双向同步。';
+  String get lanSyncHostIdleHint => '开启后，另一端可扫码或手动输入同步';
 
   @override
   String get lanSyncStartHostButton => '开启本机同步服务';
@@ -450,13 +430,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanSyncRefreshPairCodeButton => '刷新配对码';
 
   @override
-  String get lanSyncHostRunningBadge => '同步服务已开启（仅限局域网）';
+  String get lanSyncHostRunningBadge => '同步服务已开启';
 
   @override
-  String get lanSyncHostBackgroundRunningBadge => '后台同步服务运行中（仅限局域网，关闭此页后保持运行）';
+  String get lanSyncHostBackgroundRunningBadge => '后台运行中（关闭此页保持开启）';
 
   @override
-  String get lanSyncQrCaption => '另一端扫码即可自动配对并同步';
+  String get lanSyncQrCaption => '扫码同步';
 
   @override
   String get lanSyncManualFallbackTitle => '手动输入信息';
@@ -465,7 +445,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanSyncDeviceNameLabel => '本机名称';
 
   @override
-  String get lanSyncWaitingForPeerHint => '等待另一端连接… 同步完成后将自动刷新库存。';
+  String get lanSyncWaitingForPeerHint => '等待另一端连接…';
 
   @override
   String lanSyncCompletedSnack(int sentCount, int receivedCount) {
@@ -507,7 +487,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lanSyncErrorServerUnavailable =>
-      '无法连接到对方同步服务，请确认双方在同一 Wi-Fi 下且对方已开启「作为被连接端」。';
+      '无法连接，请确认在同一 Wi-Fi 且对方已开启服务，或重新扫码配对';
 
   @override
   String get lanSyncErrorProtocol => '同步通信异常，请重试或重新配对。';
@@ -526,16 +506,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get exportDialogTitle => '导出 Excel 库存明细表';
 
   @override
-  String get exportDialogSubtitle => '导出为标准 .xlsx 表格，第 1 行为纯表头，可直接筛选排序。';
-
-  @override
   String exportScopeCurrentWarehouse(String warehouseName) {
     return '当前仓库（$warehouseName）';
   }
 
   @override
   String exportScopeCurrentWarehouseSubtitle(int skuCount) {
-    return '生成 1 个 Sheet · 共 $skuCount 条规格';
+    return '共 $skuCount 条规格';
   }
 
   @override
@@ -545,7 +522,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String exportScopeAllWarehousesSubtitle(int skuCount) {
-    return '按仓库拆分为独立 Sheet，不混仓合计 · 共 $skuCount 条规格';
+    return '按仓库分表 · 共 $skuCount 条规格';
   }
 
   @override
@@ -610,10 +587,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backupManualSectionTitle => '手动备份与外部恢复';
 
   @override
-  String get backupManualSubtitle =>
-      '生成自包含 .jmbak 备份文件，可在 Windows 与 Android 之间互通恢复。';
-
-  @override
   String get backupNowButton => '立即导出备份 (.jmbak)';
 
   @override
@@ -641,7 +614,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backupRestoringTitle => '正在恢复库存数据…';
 
   @override
-  String get backupRestoringSubtitle => '请勿关闭应用，系统正在安全备份当前数据并热重载数据库。';
+  String get backupRestoringSubtitle => '请勿关闭应用，正在恢复数据…';
 
   @override
   String backupSuccessWindowsSnack(String fileName) {
@@ -660,11 +633,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backupSnapshotsSectionTitle => '本机快照（自动 / 恢复前保护）';
 
   @override
-  String get backupSnapshotsRetentionHint =>
-      '每日首次数据变动自动保留最近 7 份快照；覆盖恢复前自动保留最近 3 份保护快照。';
+  String get backupSnapshotsRetentionHint => '自动保留近 7 份日常快照与 3 份恢复前快照';
 
   @override
-  String get backupSnapshotsEmpty => '暂无本机快照，发生数据变动或恢复操作后将自动生成。';
+  String get backupSnapshotsEmpty => '暂无本机快照';
 
   @override
   String get backupSnapshotKindAuto => '自动快照';
@@ -694,8 +666,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backupCompareDialogTitle => '确认覆盖恢复备份';
 
   @override
-  String get backupCompareDialogWarning =>
-      '恢复操作将使用备份中的全部仓库与库存数据覆盖本机当前数据（不会修改本机设备 ID 与局域网已记住设备）。';
+  String get backupCompareDialogWarning => '恢复将用备份覆盖本机全部仓库与库存数据。';
 
   @override
   String get backupCompareCurrentHeading => '当前本机数据';
@@ -719,13 +690,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backupCompareMovementsLabel => '库存变动记录';
 
   @override
-  String get backupCompareConfirmCheckbox => '我已核对以上数据差异，确认覆盖当前本机库存数据';
+  String get backupCompareConfirmCheckbox => '我已核对差异，确认覆盖本机库存数据';
 
   @override
   String get backupCompareConfirmButton => '确认覆盖恢复';
 
   @override
-  String get backupRestoreSuccessSnack => '恢复成功，已热重载最新库存数据';
+  String get backupRestoreSuccessSnack => '已恢复备份数据';
 
   @override
   String get backupErrorInvalidZip => '所选文件不是有效的 .jmbak 备份压缩包，请检查文件是否完整。';
@@ -793,8 +764,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationDowngradeGuidanceTitle => '如何处理';
 
   @override
-  String get migrationDowngradeGuidanceBody =>
-      '请安装更新版本的JiuMi库存本（Windows 安装包 / 便携包，或 Android 新版 APK）后再重新启动。请勿降级覆盖安装或手动删除本地数据库文件。';
+  String get migrationDowngradeGuidanceBodyWindows =>
+      '请安装更新版本的JiuMi库存本（安装包或便携包）后再启动。请勿降级覆盖或手动删除本地数据库文件。';
+
+  @override
+  String get migrationDowngradeGuidanceBodyAndroid =>
+      '请安装更新版本的JiuMi库存本 APK 后再启动。请勿降级覆盖或手动删除本地数据库文件。';
 
   @override
   String get migrationRecoveryTitle => '数据库升级失败';
@@ -808,15 +783,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get migrationReasonSnapshotFailed =>
-      '升级前自动创建 .jmbak 保护快照失败，为保障数据安全已中止本次迁移，原数据库未被修改。';
+  String get migrationReasonSnapshotFailed => '升级前创建保护快照失败，已中止迁移，原数据库未被修改。';
 
   @override
   String get migrationReasonExecutionFailed => '执行数据库结构升级时发生错误，无法完成迁移。';
 
   @override
-  String get migrationReasonIntegrityFailed =>
-      '升级完成后数据库完整性校验（PRAGMA integrity_check）未通过，已判定本次迁移不可信。';
+  String get migrationReasonIntegrityFailed => '升级完成后数据库完整性校验未通过，已判定本次迁移不可信。';
 
   @override
   String get migrationRollbackRestoredNotice =>
@@ -825,10 +798,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get migrationRollbackFailedNotice =>
       '自动还原原数据库时遇到异常，请务必先导出下方迁移前 .jmbak 快照妥善保存，再联系排查。';
-
-  @override
-  String get migrationSnapshotAbortedNotice =>
-      '本次升级已在迁移前安全中止，原数据库文件未被修改，您的历史库存数据保持原样。';
 
   @override
   String get migrationSnapshotAbortedGuidanceBody =>
@@ -872,9 +841,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aboutPageTitle => '关于JiuMi库存本';
 
   @override
-  String get aboutSubtitle => '离线优先极简服装库存本 · 本机版本与离线升级指引';
-
-  @override
   String get aboutAppVersionLabel => '应用版本';
 
   @override
@@ -913,20 +879,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aboutOfflineUpgradeTitle => '离线升级指引';
 
   @override
-  String get aboutOfflineUpgradeBody =>
-      '• 本版本为纯离线局域网架构，不会发起任何公网更新检查或云端数据请求。\n• 升级前建议先在「设置 → 备份与恢复」中手动导出一份 .jmbak 备份文件留存。\n• Windows 安装版：直接运行新版安装程序覆盖安装，数据目录保留在 %LOCALAPPDATA%\\JiuMi-Inventory 下不会丢失。\n• Windows 便携版：将新版便携包解压覆盖程序文件，并完整保留同级 portable.flag 与 ./data/ 目录。\n• Android 版：直接覆盖安装同签名的新版 APK 即可平滑保留本机私有库存数据。\n• 若新版包含数据库结构升级，启动前会自动在 backups/pre-migration/ 生成迁移前保护快照。';
+  String get aboutOfflineUpgradeBodyWindowsInstalled =>
+      '直接运行新版安装包覆盖即可，数据不会丢失；升级前建议先备份。';
 
   @override
-  String get aboutZeroInternetBadge => '纯离线运行 · 零公网请求';
+  String get aboutOfflineUpgradeBodyWindowsPortable =>
+      '解压新版覆盖程序文件，保留同级 portable.flag 与 data 目录；升级前建议先备份。';
+
+  @override
+  String get aboutOfflineUpgradeBodyAndroid =>
+      '直接覆盖安装新版 APK 即可保留本机数据；升级前建议先备份。';
 
   @override
   String get mobileManageModeButton => '管理';
 
   @override
   String get mobileManageModeDoneButton => '完成';
-
-  @override
-  String get mobileDeleteModeBanner => '删除模式：点击「删款」或「删除」移除货号与规格，每次删除均需二次确认';
 
   @override
   String get mobileDeleteStyleShortButton => '删款';

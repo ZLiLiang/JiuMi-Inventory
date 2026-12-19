@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_merge_engine.dart';
 
@@ -341,6 +342,322 @@ void main() {
         (await serviceB.listWarehouses()).map((w) => w.id).toList(),
         [WarehouseIds.warehouseA],
       );
+    },
+  );
+
+  test(
+    'reordering styles on either device propagates custom sortOrder bidirectionally via LWW',
+    () async {
+      // Seed 3 styles on Device A (newest registered appears first): C, B, A.
+      await serviceA.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: 'S-A',
+        color: '黑色',
+        size: 'M',
+        quantity: 5,
+      );
+      clockA.advance(const Duration(seconds: 10));
+      await serviceA.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: 'S-B',
+        color: '黑色',
+        size: 'M',
+        quantity: 5,
+      );
+      clockA.advance(const Duration(seconds: 10));
+      await serviceA.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: 'S-C',
+        color: '黑色',
+        size: 'M',
+        quantity: 5,
+      );
+
+      // Sync initial order to Device B.
+      await _syncPair(engineA, engineB);
+      expect(
+        (await serviceA.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        ))
+            .map((d) => d.style.itemCode)
+            .toList(),
+        ['S-C', 'S-B', 'S-A'],
+      );
+      expect(
+        (await serviceB.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        ))
+            .map((d) => d.style.itemCode)
+            .toList(),
+        ['S-C', 'S-B', 'S-A'],
+      );
+
+      // Device A drags S-A (index 2) to the top (index 0) -> [S-A, S-C, S-B].
+      clockA.advance(const Duration(minutes: 1));
+      await serviceA.reorderStyles(
+        warehouseId: WarehouseIds.warehouseA,
+        oldIndex: 2,
+        newIndex: 0,
+      );
+      await _syncPair(engineA, engineB);
+
+      expect(
+        (await serviceA.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        ))
+            .map((d) => d.style.itemCode)
+            .toList(),
+        ['S-A', 'S-C', 'S-B'],
+      );
+      expect(
+        (await serviceB.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        ))
+            .map((d) => d.style.itemCode)
+            .toList(),
+        ['S-A', 'S-C', 'S-B'],
+      );
+
+      // Device B drags S-B (index 2) between S-A and S-C (index 1) -> [S-A, S-B, S-C].
+      clockB.advance(const Duration(minutes: 2));
+      await serviceB.reorderStyles(
+        warehouseId: WarehouseIds.warehouseA,
+        oldIndex: 2,
+        newIndex: 1,
+      );
+      await _syncPair(engineB, engineA);
+
+      expect(
+        (await serviceA.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        ))
+            .map((d) => d.style.itemCode)
+            .toList(),
+        ['S-A', 'S-B', 'S-C'],
+      );
+      expect(
+        (await serviceB.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        ))
+            .map((d) => d.style.itemCode)
+            .toList(),
+        ['S-A', 'S-B', 'S-C'],
+      );
+
+      // Repeating sync is idempotent.
+      final repeat = await engineA.mergeIncoming(
+        await engineB.exportSnapshot(),
+      );
+      expect(repeat.receivedCount, 0);
+    },
+  );
+
+  test(
+    'conflict isolation: moving one style on Device A while editing another style note on Device B preserves both changes',
+    () async {
+      // Seed 3 styles on Device A -> [S-C, S-B, S-A], sync to Device B.
+      final styleA = await serviceA.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: 'S-A',
+        color: '黑色',
+        size: 'M',
+        quantity: 5,
+      );
+      clockA.advance(const Duration(seconds: 10));
+      final styleB = await serviceA.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: 'S-B',
+        color: '黑色',
+        size: 'M',
+        quantity: 5,
+        note: '旧备注',
+      );
+      clockA.advance(const Duration(seconds: 10));
+      await serviceA.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: 'S-C',
+        color: '黑色',
+        size: 'M',
+        quantity: 5,
+      );
+      await _syncPair(engineA, engineB);
+
+      // Device B edits S-B's note at T+1m.
+      clockB.advance(const Duration(minutes: 1));
+      await serviceB.updateStyle(
+        styleId: styleB.styleId,
+        note: 'B端更新备注',
+      );
+
+      // Device A later drags S-A (index 2) to the top (index 0) at T+2m.
+      // Because midpoint reorder only updates S-A's row, S-B's updatedAt on A
+      // stays untouched and must NOT clobber B's note edit even though A's
+      // reorder happened later!
+      clockA.advance(const Duration(minutes: 2));
+      await serviceA.reorderStyles(
+        warehouseId: WarehouseIds.warehouseA,
+        oldIndex: 2,
+        newIndex: 0,
+      );
+
+      await _syncPair(engineA, engineB);
+
+      final invA = await serviceA.listWarehouseInventory(
+        warehouseId: WarehouseIds.warehouseA,
+      );
+      final invB = await serviceB.listWarehouseInventory(
+        warehouseId: WarehouseIds.warehouseA,
+      );
+
+      expect(invA.map((d) => d.style.itemCode).toList(), ['S-A', 'S-C', 'S-B']);
+      expect(invB.map((d) => d.style.itemCode).toList(), ['S-A', 'S-C', 'S-B']);
+
+      expect(
+        invA.firstWhere((d) => d.style.id == styleB.styleId).style.note,
+        'B端更新备注',
+      );
+      expect(
+        invB.firstWhere((d) => d.style.id == styleB.styleId).style.note,
+        'B端更新备注',
+      );
+      expect(invA.first.style.id, styleA.styleId);
+      expect(invB.first.style.id, styleA.styleId);
+    },
+  );
+
+  test(
+    'concurrent offline style creations sharing the same sortOrder converge to deterministic order (sortOrder ASC -> createdAt DESC -> natural itemCodeNorm)',
+    () async {
+      // Both devices start with an empty Warehouse A, so each device's first
+      // registered style gets sortOrder = 0, and second gets sortOrder = -1000.
+      // 1) Same sortOrder (0), different createdAt: B-NEW (T+10s) beats A-OLD (T+0).
+      await serviceA.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: 'A-OLD',
+        color: '黑色',
+        size: 'M',
+        quantity: 2,
+      );
+      clockB.advance(const Duration(seconds: 10));
+      await serviceB.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: 'B-NEW',
+        color: '黑色',
+        size: 'M',
+        quantity: 2,
+      );
+
+      // 2) Same sortOrder (-1000) AND identical createdAt (T+30s):
+      // natural itemCodeNorm order puts 'ITEM-2' before 'ITEM-10'.
+      clockA.advance(const Duration(seconds: 30));
+      clockB.advance(const Duration(seconds: 20)); // B is now also at T+30s.
+      await serviceA.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: 'ITEM-10',
+        color: '白色',
+        size: 'L',
+        quantity: 1,
+      );
+      await serviceB.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: 'ITEM-2',
+        color: '白色',
+        size: 'L',
+        quantity: 1,
+      );
+
+      await _syncPair(engineA, engineB);
+
+      final invA = await serviceA.listWarehouseInventory(
+        warehouseId: WarehouseIds.warehouseA,
+      );
+      final invB = await serviceB.listWarehouseInventory(
+        warehouseId: WarehouseIds.warehouseA,
+      );
+
+      // Expected deterministic order:
+      // sortOrder -1000 (same createdAt -> natural itemCodeNorm): ITEM-2, ITEM-10
+      // sortOrder 0 (createdAt DESC): B-NEW, A-OLD
+      const expected = ['ITEM-2', 'ITEM-10', 'B-NEW', 'A-OLD'];
+      expect(invA.map((d) => d.style.itemCode).toList(), expected);
+      expect(invB.map((d) => d.style.itemCode).toList(), expected);
+    },
+  );
+
+  test(
+    'offline duplicate canonical style key preserves metaWinner sortOrder on both devices',
+    () async {
+      // Device A creates 6112 (sortOrder = 0) at T+0.
+      await serviceA.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: '6112',
+        color: '黑色',
+        size: 'M',
+        quantity: 4,
+      );
+
+      // Device B independently creates 7000 (sortOrder = 0) then 6112 (sortOrder = -1000) at T+1m.
+      // Because B's 6112 has newer updatedAt, metaWinner is B's 6112 (sortOrder = -1000),
+      // so merged 6112 must appear before 7000 on both devices.
+      clockB.advance(const Duration(seconds: 30));
+      await serviceB.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: '7000',
+        color: '黑色',
+        size: 'M',
+        quantity: 4,
+      );
+      clockB.advance(const Duration(seconds: 30));
+      await serviceB.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: ' 6112 ',
+        color: '黑色',
+        size: 'M',
+        quantity: 3,
+      );
+
+      await _syncPair(engineA, engineB);
+
+      final invA = await serviceA.listWarehouseInventory(
+        warehouseId: WarehouseIds.warehouseA,
+      );
+      final invB = await serviceB.listWarehouseInventory(
+        warehouseId: WarehouseIds.warehouseA,
+      );
+
+      expect(invA.map((d) => d.style.itemCode).toList(), ['6112', '7000']);
+      expect(invB.map((d) => d.style.itemCode).toList(), ['6112', '7000']);
+      expect(invA.first.style.sortOrder, -1000);
+      expect(invB.first.style.sortOrder, -1000);
+    },
+  );
+
+  test(
+    'SyncStyleDto serializes sortOrder and defaults defensively to 0 when absent in JSON',
+    () {
+      const dto = SyncStyleDto(
+        id: 'style-1',
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: '6112',
+        itemCodeNorm: '6112',
+        note: '备注',
+        sortOrder: -2500,
+        createdAt: 1000,
+        updatedAt: 2000,
+        updatedByDeviceId: 'device-a',
+        deletedAt: null,
+      );
+
+      final json = dto.toJson();
+      expect(json['sortOrder'], -2500);
+
+      final roundTripped = SyncStyleDto.fromJson(json);
+      expect(roundTripped.sortOrder, -2500);
+
+      final jsonWithoutSortOrder = Map<String, dynamic>.from(json)
+        ..remove('sortOrder');
+      final parsedDefault = SyncStyleDto.fromJson(jsonWithoutSortOrder);
+      expect(parsedDefault.sortOrder, 0);
     },
   );
 }

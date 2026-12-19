@@ -259,7 +259,8 @@ void main() {
 
       expect(find.text('RESTORED-ITEM'), findsOneWidget);
       expect(find.text('CURRENT-LIVE-ONLY'), findsNothing);
-      expect(find.text('恢复成功，已热重载最新库存数据'), findsOneWidget);
+      expect(find.text('已恢复备份数据'), findsOneWidget);
+      expect(find.textContaining('热重载'), findsNothing);
 
       // External identity files remain untouched.
       expect(File(layout.deviceJsonPath).readAsStringSync(), deviceJson);
@@ -314,14 +315,17 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('mobile_menu_settings')));
       await tester.pumpAndSettle();
+      expect(find.text('本地 .jmbak 备份与恢复'), findsNothing);
       await tester.tap(find.byKey(const Key('mobile_settings_backup_tile')));
       await _pumpUntil(
         tester,
-        () => find
-            .byKey(const Key('backup_manual_export_button'))
-            .evaluate()
-            .isNotEmpty,
+        () => find.text('暂无本机快照').evaluate().isNotEmpty,
       );
+
+      // Streamlined copy: no manual-section subtitle, concise retention & empty state.
+      expect(find.textContaining('生成自包含'), findsNothing);
+      expect(find.text('自动保留近 7 份日常快照与 3 份恢复前快照'), findsOneWidget);
+      expect(find.text('暂无本机快照'), findsOneWidget);
 
       // Both primary share button and secondary SAF button exist on Android.
       expect(
