@@ -199,15 +199,19 @@ class _BootstrapGateState extends State<_BootstrapGate> {
       clock: session.clock,
       onDataMutated: onDataMutated,
     );
+    final isMobile = widget.targetPlatform == TargetPlatform.android ||
+        widget.targetPlatform == TargetPlatform.iOS;
     if (session.lanSyncService == null && session.syncPeersJsonPath != null) {
-      final isAndroid = widget.targetPlatform == TargetPlatform.android;
+      final fallbackName = switch (widget.targetPlatform) {
+        TargetPlatform.android => l10n.lanSyncDefaultAndroidDeviceName,
+        TargetPlatform.iOS => l10n.lanSyncDefaultIosDeviceName,
+        _ => l10n.lanSyncDefaultWindowsDeviceName,
+      };
       _ownedLanSyncService = LanSyncService(
         db: db,
         deviceId: session.deviceId,
         deviceName: LanSyncService.resolveDefaultDeviceName(
-          fallbackName: isAndroid
-              ? l10n.lanSyncDefaultAndroidDeviceName
-              : l10n.lanSyncDefaultWindowsDeviceName,
+          fallbackName: fallbackName,
         ),
         peerStore: SyncPeerStore(
           filePath: session.syncPeersJsonPath!,
@@ -219,8 +223,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     }
     final resolvedLanSyncService =
         session.lanSyncService ?? _ownedLanSyncService;
-    if (widget.targetPlatform != TargetPlatform.android &&
-        resolvedLanSyncService != null) {
+    if (!isMobile && resolvedLanSyncService != null) {
       unawaited(_autoStartBackgroundHost(resolvedLanSyncService));
     }
     if (session.exportService == null) {
@@ -283,6 +286,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
             return MigrationBlockedScreen(
               error: error,
               isAndroid: widget.targetPlatform == TargetPlatform.android,
+              isIOS: widget.targetPlatform == TargetPlatform.iOS,
               platformIO: widget.platformIO,
             );
           }
@@ -305,7 +309,8 @@ class _BootstrapGateState extends State<_BootstrapGate> {
         final backupRestoreService =
             session.backupRestoreService ?? _ownedBackupRestoreService;
 
-        if (widget.targetPlatform == TargetPlatform.android) {
+        if (widget.targetPlatform == TargetPlatform.android ||
+            widget.targetPlatform == TargetPlatform.iOS) {
           return MobileInventoryScreen(
             key: ValueKey('mobile_session_$_sessionEpoch'),
             inventoryService: _inventoryService!,

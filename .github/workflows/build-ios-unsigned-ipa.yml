@@ -1,0 +1,140 @@
+name: Build iOS Unsigned IPA
+
+on:
+  workflow_dispatch: {}
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios-unsigned-ipa:
+    name: Build & Verify Unsigned iOS IPA
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter 3.50.3
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies and generate localizations
+        run: |
+          flutter pub get
+          flutter gen-l10n
+
+      - name: Resolve version tag and IPA filename
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
+            VERSION_TAG="${GITHUB_REF_NAME}"
+          else
+            SEMVER="$(awk '/^version:/ { split($2, parts, "+"); print parts[1]; exit }' pubspec.yaml)"
+            VERSION_TAG="v${SEMVER}"
+          fi
+          IPA_NAME="JiuMi-Inventory-${VERSION_TAG}-ios-unsigned.ipa"
+          echo "version_tag=${VERSION_TAG}" >> "${GITHUB_OUTPUT}"
+          echo "ipa_name=${IPA_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "Building unsigned IPA: ${IPA_NAME}"
+
+      - name: Build unsigned iOS release app
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          IPA_NAME="${{ steps.meta.outputs.ipa_name }}"
+          rm -rf build/ipa dist
+          mkdir -p build/ipa/Payload dist
+          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/Runner.app
+          (cd build/ipa && zip -qr "${GITHUB_WORKSPACE}/dist/${IPA_NAME}" Payload)
+          shasum -a 256 "dist/${IPA_NAME}" > "dist/${IPA_NAME}.sha256"
+          ls -lh "dist/${IPA_NAME}" "dist/${IPA_NAME}.sha256"
+
+      - name: Verify unsigned IPA structure and Info.plist metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          IPA_PATH="${GITHUB_WORKSPACE}/dist/${{ steps.meta.outputs.ipa_name }}"
+          VERIFY_DIR="$(mktemp -d)"
+          trap 'rm -rf "${VERIFY_DIR}"' EXIT
+
+          unzip -q "${IPA_PATH}" -d "${VERIFY_DIR}"
+          APP_DIR="${VERIFY_DIR}/Payload/Runner.app"
+          PLIST="${APP_DIR}/Info.plist"
+
+          test -d "${APP_DIR}"
+          test -s "${APP_DIR}/Runner"
+          test -f "${PLIST}"
+
+          BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${PLIST}")"
+          DISPLAY_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "${PLIST}")"
+          MIN_OS="$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "${PLIST}")"
+          CAMERA_DESC="$(/usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "${PLIST}")"
+          LAN_DESC="$(/usr/libexec/PlistBuddy -c 'Print :NSLocalNetworkUsageDescription' "${PLIST}")"
+          FILE_SHARING="$(/usr/libexec/PlistBuddy -c 'Print :UIFileSharingEnabled' "${PLIST}")"
+
+          echo "CFBundleIdentifier=${BUNDLE_ID}"
+          echo "CFBundleDisplayName=${DISPLAY_NAME}"
+          echo "MinimumOSVersion=${MIN_OS}"
+          echo "UIFileSharingEnabled=${FILE_SHARING}"
+
+          if [ "${BUNDLE_ID}" != "com.jiumi.inventory" ]; then
+            echo "ERROR: Unexpected CFBundleIdentifier: ${BUNDLE_ID}" >&2
+            exit 1
+          fi
+          if [ "${DISPLAY_NAME}" != "JiuMi库存本" ]; then
+            echo "ERROR: Unexpected CFBundleDisplayName: ${DISPLAY_NAME}" >&2
+            exit 1
+          fi
+          if [ -z "${MIN_OS}" ]; then
+            echo "ERROR: MinimumOSVersion is empty" >&2
+            exit 1
+          fi
+          if [ -z "${CAMERA_DESC}" ]; then
+            echo "ERROR: NSCameraUsageDescription is empty" >&2
+            exit 1
+          fi
+          if [ -z "${LAN_DESC}" ]; then
+            echo "ERROR: NSLocalNetworkUsageDescription is empty" >&2
+            exit 1
+          fi
+          if [ "${FILE_SHARING}" != "false" ]; then
+            echo "ERROR: Expected UIFileSharingEnabled=false, got ${FILE_SHARING}" >&2
+            exit 1
+          fi
+          if [ ! -s "${APP_DIR}/Assets.car" ] && ! compgen -G "${APP_DIR}/AppIcon*.png" > /dev/null; then
+            echo "ERROR: No compiled Assets.car or AppIcon PNG found in Runner.app" >&2
+            exit 1
+          fi
+
+          echo "Unsigned IPA verification passed."
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.ipa_name }}
+          path: |
+            dist/${{ steps.meta.outputs.ipa_name }}
+            dist/${{ steps.meta.outputs.ipa_name }}.sha256
+          retention-days: 30
+
+      - name: Attach unsigned IPA to published GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" \
+            "dist/${{ steps.meta.outputs.ipa_name }}" \
+            "dist/${{ steps.meta.outputs.ipa_name }}.sha256" \
+            --clobber

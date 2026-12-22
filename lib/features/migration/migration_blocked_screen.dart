@@ -17,12 +17,16 @@ class MigrationBlockedScreen extends StatefulWidget {
     super.key,
     required this.error,
     required this.isAndroid,
+    this.isIOS = false,
     this.platformIO = const DartPlatformIO(),
   });
 
   final MigrationBlockedException error;
   final bool isAndroid;
+  final bool isIOS;
   final PlatformIO platformIO;
+
+  bool get isMobile => isAndroid || isIOS;
 
   @override
   State<MigrationBlockedScreen> createState() => _MigrationBlockedScreenState();
@@ -41,7 +45,7 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
       final exportedPath = await MigrationGuard.exportPreMigrationSnapshot(
         snapshotPath: snapshotPath,
         platformIO: widget.platformIO,
-        isAndroid: widget.isAndroid,
+        isAndroid: widget.isMobile,
         dialogTitle: l10n.migrationExportSnapshotDialogTitle,
         shareSubject: l10n.migrationExportSnapshotShareSubject,
       );
@@ -49,7 +53,7 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
       if (exportedPath != null) {
         final fileName = p.basename(exportedPath);
         _showSnackBar(
-          widget.isAndroid
+          widget.isMobile
               ? l10n.migrationExportSnapshotSuccessAndroid(fileName)
               : l10n.migrationExportSnapshotSuccessWindows(fileName),
         );
@@ -124,9 +128,11 @@ class _MigrationBlockedScreenState extends State<MigrationBlockedScreen> {
                       colorScheme: colorScheme,
                       icon: Icons.system_update_alt_outlined,
                       title: l10n.migrationDowngradeGuidanceTitle,
-                      body: widget.isAndroid
-                          ? l10n.migrationDowngradeGuidanceBodyAndroid
-                          : l10n.migrationDowngradeGuidanceBodyWindows,
+                      body: widget.isIOS
+                          ? l10n.migrationDowngradeGuidanceBodyIos
+                          : widget.isAndroid
+                              ? l10n.migrationDowngradeGuidanceBodyAndroid
+                              : l10n.migrationDowngradeGuidanceBodyWindows,
                     )
                   else ...[
                     if (showRollbackBanner) ...[

@@ -91,6 +91,65 @@ void main() {
   );
 
   testWidgets(
+    'dispatches to MobileInventoryScreen when targetPlatformOverride is iOS and does not auto-start LAN host',
+    (tester) async {
+      final db = createInMemoryTestDatabase();
+      addTearDown(db.close);
+
+      await tester.pumpWidget(
+        JiuMiInventoryApp(
+          targetPlatformOverride: TargetPlatform.iOS,
+          sessionFuture: Future.value(
+            AppSession(
+              database: db,
+              storageMode: StorageMode.iosPrivate,
+              deviceId: kTestDeviceId,
+              syncPeersJsonPath: 'virtual/sync_peers.json',
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MobileInventoryScreen), findsOneWidget);
+      expect(find.byType(WindowsInventoryScreen), findsNothing);
+      final mobileScreen = tester.widget<MobileInventoryScreen>(
+        find.byType(MobileInventoryScreen),
+      );
+      expect(mobileScreen.storageMode, StorageMode.iosPrivate);
+      expect(mobileScreen.lanSyncService, isNotNull);
+      expect(mobileScreen.lanSyncService!.isHosting, isFalse);
+      final materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      expect(materialApp.darkTheme, isNotNull);
+    },
+  );
+
+  testWidgets(
+    'shows iOS-specific Chinese error screen when iOS private storage is unavailable',
+    (tester) async {
+      final completer = Completer<AppSession>();
+
+      await tester.pumpWidget(
+        JiuMiInventoryApp(
+          targetPlatformOverride: TargetPlatform.iOS,
+          sessionFuture: completer.future,
+        ),
+      );
+      completer.completeError(
+        const StorageBootstrapException(
+          StorageBootstrapErrorCode.iosStorageUnavailable,
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.text('启动失败'), findsOneWidget);
+      expect(find.textContaining('iOS'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'dispatches to WindowsInventoryScreen when targetPlatformOverride is windows',
     (tester) async {
       final db = createInMemoryTestDatabase();

@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-enum TargetOs { windows, android, unsupported }
+enum TargetOs { windows, android, ios, unsupported }
 
 /// Thin boundary adapter exposing host OS and base storage directories.
 abstract interface class StorageEnvironment {
@@ -17,6 +17,9 @@ abstract interface class StorageEnvironment {
 
   /// Android app-private persistent storage directory.
   Future<String> resolveAndroidAppFilesDir();
+
+  /// iOS app-private persistent storage directory (`ApplicationSupportDirectory`).
+  Future<String> resolveIosAppFilesDir();
 }
 
 class DefaultStorageEnvironment implements StorageEnvironment {
@@ -26,6 +29,7 @@ class DefaultStorageEnvironment implements StorageEnvironment {
   TargetOs get targetOs {
     if (Platform.isWindows) return TargetOs.windows;
     if (Platform.isAndroid) return TargetOs.android;
+    if (Platform.isIOS) return TargetOs.ios;
     return TargetOs.unsupported;
   }
 
@@ -37,6 +41,12 @@ class DefaultStorageEnvironment implements StorageEnvironment {
 
   @override
   Future<String> resolveAndroidAppFilesDir() async {
+    final dir = await getApplicationSupportDirectory();
+    return dir.path;
+  }
+
+  @override
+  Future<String> resolveIosAppFilesDir() async {
     final dir = await getApplicationSupportDirectory();
     return dir.path;
   }

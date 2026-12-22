@@ -7,7 +7,12 @@ import 'package:jiumi_inventory/core/platform/storage_environment.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
-enum StorageMode { windowsInstalled, windowsPortable, androidPrivate }
+enum StorageMode {
+  windowsInstalled,
+  windowsPortable,
+  androidPrivate,
+  iosPrivate,
+}
 
 enum StorageBootstrapErrorCode {
   unsupportedPlatform,
@@ -15,6 +20,7 @@ enum StorageBootstrapErrorCode {
   portableDirNotWritable,
   localAppDataUnavailable,
   androidStorageUnavailable,
+  iosStorageUnavailable,
   layoutDirInitFailed,
 }
 
@@ -138,6 +144,8 @@ class StorageBootstrap {
         return _prepareWindowsLayout();
       case TargetOs.android:
         return _prepareAndroidLayout();
+      case TargetOs.ios:
+        return _prepareIosLayout();
       case TargetOs.unsupported:
         throw const StorageBootstrapException(
           StorageBootstrapErrorCode.unsupportedPlatform,
@@ -202,6 +210,21 @@ class StorageBootstrap {
     final layout = StorageLayout.fromRoot(
       mode: StorageMode.androidPrivate,
       rootDir: androidRoot,
+    );
+    await _ensureLayoutDirectories(layout);
+    return layout;
+  }
+
+  Future<StorageLayout> _prepareIosLayout() async {
+    final iosRoot = await _environment.resolveIosAppFilesDir();
+    if (iosRoot.isEmpty) {
+      throw const StorageBootstrapException(
+        StorageBootstrapErrorCode.iosStorageUnavailable,
+      );
+    }
+    final layout = StorageLayout.fromRoot(
+      mode: StorageMode.iosPrivate,
+      rootDir: iosRoot,
     );
     await _ensureLayoutDirectories(layout);
     return layout;

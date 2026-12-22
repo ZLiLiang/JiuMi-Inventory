@@ -31,6 +31,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get storageModeAndroid => '本机私有存储';
 
   @override
+  String get storageModeIos => '本机私有存储';
+
+  @override
   String warehouseCountLabel(int count) {
     return '已就绪仓库：$count 个';
   }
@@ -278,7 +281,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get bootstrapErrorUnsupportedPlatform =>
-      '当前操作系统不受支持，仅支持 Windows 与 Android。';
+      '当前操作系统不受支持，仅支持 Windows、Android 与 iOS。';
 
   @override
   String bootstrapErrorPortableDirCreateFailed(String path, String detail) {
@@ -297,6 +300,9 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get bootstrapErrorAndroidStorageUnavailable =>
       '无法获取 Android 应用私有存储目录。';
+
+  @override
+  String get bootstrapErrorIosStorageUnavailable => '无法获取 iOS 应用私有存储目录。';
 
   @override
   String bootstrapErrorLayoutDirInitFailed(String path, String detail) {
@@ -498,6 +504,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lanSyncDefaultAndroidDeviceName => 'Android 手机';
+
+  @override
+  String get lanSyncDefaultIosDeviceName => 'iPhone';
 
   @override
   String get lanSyncDefaultWindowsDeviceName => 'Windows 电脑';
@@ -772,6 +781,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '请安装更新版本的JiuMi库存本 APK 后再启动。请勿降级覆盖或手动删除本地数据库文件。';
 
   @override
+  String get migrationDowngradeGuidanceBodyIos =>
+      '请安装更新版本的JiuMi库存本 IPA 后再启动。请勿降级覆盖或手动删除本地数据库文件。';
+
+  @override
   String get migrationRecoveryTitle => '数据库升级失败';
 
   @override
@@ -876,6 +889,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aboutStorageModeAndroidPrivate => 'Android 私有目录';
 
   @override
+  String get aboutStorageModeIosPrivate => 'iOS 私有目录';
+
+  @override
   String get aboutOfflineUpgradeTitle => '离线升级指引';
 
   @override
@@ -889,6 +905,10 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get aboutOfflineUpgradeBodyAndroid =>
       '直接覆盖安装新版 APK 即可保留本机数据；升级前建议先备份。';
+
+  @override
+  String get aboutOfflineUpgradeBodyIos =>
+      '使用同一自签工具覆盖安装新版 IPA 即可保留本机数据；升级前建议先备份。';
 
   @override
   String get mobileManageModeButton => '管理';
