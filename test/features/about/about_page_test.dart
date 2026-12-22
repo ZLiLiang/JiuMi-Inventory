@@ -156,4 +156,49 @@ void main() {
       expect(find.text(kTestDeviceId), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'iOS Settings → About opens AboutPage with iOS 私有目录 metadata and IPA guidance',
+    (tester) async {
+      final db = createInMemoryTestDatabase();
+      addTearDown(db.close);
+
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        JiuMiInventoryApp(
+          targetPlatformOverride: TargetPlatform.iOS,
+          sessionFuture: Future.value(
+            AppSession(
+              database: db,
+              storageMode: StorageMode.iosPrivate,
+              deviceId: kTestDeviceId,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open overflow menu → Settings on iOS.
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('mobile_menu_settings')));
+      await tester.pumpAndSettle();
+
+      // Tap About card.
+      final aboutCard = find.byKey(const Key('mobile_settings_about_card'));
+      expect(aboutCard, findsOneWidget);
+      await tester.tap(aboutCard);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AboutPage), findsOneWidget);
+      expect(find.text(AppBuildInfo.current.formattedVersion), findsOneWidget);
+      expect(find.text('iOS 私有目录'), findsOneWidget);
+      expect(find.textContaining('新版 IPA'), findsOneWidget);
+      expect(find.textContaining('APK'), findsNothing);
+      expect(find.textContaining('portable.flag'), findsNothing);
+      expect(find.text(kTestDeviceId), findsOneWidget);
+    },
+  );
 }

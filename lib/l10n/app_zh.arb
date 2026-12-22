@@ -28,6 +28,10 @@
   "@storageModeAndroid": {
     "description": "Label for Android private storage mode"
   },
+  "storageModeIos": "本机私有存储",
+  "@storageModeIos": {
+    "description": "Label for iOS private storage mode"
+  },
   "warehouseCountLabel": "已就绪仓库：{count} 个",
   "@warehouseCountLabel": {
     "description": "Summary count of initialized warehouses",
@@ -188,7 +192,7 @@
   "backupRestoreSectionTitle": "备份与恢复",
   "aboutSectionTitle": "关于",
   "invalidQuantityError": "请输入大于等于 0 的整数",
-  "bootstrapErrorUnsupportedPlatform": "当前操作系统不受支持，仅支持 Windows 与 Android。",
+  "bootstrapErrorUnsupportedPlatform": "当前操作系统不受支持，仅支持 Windows、Android 与 iOS。",
   "bootstrapErrorPortableDirCreateFailed": "便携模式数据目录无法创建（{path}）：{detail}。请检查目录写入权限。",
   "@bootstrapErrorPortableDirCreateFailed": {
     "placeholders": {
@@ -210,6 +214,7 @@
   },
   "bootstrapErrorLocalAppDataUnavailable": "无法获取 Windows 本地应用数据目录（%LOCALAPPDATA%）。",
   "bootstrapErrorAndroidStorageUnavailable": "无法获取 Android 应用私有存储目录。",
+  "bootstrapErrorIosStorageUnavailable": "无法获取 iOS 应用私有存储目录。",
   "bootstrapErrorLayoutDirInitFailed": "无法初始化数据目录（{path}）：{detail}",
   "@bootstrapErrorLayoutDirInitFailed": {
     "placeholders": {
@@ -357,6 +362,7 @@
   "lanSyncErrorProtocol": "同步通信异常，请重试或重新配对。",
   "lanSyncErrorLocalNetworkUnavailable": "未检测到可用的局域网 IPv4 地址，请检查是否已连接 Wi-Fi 或局域网。",
   "lanSyncDefaultAndroidDeviceName": "Android 手机",
+  "lanSyncDefaultIosDeviceName": "iPhone",
   "lanSyncDefaultWindowsDeviceName": "Windows 电脑",
   "exportDialogTitle": "导出 Excel 库存明细表",
   "exportScopeCurrentWarehouse": "当前仓库（{warehouseName}）",
@@ -526,6 +532,7 @@
   "migrationDowngradeGuidanceTitle": "如何处理",
   "migrationDowngradeGuidanceBodyWindows": "请安装更新版本的JiuMi库存本（安装包或便携包）后再启动。请勿降级覆盖或手动删除本地数据库文件。",
   "migrationDowngradeGuidanceBodyAndroid": "请安装更新版本的JiuMi库存本 APK 后再启动。请勿降级覆盖或手动删除本地数据库文件。",
+  "migrationDowngradeGuidanceBodyIos": "请安装更新版本的JiuMi库存本 IPA 后再启动。请勿降级覆盖或手动删除本地数据库文件。",
   "migrationRecoveryTitle": "数据库升级失败",
   "migrationRecoveryHeadline": "升级本机数据库时发生异常，已禁止继续写入",
   "migrationRecoveryVersionSummary": "升级路径：数据库结构 v{fromVersion} → v{toVersion}",
@@ -594,10 +601,12 @@
   "aboutStorageModeWindowsInstalled": "Windows 安装版",
   "aboutStorageModeWindowsPortable": "Windows 便携版",
   "aboutStorageModeAndroidPrivate": "Android 私有目录",
+  "aboutStorageModeIosPrivate": "iOS 私有目录",
   "aboutOfflineUpgradeTitle": "离线升级指引",
   "aboutOfflineUpgradeBodyWindowsInstalled": "直接运行新版安装包覆盖即可，数据不会丢失；升级前建议先备份。",
   "aboutOfflineUpgradeBodyWindowsPortable": "解压新版覆盖程序文件，保留同级 portable.flag 与 data 目录；升级前建议先备份。",
   "aboutOfflineUpgradeBodyAndroid": "直接覆盖安装新版 APK 即可保留本机数据；升级前建议先备份。",
+  "aboutOfflineUpgradeBodyIos": "使用同一自签工具覆盖安装新版 IPA 即可保留本机数据；升级前建议先备份。",
   "mobileManageModeButton": "管理",
   "mobileManageModeDoneButton": "完成",
   "mobileDeleteStyleShortButton": "删款",

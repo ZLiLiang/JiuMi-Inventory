@@ -17,6 +17,8 @@ extension AppErrorLocalizer on AppLocalizations {
         return storageModePortable;
       case StorageMode.androidPrivate:
         return storageModeAndroid;
+      case StorageMode.iosPrivate:
+        return storageModeIos;
     }
   }
 
@@ -28,6 +30,8 @@ extension AppErrorLocalizer on AppLocalizations {
         return aboutStorageModeWindowsPortable;
       case StorageMode.androidPrivate:
         return aboutStorageModeAndroidPrivate;
+      case StorageMode.iosPrivate:
+        return aboutStorageModeIosPrivate;
     }
   }
 
@@ -39,6 +43,8 @@ extension AppErrorLocalizer on AppLocalizations {
         return aboutOfflineUpgradeBodyWindowsPortable;
       case StorageMode.androidPrivate:
         return aboutOfflineUpgradeBodyAndroid;
+      case StorageMode.iosPrivate:
+        return aboutOfflineUpgradeBodyIos;
     }
   }
 
@@ -76,6 +82,8 @@ extension AppErrorLocalizer on AppLocalizations {
         return bootstrapErrorLocalAppDataUnavailable;
       case StorageBootstrapErrorCode.androidStorageUnavailable:
         return bootstrapErrorAndroidStorageUnavailable;
+      case StorageBootstrapErrorCode.iosStorageUnavailable:
+        return bootstrapErrorIosStorageUnavailable;
       case StorageBootstrapErrorCode.layoutDirInitFailed:
         return bootstrapErrorLayoutDirInitFailed(
           error.path ?? '',
