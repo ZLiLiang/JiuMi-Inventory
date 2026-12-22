@@ -197,6 +197,53 @@ void main() {
     );
 
     test(
+      'iOS mode uses app-private directory, creates layout dirs, and persists device.json',
+      () async {
+        final iosDir = p.join(tempRoot.path, 'ios_app_support');
+        await Directory(iosDir).create(recursive: true);
+
+        final bootstrap = StorageBootstrap(
+          environment: FakeStorageEnvironment(
+            targetOs: TargetOs.ios,
+            iosAppFilesDir: iosDir,
+          ),
+          platformIO: const DartPlatformIO(),
+          clock: clock,
+        );
+
+        final result = await bootstrap.initialize();
+
+        expect(result.layout.mode, StorageMode.iosPrivate);
+        expect(result.layout.rootDir, iosDir);
+        expect(
+          result.layout.databasePath,
+          p.join(iosDir, 'data', 'inventory.sqlite'),
+        );
+        expect(
+          result.layout.deviceJsonPath,
+          p.join(iosDir, 'device.json'),
+        );
+        expect(
+          result.layout.syncPeersJsonPath,
+          p.join(iosDir, 'sync_peers.json'),
+        );
+        expect(await Directory(result.layout.dataDir).exists(), isTrue);
+        expect(await Directory(result.layout.autoBackupsDir).exists(), isTrue);
+        expect(
+          await Directory(result.layout.preRestoreBackupsDir).exists(),
+          isTrue,
+        );
+        expect(
+          await Directory(result.layout.preMigrationBackupsDir).exists(),
+          isTrue,
+        );
+        expect(await Directory(result.layout.exportCacheDir).exists(), isTrue);
+        expect(await Directory(result.layout.backupCacheDir).exists(), isTrue);
+        expect(await File(result.layout.deviceJsonPath).exists(), isTrue);
+      },
+    );
+
+    test(
       'regenerates clean UUID v4 when device.json is corrupted or contains invalid UUID',
       () async {
         final localAppData = p.join(tempRoot.path, 'corrupt_device_json');
@@ -286,6 +333,25 @@ void main() {
               (e) => e.code,
               'code',
               StorageBootstrapErrorCode.androidStorageUnavailable,
+            ),
+          ),
+        );
+
+        final emptyIosDir = StorageBootstrap(
+          environment: FakeStorageEnvironment(
+            targetOs: TargetOs.ios,
+            iosAppFilesDir: '',
+          ),
+          platformIO: const DartPlatformIO(),
+          clock: clock,
+        );
+        await expectLater(
+          emptyIosDir.initialize(),
+          throwsA(
+            isA<StorageBootstrapException>().having(
+              (e) => e.code,
+              'code',
+              StorageBootstrapErrorCode.iosStorageUnavailable,
             ),
           ),
         );

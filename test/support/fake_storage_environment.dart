@@ -6,6 +6,7 @@ class FakeStorageEnvironment implements StorageEnvironment {
     this.executableDirPath,
     this.localAppDataPath,
     this._androidAppFilesDir,
+    this._iosAppFilesDir,
   });
 
   @override
@@ -18,12 +19,22 @@ class FakeStorageEnvironment implements StorageEnvironment {
   final String? localAppDataPath;
 
   final String? _androidAppFilesDir;
+  final String? _iosAppFilesDir;
 
   @override
   Future<String> resolveAndroidAppFilesDir() async {
     final dir = _androidAppFilesDir;
     if (dir == null) {
       throw StateError('androidAppFilesDir not configured in FakeStorageEnvironment');
+    }
+    return dir;
+  }
+
+  @override
+  Future<String> resolveIosAppFilesDir() async {
+    final dir = _iosAppFilesDir;
+    if (dir == null) {
+      throw StateError('iosAppFilesDir not configured in FakeStorageEnvironment');
     }
     return dir;
   }

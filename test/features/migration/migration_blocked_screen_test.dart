@@ -89,6 +89,84 @@ void main() {
   );
 
   testWidgets(
+    'downgrade guard on iOS displays iOS-specific IPA upgrade guidance',
+    (tester) async {
+      final completer = Completer<AppSession>();
+
+      await tester.pumpWidget(
+        JiuMiInventoryApp(
+          targetPlatformOverride: TargetPlatform.iOS,
+          sessionFuture: completer.future,
+        ),
+      );
+      completer.completeError(
+        const MigrationBlockedException(
+          reason: MigrationBlockReason.downgradeUnsupported,
+          databaseSchemaVersion: 5,
+          appSchemaVersion: 1,
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('IPA'), findsOneWidget);
+      expect(find.textContaining('APK'), findsNothing);
+      expect(find.textContaining('安装包或便携包'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'migration recovery page on iOS exports pre-migration .jmbak via OS share sheet',
+    (tester) async {
+      final tempDir = Directory.systemTemp.createTempSync('jiumi_rec_ios_');
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      final snapshotPath = p.join(
+        tempDir.path,
+        'pre_migration_20260601_100000.jmbak',
+      );
+      File(snapshotPath).writeAsBytesSync([0x50, 0x4B, 0x03, 0x04]);
+
+      final fakeIo = FakePlatformIO();
+      final completer = Completer<AppSession>();
+      await tester.pumpWidget(
+        JiuMiInventoryApp(
+          targetPlatformOverride: TargetPlatform.iOS,
+          platformIO: fakeIo,
+          sessionFuture: completer.future,
+        ),
+      );
+      completer.completeError(
+        MigrationBlockedException(
+          reason: MigrationBlockReason.migrationExecutionFailed,
+          databaseSchemaVersion: 1,
+          appSchemaVersion: 2,
+          preMigrationSnapshotPath: snapshotPath,
+          databaseRestored: true,
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const Key('migration_export_snapshot_button')),
+      );
+      await _pumpUntil(tester, () => fakeIo.shareFileCalls.isNotEmpty);
+      await tester.pumpAndSettle();
+
+      expect(fakeIo.shareFileCalls.map((c) => c.path), [snapshotPath]);
+      expect(
+        find.textContaining('pre_migration_20260601_100000.jmbak'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'migration recovery page blocks main UI and exports pre-migration .jmbak on Windows via PlatformIO',
     (tester) async {
       final tempDir = Directory.systemTemp.createTempSync('jiumi_rec_win_');

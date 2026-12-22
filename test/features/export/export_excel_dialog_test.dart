@@ -289,5 +289,57 @@ void main() {
         expect(platformIO.saveDialogCalls.length, 1);
       },
     );
+
+    testWidgets(
+      'iOS overflow menu Export Excel writes to cache and invokes OS share sheet',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await inventoryService.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'I001',
+          color: '白',
+          size: 'L',
+          quantity: 6,
+        );
+
+        await tester.pumpWidget(
+          _wrapWithApp(
+            MobileInventoryScreen(
+              inventoryService: inventoryService,
+              storageMode: StorageMode.iosPrivate,
+              deviceId: kTestDeviceId,
+              exportService: exportService,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('更多操作'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('导出 Excel'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('导出 Excel 库存明细表'), findsOneWidget);
+        await tester.tap(find.widgetWithText(FilledButton, '确认导出'));
+        await tester.pump();
+        await _pumpUntil(
+          tester,
+          () => find.text('用本机应用打开').evaluate().isNotEmpty,
+        );
+        await tester.pumpAndSettle();
+
+        expect(platformIO.shareFileCalls.length, 1);
+        final cachedPath = platformIO.shareFileCalls.single.path;
+        final cachedExists = await tester.runAsync(
+          () => File(cachedPath).exists(),
+        );
+        expect(cachedExists, isTrue);
+        expect(find.textContaining('已生成导出文件'), findsOneWidget);
+      },
+    );
   });
 }

@@ -7,7 +7,12 @@ import 'package:jiumi_inventory/core/platform/storage_environment.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
-enum StorageMode { windowsInstalled, windowsPortable, androidPrivate }
+enum StorageMode {
+  windowsInstalled,
+  windowsPortable,
+  androidPrivate,
+  iosPrivate,
+}
 
 enum StorageBootstrapErrorCode {
   unsupportedPlatform,
@@ -15,6 +20,7 @@ enum StorageBootstrapErrorCode {
   portableDirNotWritable,
   localAppDataUnavailable,
   androidStorageUnavailable,
+  iosStorageUnavailable,
   layoutDirInitFailed,
 }
 
@@ -138,6 +144,8 @@ class StorageBootstrap {
         return _prepareWindowsLayout();
       case TargetOs.android:
         return _prepareAndroidLayout();
+      case TargetOs.ios:
+        return _prepareIosLayout();
       case TargetOs.unsupported:
         throw const StorageBootstrapException(
           StorageBootstrapErrorCode.unsupportedPlatform,
@@ -192,16 +200,30 @@ class StorageBootstrap {
     return layout;
   }
 
-  Future<StorageLayout> _prepareAndroidLayout() async {
-    final androidRoot = await _environment.resolveAndroidAppFilesDir();
-    if (androidRoot.isEmpty) {
-      throw const StorageBootstrapException(
-        StorageBootstrapErrorCode.androidStorageUnavailable,
+  Future<StorageLayout> _prepareAndroidLayout() => _preparePrivateLayout(
+        resolveDir: _environment.resolveAndroidAppFilesDir,
+        unavailableError: StorageBootstrapErrorCode.androidStorageUnavailable,
+        mode: StorageMode.androidPrivate,
       );
+
+  Future<StorageLayout> _prepareIosLayout() => _preparePrivateLayout(
+        resolveDir: _environment.resolveIosAppFilesDir,
+        unavailableError: StorageBootstrapErrorCode.iosStorageUnavailable,
+        mode: StorageMode.iosPrivate,
+      );
+
+  Future<StorageLayout> _preparePrivateLayout({
+    required Future<String> Function() resolveDir,
+    required StorageBootstrapErrorCode unavailableError,
+    required StorageMode mode,
+  }) async {
+    final rootDir = await resolveDir();
+    if (rootDir.isEmpty) {
+      throw StorageBootstrapException(unavailableError);
     }
     final layout = StorageLayout.fromRoot(
-      mode: StorageMode.androidPrivate,
-      rootDir: androidRoot,
+      mode: mode,
+      rootDir: rootDir,
     );
     await _ensureLayoutDirectories(layout);
     return layout;

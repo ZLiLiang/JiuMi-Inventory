@@ -133,6 +133,12 @@ abstract class AppLocalizations {
   /// **'本机私有存储'**
   String get storageModeAndroid;
 
+  /// Label for iOS private storage mode
+  ///
+  /// In zh, this message translates to:
+  /// **'本机私有存储'**
+  String get storageModeIos;
+
   /// Summary count of initialized warehouses
   ///
   /// In zh, this message translates to:
@@ -584,7 +590,7 @@ abstract class AppLocalizations {
   /// No description provided for @bootstrapErrorUnsupportedPlatform.
   ///
   /// In zh, this message translates to:
-  /// **'当前操作系统不受支持，仅支持 Windows 与 Android。'**
+  /// **'当前操作系统不受支持，仅支持 Windows、Android 与 iOS。'**
   String get bootstrapErrorUnsupportedPlatform;
 
   /// No description provided for @bootstrapErrorPortableDirCreateFailed.
@@ -610,6 +616,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'无法获取 Android 应用私有存储目录。'**
   String get bootstrapErrorAndroidStorageUnavailable;
+
+  /// No description provided for @bootstrapErrorIosStorageUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法获取 iOS 应用私有存储目录。'**
+  String get bootstrapErrorIosStorageUnavailable;
 
   /// No description provided for @bootstrapErrorLayoutDirInitFailed.
   ///
@@ -964,6 +976,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'Android 手机'**
   String get lanSyncDefaultAndroidDeviceName;
+
+  /// No description provided for @lanSyncDefaultIosDeviceName.
+  ///
+  /// In zh, this message translates to:
+  /// **'iPhone'**
+  String get lanSyncDefaultIosDeviceName;
 
   /// No description provided for @lanSyncDefaultWindowsDeviceName.
   ///
@@ -1449,6 +1467,12 @@ abstract class AppLocalizations {
   /// **'请安装更新版本的JiuMi库存本 APK 后再启动。请勿降级覆盖或手动删除本地数据库文件。'**
   String get migrationDowngradeGuidanceBodyAndroid;
 
+  /// No description provided for @migrationDowngradeGuidanceBodyIos.
+  ///
+  /// In zh, this message translates to:
+  /// **'请安装更新版本的JiuMi库存本 IPA 后再启动。请勿降级覆盖或手动删除本地数据库文件。'**
+  String get migrationDowngradeGuidanceBodyIos;
+
   /// No description provided for @migrationRecoveryTitle.
   ///
   /// In zh, this message translates to:
@@ -1629,6 +1653,12 @@ abstract class AppLocalizations {
   /// **'Android 私有目录'**
   String get aboutStorageModeAndroidPrivate;
 
+  /// No description provided for @aboutStorageModeIosPrivate.
+  ///
+  /// In zh, this message translates to:
+  /// **'iOS 私有目录'**
+  String get aboutStorageModeIosPrivate;
+
   /// No description provided for @aboutOfflineUpgradeTitle.
   ///
   /// In zh, this message translates to:
@@ -1652,6 +1682,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'直接覆盖安装新版 APK 即可保留本机数据；升级前建议先备份。'**
   String get aboutOfflineUpgradeBodyAndroid;
+
+  /// No description provided for @aboutOfflineUpgradeBodyIos.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用同一自签工具覆盖安装新版 IPA 即可保留本机数据；升级前建议先备份。'**
+  String get aboutOfflineUpgradeBodyIos;
 
   /// No description provided for @mobileManageModeButton.
   ///

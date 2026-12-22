@@ -358,4 +358,59 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'iOS Settings -> Backup & Restore shares manual .jmbak via OS share sheet',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        JiuMiInventoryApp(
+          targetPlatformOverride: TargetPlatform.iOS,
+          sessionFuture: Future.value(
+            AppSession(
+              database: db,
+              storageMode: StorageMode.iosPrivate,
+              deviceId: deviceId,
+              clock: clock,
+              storageLayout: layout,
+              syncPeersJsonPath: layout.syncPeersJsonPath,
+              exportPrefsJsonPath: layout.exportPrefsJsonPath,
+              exportCacheDir: layout.exportCacheDir,
+              platformIO: platformIO,
+              databaseOpener: openTrackedDb,
+            ),
+          ),
+        ),
+      );
+      await _pumpUntil(
+        tester,
+        () => find
+            .byKey(const Key('mobile_more_menu_button'))
+            .evaluate()
+            .isNotEmpty,
+      );
+
+      await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('mobile_menu_settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('mobile_settings_backup_tile')));
+      await _pumpUntil(
+        tester,
+        () => find.text('暂无本机快照').evaluate().isNotEmpty,
+      );
+
+      await tester.tap(find.byKey(const Key('backup_manual_export_button')));
+      await _pumpUntil(tester, () => platformIO.shareFileCalls.isNotEmpty);
+      expect(platformIO.shareFileCalls.length, 1);
+      expect(
+        platformIO.shareFileCalls.single.path.endsWith('.jmbak'),
+        isTrue,
+      );
+    },
+  );
 }

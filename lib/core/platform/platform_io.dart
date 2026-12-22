@@ -187,6 +187,20 @@ class DartPlatformIO implements PlatformIO {
     return savedUri.path;
   }
 
+  /// Determines whether [pickFile] should apply strict [FileType.custom]
+  /// extension filtering.
+  ///
+  /// Both Android SAF and iOS Files picker reject or grey out unregistered
+  /// custom extensions like `.jmbak`, so mobile platforms allow any file and
+  /// let the backup container validator verify the chosen file.
+  static bool shouldUseCustomExtensionFilter({
+    required List<String> allowedExtensions,
+    required bool isAndroid,
+    required bool isIOS,
+  }) {
+    return allowedExtensions.isNotEmpty && !isAndroid && !isIOS;
+  }
+
   @override
   Future<String?> pickFile({
     String? dialogTitle,
@@ -197,11 +211,11 @@ class DartPlatformIO implements PlatformIO {
         (initialDirectory != null && await Directory(initialDirectory).exists())
             ? initialDirectory
             : null;
-    // Android SAF often rejects unregistered custom extensions like `.jmbak`
-    // when filtered via FileType.custom, so allow any file on Android and let
-    // the backup validator verify the container.
-    final useCustomFilter =
-        allowedExtensions.isNotEmpty && !Platform.isAndroid;
+    final useCustomFilter = shouldUseCustomExtensionFilter(
+      allowedExtensions: allowedExtensions,
+      isAndroid: Platform.isAndroid,
+      isIOS: Platform.isIOS,
+    );
     final picked = await FilePicker.pickFile(
       dialogTitle: dialogTitle,
       initialDirectory: effectiveInitialDir,
