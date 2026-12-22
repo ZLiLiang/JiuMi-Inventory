@@ -200,31 +200,30 @@ class StorageBootstrap {
     return layout;
   }
 
-  Future<StorageLayout> _prepareAndroidLayout() async {
-    final androidRoot = await _environment.resolveAndroidAppFilesDir();
-    if (androidRoot.isEmpty) {
-      throw const StorageBootstrapException(
-        StorageBootstrapErrorCode.androidStorageUnavailable,
+  Future<StorageLayout> _prepareAndroidLayout() => _preparePrivateLayout(
+        resolveDir: _environment.resolveAndroidAppFilesDir,
+        unavailableError: StorageBootstrapErrorCode.androidStorageUnavailable,
+        mode: StorageMode.androidPrivate,
       );
-    }
-    final layout = StorageLayout.fromRoot(
-      mode: StorageMode.androidPrivate,
-      rootDir: androidRoot,
-    );
-    await _ensureLayoutDirectories(layout);
-    return layout;
-  }
 
-  Future<StorageLayout> _prepareIosLayout() async {
-    final iosRoot = await _environment.resolveIosAppFilesDir();
-    if (iosRoot.isEmpty) {
-      throw const StorageBootstrapException(
-        StorageBootstrapErrorCode.iosStorageUnavailable,
+  Future<StorageLayout> _prepareIosLayout() => _preparePrivateLayout(
+        resolveDir: _environment.resolveIosAppFilesDir,
+        unavailableError: StorageBootstrapErrorCode.iosStorageUnavailable,
+        mode: StorageMode.iosPrivate,
       );
+
+  Future<StorageLayout> _preparePrivateLayout({
+    required Future<String> Function() resolveDir,
+    required StorageBootstrapErrorCode unavailableError,
+    required StorageMode mode,
+  }) async {
+    final rootDir = await resolveDir();
+    if (rootDir.isEmpty) {
+      throw StorageBootstrapException(unavailableError);
     }
     final layout = StorageLayout.fromRoot(
-      mode: StorageMode.iosPrivate,
-      rootDir: iosRoot,
+      mode: mode,
+      rootDir: rootDir,
     );
     await _ensureLayoutDirectories(layout);
     return layout;

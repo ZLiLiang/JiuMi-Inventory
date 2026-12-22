@@ -137,6 +137,10 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     super.dispose();
   }
 
+  bool get _isMobile =>
+      widget.targetPlatform == TargetPlatform.android ||
+      widget.targetPlatform == TargetPlatform.iOS;
+
   void _ensureServices(AppSession session, AppLocalizations l10n) {
     _lastL10n = l10n;
     if (identical(_boundSession, session)) return;
@@ -199,8 +203,6 @@ class _BootstrapGateState extends State<_BootstrapGate> {
       clock: session.clock,
       onDataMutated: onDataMutated,
     );
-    final isMobile = widget.targetPlatform == TargetPlatform.android ||
-        widget.targetPlatform == TargetPlatform.iOS;
     if (session.lanSyncService == null && session.syncPeersJsonPath != null) {
       final fallbackName = switch (widget.targetPlatform) {
         TargetPlatform.android => l10n.lanSyncDefaultAndroidDeviceName,
@@ -223,7 +225,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     }
     final resolvedLanSyncService =
         session.lanSyncService ?? _ownedLanSyncService;
-    if (!isMobile && resolvedLanSyncService != null) {
+    if (!_isMobile && resolvedLanSyncService != null) {
       unawaited(_autoStartBackgroundHost(resolvedLanSyncService));
     }
     if (session.exportService == null) {
@@ -309,8 +311,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
         final backupRestoreService =
             session.backupRestoreService ?? _ownedBackupRestoreService;
 
-        if (widget.targetPlatform == TargetPlatform.android ||
-            widget.targetPlatform == TargetPlatform.iOS) {
+        if (_isMobile) {
           return MobileInventoryScreen(
             key: ValueKey('mobile_session_$_sessionEpoch'),
             inventoryService: _inventoryService!,
