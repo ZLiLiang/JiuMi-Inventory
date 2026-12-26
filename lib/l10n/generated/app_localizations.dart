@@ -1976,6 +1976,60 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'无法启动更新安装程序，请尝试在浏览器中打开下载页手动安装。'**
   String get updateErrorInstallFailed;
+
+  /// No description provided for @updateUnknownSourcesDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'需要开启「允许安装未知应用」权限'**
+  String get updateUnknownSourcesDialogTitle;
+
+  /// No description provided for @updateUnknownSourcesDialogBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用内覆盖安装已校验的官方 APK 安装包需要系统「允许安装未知应用」权限。开启后返回本应用即可一键继续安装，无需重新下载，本机库存数据将完整保留。'**
+  String get updateUnknownSourcesDialogBody;
+
+  /// No description provided for @updateUnknownSourcesDialogReturnHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'已在系统设置中开启权限？点击下方「继续安装」即可直接安装 v{version}，无需重新下载。'**
+  String updateUnknownSourcesDialogReturnHint(String version);
+
+  /// No description provided for @updateUnknownSourcesPermissionReadyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'已检测到安装权限已开启，点击「继续安装」即可开始覆盖更新 v{version}。'**
+  String updateUnknownSourcesPermissionReadyHint(String version);
+
+  /// No description provided for @updateUnknownSourcesStillDeniedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未开启「允许安装未知应用」权限，请先前往系统设置开启后再继续安装。'**
+  String get updateUnknownSourcesStillDeniedHint;
+
+  /// No description provided for @updateUnknownSourcesOpenSettingsButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'前往系统设置'**
+  String get updateUnknownSourcesOpenSettingsButton;
+
+  /// No description provided for @updateUnknownSourcesReopenSettingsButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新打开设置'**
+  String get updateUnknownSourcesReopenSettingsButton;
+
+  /// No description provided for @updateUnknownSourcesResumeInstallButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续安装'**
+  String get updateUnknownSourcesResumeInstallButton;
+
+  /// No description provided for @updateUnknownSourcesOpenSettingsFailedSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法打开系统权限设置，请手动前往系统设置开启「允许安装未知应用」。'**
+  String get updateUnknownSourcesOpenSettingsFailedSnack;
 }
 
 class _AppLocalizationsDelegate

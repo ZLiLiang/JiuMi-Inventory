@@ -1084,4 +1084,38 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get updateErrorInstallFailed => '无法启动更新安装程序，请尝试在浏览器中打开下载页手动安装。';
+
+  @override
+  String get updateUnknownSourcesDialogTitle => '需要开启「允许安装未知应用」权限';
+
+  @override
+  String get updateUnknownSourcesDialogBody =>
+      '应用内覆盖安装已校验的官方 APK 安装包需要系统「允许安装未知应用」权限。开启后返回本应用即可一键继续安装，无需重新下载，本机库存数据将完整保留。';
+
+  @override
+  String updateUnknownSourcesDialogReturnHint(String version) {
+    return '已在系统设置中开启权限？点击下方「继续安装」即可直接安装 v$version，无需重新下载。';
+  }
+
+  @override
+  String updateUnknownSourcesPermissionReadyHint(String version) {
+    return '已检测到安装权限已开启，点击「继续安装」即可开始覆盖更新 v$version。';
+  }
+
+  @override
+  String get updateUnknownSourcesStillDeniedHint =>
+      '尚未开启「允许安装未知应用」权限，请先前往系统设置开启后再继续安装。';
+
+  @override
+  String get updateUnknownSourcesOpenSettingsButton => '前往系统设置';
+
+  @override
+  String get updateUnknownSourcesReopenSettingsButton => '重新打开设置';
+
+  @override
+  String get updateUnknownSourcesResumeInstallButton => '继续安装';
+
+  @override
+  String get updateUnknownSourcesOpenSettingsFailedSnack =>
+      '无法打开系统权限设置，请手动前往系统设置开启「允许安装未知应用」。';
 }
