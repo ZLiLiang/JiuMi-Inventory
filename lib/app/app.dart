@@ -10,6 +10,7 @@ import 'package:jiumi_inventory/core/platform/platform_io.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/features/migration/migration_blocked_screen.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
+import 'package:jiumi_inventory/features/update/update_progress_overlay.dart';
 import 'package:jiumi_inventory/features/windows_inventory/windows_inventory_screen.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
@@ -18,7 +19,34 @@ import 'package:jiumi_inventory/services/export/export_service.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
+import 'package:jiumi_inventory/services/update/github_release_source.dart';
+import 'package:jiumi_inventory/services/update/update_controller.dart';
+import 'package:jiumi_inventory/services/update/update_platform_installer.dart';
+import 'package:jiumi_inventory/services/update/update_prefs_store.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// Cleanly stops local LAN Sync services and closes the active SQLite/Drift
+/// database before handing off to an external Windows self-updater and exiting
+/// the process, preventing WAL locks and stale open file handles.
+Future<void> performPreExitShutdown({
+  LanSyncService? lanSyncService,
+  AppDatabase? database,
+}) async {
+  if (lanSyncService != null) {
+    try {
+      await lanSyncService.dispose();
+    } catch (_) {
+      // Best-effort LAN Sync shutdown; continue closing SQLite.
+    }
+  }
+  if (database != null) {
+    try {
+      await database.close();
+    } catch (_) {
+      // Best-effort database close before process exit.
+    }
+  }
+}
 
 class AppSession {
   const AppSession({
@@ -34,6 +62,8 @@ class AppSession {
     this.lanSyncService,
     this.exportService,
     this.backupRestoreService,
+    this.updateController,
+    this.updatePlatformInstaller,
     this.databaseOpener,
     this.appBuildInfo = AppBuildInfo.current,
   });
@@ -50,11 +80,13 @@ class AppSession {
   final LanSyncService? lanSyncService;
   final ExportService? exportService;
   final BackupRestoreService? backupRestoreService;
+  final UpdateController? updateController;
+  final UpdatePlatformInstaller? updatePlatformInstaller;
   final Future<AppDatabase> Function(File dbFile)? databaseOpener;
   final AppBuildInfo appBuildInfo;
 }
 
-class JiuMiInventoryApp extends StatelessWidget {
+class JiuMiInventoryApp extends StatefulWidget {
   const JiuMiInventoryApp({
     super.key,
     required this.sessionFuture,
@@ -71,10 +103,34 @@ class JiuMiInventoryApp extends StatelessWidget {
   static const _seedColor = Color(0xFF1F6F5F);
 
   @override
+  State<JiuMiInventoryApp> createState() => _JiuMiInventoryAppState();
+}
+
+class _JiuMiInventoryAppState extends State<JiuMiInventoryApp> {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final ValueNotifier<UpdateController?> _updateControllerNotifier =
+      ValueNotifier<UpdateController?>(null);
+
+  @override
+  void dispose() {
+    _updateControllerNotifier.dispose();
+    super.dispose();
+  }
+
+  void _handleUpdateControllerChanged(UpdateController? controller) {
+    if (_updateControllerNotifier.value == controller) return;
+    _updateControllerNotifier.value = controller;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final resolvedPlatform = targetPlatformOverride ?? defaultTargetPlatform;
+    final resolvedPlatform =
+        widget.targetPlatformOverride ?? defaultTargetPlatform;
+    final isMobile = resolvedPlatform == TargetPlatform.android ||
+        resolvedPlatform == TargetPlatform.iOS;
 
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       locale: const Locale('zh'),
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: const [
@@ -82,25 +138,39 @@ class JiuMiInventoryApp extends StatelessWidget {
         ...GlobalMaterialLocalizations.delegates,
       ],
       onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
-      themeMode: themeMode,
+      themeMode: widget.themeMode,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: _seedColor,
+          seedColor: JiuMiInventoryApp._seedColor,
           brightness: Brightness.light,
         ),
         useMaterial3: true,
       ),
       darkTheme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: _seedColor,
+          seedColor: JiuMiInventoryApp._seedColor,
           brightness: Brightness.dark,
         ),
         useMaterial3: true,
       ),
+      builder: (context, child) {
+        return ValueListenableBuilder<UpdateController?>(
+          valueListenable: _updateControllerNotifier,
+          builder: (context, controller, _) {
+            return UpdateGlobalHost(
+              controller: controller,
+              isMobile: isMobile,
+              navigatorKey: _navigatorKey,
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
+        );
+      },
       home: _BootstrapGate(
-        sessionFuture: sessionFuture,
+        sessionFuture: widget.sessionFuture,
         targetPlatform: resolvedPlatform,
-        platformIO: platformIO,
+        platformIO: widget.platformIO,
+        onUpdateControllerChanged: _handleUpdateControllerChanged,
       ),
     );
   }
@@ -111,11 +181,13 @@ class _BootstrapGate extends StatefulWidget {
     required this.sessionFuture,
     required this.targetPlatform,
     required this.platformIO,
+    required this.onUpdateControllerChanged,
   });
 
   final Future<AppSession> sessionFuture;
   final TargetPlatform targetPlatform;
   final PlatformIO platformIO;
+  final ValueChanged<UpdateController?> onUpdateControllerChanged;
 
   @override
   State<_BootstrapGate> createState() => _BootstrapGateState();
@@ -128,13 +200,25 @@ class _BootstrapGateState extends State<_BootstrapGate> {
   LanSyncService? _ownedLanSyncService;
   ExportService? _ownedExportService;
   BackupRestoreService? _ownedBackupRestoreService;
+  UpdateController? _ownedUpdateController;
+  UpdateController? _publishedUpdateController;
   AppLocalizations? _lastL10n;
   int _sessionEpoch = 0;
 
   @override
   void dispose() {
     _ownedLanSyncService?.dispose();
+    _ownedUpdateController?.dispose();
     super.dispose();
+  }
+
+  void _publishUpdateController(UpdateController? controller) {
+    if (_publishedUpdateController == controller) return;
+    _publishedUpdateController = controller;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.onUpdateControllerChanged(_publishedUpdateController);
+    });
   }
 
   bool get _isMobile =>
@@ -170,6 +254,28 @@ class _BootstrapGateState extends State<_BootstrapGate> {
       _ownedBackupRestoreService = null;
     }
 
+    _ownedUpdateController?.dispose();
+    if (session.updateController == null && session.storageLayout != null) {
+      _ownedUpdateController = UpdateController(
+        releaseSource: GitHubReleaseSource(),
+        prefsStore: UpdatePrefsStore(
+          filePath: session.storageLayout!.updatePrefsJsonPath,
+          platformIO: session.platformIO,
+        ),
+        updatesCacheDir: session.storageLayout!.updatesCacheDir,
+        platformInstaller: session.updatePlatformInstaller ??
+            const DefaultUpdatePlatformInstaller(),
+        storageMode: session.storageMode,
+        onBeforeAppExit: () => performPreExitShutdown(
+          lanSyncService: session.lanSyncService ?? _ownedLanSyncService,
+          database: _activeDatabase,
+        ),
+        appBuildInfo: session.appBuildInfo,
+      );
+    } else {
+      _ownedUpdateController = null;
+    }
+
     _rebuildDbBoundServices(session, l10n);
 
     final resolvedExportService = session.exportService ?? _ownedExportService;
@@ -183,6 +289,13 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     if (resolvedBackupService != null) {
       unawaited(
         resolvedBackupService.cleanupExpiredBackupCache().catchError((_) => 0),
+      );
+    }
+    final resolvedUpdateController =
+        session.updateController ?? _ownedUpdateController;
+    if (resolvedUpdateController != null) {
+      unawaited(
+        resolvedUpdateController.initializeAndAutoCheck().catchError((_) {}),
       );
     }
   }
@@ -310,6 +423,9 @@ class _BootstrapGateState extends State<_BootstrapGate> {
         final exportService = session.exportService ?? _ownedExportService;
         final backupRestoreService =
             session.backupRestoreService ?? _ownedBackupRestoreService;
+        final updateController =
+            session.updateController ?? _ownedUpdateController;
+        _publishUpdateController(updateController);
 
         if (_isMobile) {
           return MobileInventoryScreen(
@@ -323,9 +439,9 @@ class _BootstrapGateState extends State<_BootstrapGate> {
             lanSyncService: lanSyncService,
             exportService: exportService,
             backupRestoreService: backupRestoreService,
+            updateController: updateController,
           );
         }
-
         return WindowsInventoryScreen(
           key: ValueKey('windows_session_$_sessionEpoch'),
           inventoryService: _inventoryService!,
@@ -336,6 +452,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
           lanSyncService: lanSyncService,
           exportService: exportService,
           backupRestoreService: backupRestoreService,
+          updateController: updateController,
         );
       },
     );

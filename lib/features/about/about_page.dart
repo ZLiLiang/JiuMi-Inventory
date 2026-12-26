@@ -2,18 +2,25 @@ import 'package:flutter/services.dart';
 import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/ui/app_toast.dart';
+import 'package:jiumi_inventory/domain/update/semantic_version.dart';
+import 'package:jiumi_inventory/features/update/update_available_dialog.dart';
+import 'package:jiumi_inventory/features/update/update_ready_dialog.dart';
+import 'package:jiumi_inventory/features/update/update_ui_helpers.dart';
+import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
+import 'package:jiumi_inventory/services/update/update_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Shared navigation helper for opening Settings → About on both Windows and
-/// Android.
+/// Shared navigation helper for opening Settings → About on Windows, Android,
+/// and iOS.
 Future<void> openAboutPage({
   required BuildContext context,
   required AppBuildInfo appBuildInfo,
   required int schemaVersion,
   required String deviceId,
   required StorageMode storageMode,
+  UpdateController? updateController,
 }) async {
   await Navigator.of(context).push<void>(
     MaterialPageRoute(
@@ -22,16 +29,17 @@ Future<void> openAboutPage({
         schemaVersion: schemaVersion,
         deviceId: deviceId,
         storageMode: storageMode,
+        updateController: updateController,
       ),
     ),
   );
 }
 
-/// Dual-platform "Settings → About" page (ADR 0003).
+/// Dual-platform "Settings → About" page (ADR 0003 & ADR 0004).
 ///
 /// Displays app version (`v<semver> (<build>)`), SQLite `schema_version`,
-/// one-tap copyable `device_id`, storage mode, and static offline upgrade
-/// guidance with strictly zero public internet requests.
+/// one-tap copyable `device_id`, storage mode, optional release update check
+/// controls, and static offline upgrade guidance.
 class AboutPage extends StatelessWidget {
   const AboutPage({
     super.key,
@@ -39,18 +47,45 @@ class AboutPage extends StatelessWidget {
     required this.schemaVersion,
     required this.deviceId,
     required this.storageMode,
+    this.updateController,
   });
 
   final AppBuildInfo appBuildInfo;
   final int schemaVersion;
   final String deviceId;
   final StorageMode storageMode;
+  final UpdateController? updateController;
 
   Future<void> _copyDeviceId(BuildContext context) async {
     final l10n = AppLocalizations.of(context)!;
     await Clipboard.setData(ClipboardData(text: deviceId));
     if (!context.mounted) return;
     showAppToast(context, l10n.aboutDeviceIdCopiedSnack);
+  }
+
+  Future<void> _handleManualCheck(
+    BuildContext context,
+    UpdateController controller,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    final outcome = await controller.checkForUpdates(manual: true);
+    if (!context.mounted) return;
+    switch (outcome.kind) {
+      case UpdateCheckOutcomeKind.upToDate:
+        showAppToast(context, l10n.updateUpToDateSnack);
+      case UpdateCheckOutcomeKind.updateAvailable:
+        final release = outcome.release;
+        if (release != null) {
+          await showUpdateAvailableDialog(
+            context: context,
+            controller: controller,
+            release: release,
+          );
+        }
+      case UpdateCheckOutcomeKind.error:
+        // Error banner with browser fallback button is rendered inline in the card.
+        break;
+    }
   }
 
   @override
@@ -75,6 +110,16 @@ class AboutPage extends StatelessWidget {
                 _buildBrandCard(l10n, theme, colorScheme),
                 const SizedBox(height: 16),
                 _buildMetadataCard(context, l10n, theme, colorScheme),
+                if (updateController != null) ...[
+                  const SizedBox(height: 16),
+                  _buildUpdateCard(
+                    context,
+                    updateController!,
+                    l10n,
+                    theme,
+                    colorScheme,
+                  ),
+                ],
                 const SizedBox(height: 16),
                 _buildOfflineUpgradeCard(l10n, theme, colorScheme),
               ],
@@ -194,6 +239,364 @@ class AboutPage extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  Future<void> _handleInstallCached(
+    BuildContext context,
+    UpdateController controller,
+  ) {
+    return performUpdateInstall(
+      context: context,
+      controller: controller,
+    );
+  }
+
+  ({
+    String statusSummary,
+    bool highlightStatus,
+    String buttonLabel,
+    VoidCallback? onPrimaryPressed,
+    bool showSpinner,
+    IconData? buttonIcon,
+    bool showSecondaryRecheck,
+    bool showSecondaryCancel,
+  }) _resolveUpdateCardViewModel({
+    required BuildContext context,
+    required UpdateController controller,
+    required AppLocalizations l10n,
+    required bool isIos,
+  }) {
+    final verifiedCached = controller.verifiedCachedPackage;
+    final available = controller.hasUnreadUpdateBadge
+        ? controller.availableRelease
+        : null;
+    final cachedVersion = verifiedCached != null
+        ? SemanticVersion.tryParse(verifiedCached.version)
+        : null;
+    final hasNewerAvailableThanCache = available != null &&
+        (cachedVersion == null || available.version > cachedVersion);
+    final showReadyCacheAsPrimary =
+        verifiedCached != null && !isIos && !hasNewerAvailableThanCache;
+    final progress = controller.downloadProgress;
+
+    switch (controller.status) {
+      case UpdateStatus.checking:
+        return (
+          statusSummary: l10n.updateCurrentVersionSummary(
+            appBuildInfo.formattedVersion,
+          ),
+          highlightStatus: false,
+          buttonLabel: l10n.updateCheckingButton,
+          onPrimaryPressed: null,
+          showSpinner: true,
+          buttonIcon: null,
+          showSecondaryRecheck: false,
+          showSecondaryCancel: false,
+        );
+      case UpdateStatus.verifying:
+        return (
+          statusSummary: l10n.updateVerifyingTitle,
+          highlightStatus: true,
+          buttonLabel: l10n.updateVerifyingButton,
+          onPrimaryPressed: null,
+          showSpinner: true,
+          buttonIcon: null,
+          showSecondaryRecheck: false,
+          showSecondaryCancel: true,
+        );
+      case UpdateStatus.downloading:
+        final ver = controller.downloadingVersion ??
+            available?.version.normalized ??
+            '';
+        final percent = progress?.percent;
+        return (
+          statusSummary: l10n.updateDownloadingTitle(ver),
+          highlightStatus: true,
+          buttonLabel: percent != null
+              ? l10n.updateDownloadingButtonWithPercent(percent)
+              : l10n.updateDownloadingButton,
+          onPrimaryPressed: null,
+          showSpinner: true,
+          buttonIcon: null,
+          showSecondaryRecheck: false,
+          showSecondaryCancel: true,
+        );
+      case UpdateStatus.installing:
+        return (
+          statusSummary: verifiedCached != null
+              ? l10n.updateReadySummary(verifiedCached.version)
+              : l10n.updateCurrentVersionSummary(appBuildInfo.formattedVersion),
+          highlightStatus: verifiedCached != null,
+          buttonLabel: verifiedCached != null
+              ? l10n.updateInstallNowButtonWithVersion(verifiedCached.version)
+              : l10n.updateCheckButton,
+          onPrimaryPressed: null,
+          showSpinner: true,
+          buttonIcon: null,
+          showSecondaryRecheck: false,
+          showSecondaryCancel: false,
+        );
+      case UpdateStatus.idle:
+      case UpdateStatus.available:
+      case UpdateStatus.readyToInstall:
+      case UpdateStatus.error:
+        if (showReadyCacheAsPrimary) {
+          return (
+            statusSummary: l10n.updateReadySummary(verifiedCached.version),
+            highlightStatus: true,
+            buttonLabel: l10n.updateInstallNowButtonWithVersion(
+              verifiedCached.version,
+            ),
+            onPrimaryPressed: () => _handleInstallCached(context, controller),
+            showSpinner: false,
+            buttonIcon: Icons.install_desktop_outlined,
+            showSecondaryRecheck: true,
+            showSecondaryCancel: false,
+          );
+        }
+        if (available != null) {
+          return (
+            statusSummary: l10n.updateAvailableSummary(
+              available.version.normalized,
+            ),
+            highlightStatus: true,
+            buttonLabel: isIos
+                ? l10n.updateOpenDownloadPageButtonWithVersion(
+                    available.version.normalized,
+                  )
+                : l10n.updateActionButtonWithVersion(
+                    available.version.normalized,
+                  ),
+            onPrimaryPressed: () => showUpdateAvailableDialog(
+              context: context,
+              controller: controller,
+              release: available,
+            ),
+            showSpinner: false,
+            buttonIcon: isIos ? Icons.open_in_new : Icons.download_outlined,
+            showSecondaryRecheck: true,
+            showSecondaryCancel: false,
+          );
+        }
+        return (
+          statusSummary: l10n.updateCurrentVersionSummary(
+            appBuildInfo.formattedVersion,
+          ),
+          highlightStatus: false,
+          buttonLabel: l10n.updateCheckButton,
+          onPrimaryPressed: () => _handleManualCheck(context, controller),
+          showSpinner: false,
+          buttonIcon: Icons.refresh,
+          showSecondaryRecheck: false,
+          showSecondaryCancel: false,
+        );
+    }
+  }
+
+  Widget _buildUpdateCard(
+    BuildContext context,
+    UpdateController controller,
+    AppLocalizations l10n,
+    ThemeData theme,
+    ColorScheme colorScheme,
+  ) {
+    final isIos = storageMode == StorageMode.iosPrivate;
+
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final isDownloading = controller.status == UpdateStatus.downloading;
+        final isVerifying = controller.status == UpdateStatus.verifying;
+        final isBusy = controller.status == UpdateStatus.checking ||
+            isDownloading ||
+            isVerifying ||
+            controller.status == UpdateStatus.installing;
+        final error = controller.lastError;
+        final progress = controller.downloadProgress;
+        final vm = _resolveUpdateCardViewModel(
+          context: context,
+          controller: controller,
+          l10n: l10n,
+          isIos: isIos,
+        );
+
+        return _AboutCard(
+          child: Column(
+            key: const Key('about_software_update_card'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.system_update_alt_outlined,
+                          size: 20,
+                          color: colorScheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            l10n.updateCardTitle,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        if (vm.showSecondaryRecheck)
+                          TextButton.icon(
+                            key: const Key('about_recheck_update_button'),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                            ),
+                            onPressed: () =>
+                                _handleManualCheck(context, controller),
+                            icon: const Icon(Icons.refresh, size: 16),
+                            label: Text(l10n.updateRecheckButton),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            vm.statusSummary,
+                            key: const Key('about_update_status_text'),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: vm.highlightStatus
+                                  ? colorScheme.primary
+                                  : colorScheme.onSurfaceVariant,
+                              fontWeight: vm.highlightStatus
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        if (vm.showSecondaryCancel) ...[
+                          TextButton(
+                            key: const Key('about_cancel_download_button'),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: controller.cancelDownload,
+                            child: Text(l10n.updateCancelDownloadButton),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        FilledButton.tonalIcon(
+                          key: const Key('about_check_update_button'),
+                          onPressed: vm.onPrimaryPressed,
+                          icon: vm.showSpinner
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Icon(vm.buttonIcon ?? Icons.refresh, size: 18),
+                          label: Text(vm.buttonLabel),
+                        ),
+                      ],
+                    ),
+                    if (isDownloading || isVerifying) ...[
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: isVerifying ? null : progress?.ratio,
+                          minHeight: 5,
+                        ),
+                      ),
+                      if (isDownloading && progress != null) ...[
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              formatUpdateDownloadProgress(l10n, progress),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            if (progress.percent != null)
+                              Text(
+                                l10n.updateDownloadProgressPercent(
+                                  progress.percent!,
+                                ),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.primary,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                    if (error != null && !isBusy) ...[
+                      const SizedBox(height: 12),
+                      DialogErrorBanner(
+                        key: const Key('about_update_error_banner'),
+                        message: l10n.localizeUpdateError(error),
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: OutlinedButton.icon(
+                          key: const Key('about_open_release_page_button'),
+                          onPressed: () => openReleasePageWithFeedback(
+                            context: context,
+                            controller: controller,
+                          ),
+                          icon: const Icon(Icons.open_in_new, size: 16),
+                          label: Text(l10n.updateOpenInBrowserFallbackButton),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              _buildDivider(colorScheme),
+              SwitchListTile(
+                key: const Key('about_auto_check_switch'),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 4,
+                ),
+                title: Text(
+                  l10n.updateAutoCheckSwitchTitle,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                subtitle: Text(
+                  l10n.updateAutoCheckSwitchSubtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                value: controller.preferences.autoCheckOnStartup,
+                onChanged: (value) => controller.setAutoCheckOnStartup(value),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 

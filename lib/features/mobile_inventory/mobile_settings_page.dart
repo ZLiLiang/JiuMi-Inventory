@@ -10,6 +10,7 @@ import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/backup/backup_restore_service.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:jiumi_inventory/services/update/update_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MobileSettingsPage extends StatefulWidget {
@@ -23,6 +24,7 @@ class MobileSettingsPage extends StatefulWidget {
     this.schemaVersion = AppDatabase.currentSchemaVersion,
     this.onWarehousesChanged,
     this.backupRestoreService,
+    this.updateController,
     this.onBackupRestore,
     this.onAbout,
   });
@@ -35,6 +37,7 @@ class MobileSettingsPage extends StatefulWidget {
   final int schemaVersion;
   final VoidCallback? onWarehousesChanged;
   final BackupRestoreService? backupRestoreService;
+  final UpdateController? updateController;
   final VoidCallback? onBackupRestore;
   final VoidCallback? onAbout;
 
@@ -149,6 +152,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
       schemaVersion: widget.schemaVersion,
       deviceId: widget.deviceId,
       storageMode: widget.storageMode,
+      updateController: widget.updateController,
     );
   }
 
@@ -262,11 +266,32 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                     children: [
                       Row(
                         children: [
-                          Icon(
-                            Icons.inventory_2_outlined,
-                            color: colorScheme.primary,
-                            size: 20,
-                          ),
+                          if (widget.updateController != null)
+                            ListenableBuilder(
+                              listenable: widget.updateController!,
+                              builder: (context, _) {
+                                final showBadge = widget
+                                    .updateController!.hasUnreadUpdateBadge;
+                                return Badge(
+                                  key: showBadge
+                                      ? const Key('mobile_about_update_badge')
+                                      : null,
+                                  isLabelVisible: showBadge,
+                                  smallSize: 8,
+                                  child: Icon(
+                                    Icons.inventory_2_outlined,
+                                    color: colorScheme.primary,
+                                    size: 20,
+                                  ),
+                                );
+                              },
+                            )
+                          else
+                            Icon(
+                              Icons.inventory_2_outlined,
+                              color: colorScheme.primary,
+                              size: 20,
+                            ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(

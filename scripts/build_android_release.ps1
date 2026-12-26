@@ -106,11 +106,12 @@ function Test-MergedManifestAudit {
         }
     }
 
-    # 5. Verify permissions are strictly limited to Phase 1 LAN sync + optional QR camera
+    # 5. Verify permissions are strictly limited to LAN sync, optional QR camera, and in-app APK updates
     $allowedPermissions = @(
         "android.permission.INTERNET",
         "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.CAMERA",
+        "android.permission.REQUEST_INSTALL_PACKAGES",
         "com.jiumi.inventory.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
     )
 
@@ -136,7 +137,8 @@ function Test-MergedManifestAudit {
     $requiredPermissions = @(
         "android.permission.INTERNET",
         "android.permission.ACCESS_NETWORK_STATE",
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.REQUEST_INSTALL_PACKAGES"
     )
     foreach ($req in $requiredPermissions) {
         if ($foundPermissions -notcontains $req) {

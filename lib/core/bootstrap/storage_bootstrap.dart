@@ -59,6 +59,8 @@ class StorageLayout {
     required this.exportPrefsJsonPath,
     required this.exportCacheDir,
     required this.backupCacheDir,
+    required this.updatePrefsJsonPath,
+    required this.updatesCacheDir,
     required this.backupsDir,
     required this.autoBackupsDir,
     required this.preRestoreBackupsDir,
@@ -82,6 +84,8 @@ class StorageLayout {
       exportPrefsJsonPath: p.join(rootDir, 'export_prefs.json'),
       exportCacheDir: p.join(rootDir, 'export_cache'),
       backupCacheDir: p.join(rootDir, 'backup_cache'),
+      updatePrefsJsonPath: p.join(rootDir, 'update_prefs.json'),
+      updatesCacheDir: p.join(rootDir, 'updates'),
       backupsDir: backupsDir,
       autoBackupsDir: p.join(backupsDir, 'auto'),
       preRestoreBackupsDir: p.join(backupsDir, 'pre-restore'),
@@ -98,6 +102,8 @@ class StorageLayout {
   final String exportPrefsJsonPath;
   final String exportCacheDir;
   final String backupCacheDir;
+  final String updatePrefsJsonPath;
+  final String updatesCacheDir;
   final String backupsDir;
   final String autoBackupsDir;
   final String preRestoreBackupsDir;
@@ -235,6 +241,7 @@ class StorageBootstrap {
       layout.dataDir,
       layout.exportCacheDir,
       layout.backupCacheDir,
+      layout.updatesCacheDir,
       layout.backupsDir,
       layout.autoBackupsDir,
       layout.preRestoreBackupsDir,

@@ -1730,6 +1730,330 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已自动同步来自 {deviceName} 的更新'**
   String lanSyncAutoSyncedSnack(String deviceName);
+
+  /// No description provided for @updateCardTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'软件更新'**
+  String get updateCardTitle;
+
+  /// No description provided for @updateCurrentVersionSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前版本：{version}'**
+  String updateCurrentVersionSummary(String version);
+
+  /// No description provided for @updateAvailableSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'发现新版本 v{version}'**
+  String updateAvailableSummary(String version);
+
+  /// No description provided for @updateCheckButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查更新'**
+  String get updateCheckButton;
+
+  /// No description provided for @updateRecheckButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新检查更新'**
+  String get updateRecheckButton;
+
+  /// No description provided for @updateCheckingButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在检查更新...'**
+  String get updateCheckingButton;
+
+  /// No description provided for @updateDownloadingButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载中...'**
+  String get updateDownloadingButton;
+
+  /// No description provided for @updateDownloadingButtonWithPercent.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载中 {percent}%'**
+  String updateDownloadingButtonWithPercent(int percent);
+
+  /// No description provided for @updateVerifyingButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'校验中...'**
+  String get updateVerifyingButton;
+
+  /// No description provided for @updatePrimaryActionButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'立即更新'**
+  String get updatePrimaryActionButton;
+
+  /// No description provided for @updateActionButtonWithVersion.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载新版本 v{version}'**
+  String updateActionButtonWithVersion(String version);
+
+  /// No description provided for @updateOpenDownloadPageButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'前往下载页'**
+  String get updateOpenDownloadPageButton;
+
+  /// No description provided for @updateOpenDownloadPageButtonWithVersion.
+  ///
+  /// In zh, this message translates to:
+  /// **'前往下载页 v{version}'**
+  String updateOpenDownloadPageButtonWithVersion(String version);
+
+  /// No description provided for @updateAutoCheckSwitchTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动时自动检查更新'**
+  String get updateAutoCheckSwitchTitle;
+
+  /// No description provided for @updateAutoCheckSwitchSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'联网检查最新正式版，离线时静默不打扰'**
+  String get updateAutoCheckSwitchSubtitle;
+
+  /// No description provided for @updateDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'发现新版本'**
+  String get updateDialogTitle;
+
+  /// No description provided for @updateDialogVersionTransition.
+  ///
+  /// In zh, this message translates to:
+  /// **'v{current} → v{latest}'**
+  String updateDialogVersionTransition(String current, String latest);
+
+  /// No description provided for @updateDialogPackageSize.
+  ///
+  /// In zh, this message translates to:
+  /// **'安装包大小：{size}'**
+  String updateDialogPackageSize(String size);
+
+  /// No description provided for @updateDialogNotesLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新说明'**
+  String get updateDialogNotesLabel;
+
+  /// No description provided for @updateDialogEmptyNotes.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无更新说明'**
+  String get updateDialogEmptyNotes;
+
+  /// No description provided for @updateDialogLaterButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'稍后再说'**
+  String get updateDialogLaterButton;
+
+  /// No description provided for @updateDialogSkipButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳过此版本'**
+  String get updateDialogSkipButton;
+
+  /// No description provided for @updateUpToDateSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已是最新版本'**
+  String get updateUpToDateSnack;
+
+  /// No description provided for @updateOpenInBrowserFallbackButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'在浏览器中打开下载页'**
+  String get updateOpenInBrowserFallbackButton;
+
+  /// No description provided for @updateErrorNetwork.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查更新失败：网络连接不可用或超时，请稍后重试。'**
+  String get updateErrorNetwork;
+
+  /// No description provided for @updateErrorHttp.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查更新失败：服务器返回异常状态（HTTP {statusCode}）。'**
+  String updateErrorHttp(int statusCode);
+
+  /// No description provided for @updateErrorInvalidResponse.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查更新失败：发布信息格式异常。'**
+  String get updateErrorInvalidResponse;
+
+  /// No description provided for @updateErrorOpenBrowserFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法打开外部浏览器，请手动访问发布页下载。'**
+  String get updateErrorOpenBrowserFailed;
+
+  /// No description provided for @updateDownloadingTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在下载 v{version}'**
+  String updateDownloadingTitle(String version);
+
+  /// No description provided for @updateVerifyingTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在校验安装包完整性...'**
+  String get updateVerifyingTitle;
+
+  /// No description provided for @updateCancelDownloadButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消'**
+  String get updateCancelDownloadButton;
+
+  /// No description provided for @updateRetryDownloadButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'重试'**
+  String get updateRetryDownloadButton;
+
+  /// No description provided for @updateReadyDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载完成，是否立即替换更新'**
+  String get updateReadyDialogTitle;
+
+  /// No description provided for @updateReadyDialogBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'新版本 v{version} 已下载并通过 SHA-256 完整性校验，替换更新将保留您的本地库存数据。'**
+  String updateReadyDialogBody(String version);
+
+  /// No description provided for @updateReadyInstallNowButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'立即替换更新'**
+  String get updateReadyInstallNowButton;
+
+  /// No description provided for @updateReadyInstallLaterButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'稍后安装'**
+  String get updateReadyInstallLaterButton;
+
+  /// No description provided for @updateInstallNowButtonWithVersion.
+  ///
+  /// In zh, this message translates to:
+  /// **'立即安装 v{version}'**
+  String updateInstallNowButtonWithVersion(String version);
+
+  /// No description provided for @updateReadySummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'安装包 v{version} 已就绪'**
+  String updateReadySummary(String version);
+
+  /// No description provided for @updateDownloadProgressDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'{downloaded} / {total}'**
+  String updateDownloadProgressDetail(String downloaded, String total);
+
+  /// No description provided for @updateDownloadProgressPercent.
+  ///
+  /// In zh, this message translates to:
+  /// **'{percent}%'**
+  String updateDownloadProgressPercent(int percent);
+
+  /// No description provided for @updateErrorDownloadCancelled.
+  ///
+  /// In zh, this message translates to:
+  /// **'已取消更新下载，可随时重新下载或前往浏览器下载。'**
+  String get updateErrorDownloadCancelled;
+
+  /// No description provided for @updateErrorChecksumMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'校验失败：发布版本缺少 SHA-256 校验信息，已阻止安装。'**
+  String get updateErrorChecksumMissing;
+
+  /// No description provided for @updateErrorChecksumMismatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'校验失败：安装包 SHA-256 不匹配，已自动删除损坏文件，请重试或前往浏览器下载。'**
+  String get updateErrorChecksumMismatch;
+
+  /// No description provided for @updateErrorStorage.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载失败：无法写入本地更新缓存目录。'**
+  String get updateErrorStorage;
+
+  /// No description provided for @updateErrorInstallFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法启动更新安装程序，请尝试在浏览器中打开下载页手动安装。'**
+  String get updateErrorInstallFailed;
+
+  /// No description provided for @updateUnknownSourcesDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'需要开启「允许安装未知应用」权限'**
+  String get updateUnknownSourcesDialogTitle;
+
+  /// No description provided for @updateUnknownSourcesDialogBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用内覆盖安装已校验的官方 APK 安装包需要系统「允许安装未知应用」权限。开启后返回本应用即可一键继续安装，无需重新下载，本机库存数据将完整保留。'**
+  String get updateUnknownSourcesDialogBody;
+
+  /// No description provided for @updateUnknownSourcesDialogReturnHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'已在系统设置中开启权限？点击下方「继续安装」即可直接安装 v{version}，无需重新下载。'**
+  String updateUnknownSourcesDialogReturnHint(String version);
+
+  /// No description provided for @updateUnknownSourcesPermissionReadyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'已检测到安装权限已开启，点击「继续安装」即可开始覆盖更新 v{version}。'**
+  String updateUnknownSourcesPermissionReadyHint(String version);
+
+  /// No description provided for @updateUnknownSourcesStillDeniedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未开启「允许安装未知应用」权限，请先前往系统设置开启后再继续安装。'**
+  String get updateUnknownSourcesStillDeniedHint;
+
+  /// No description provided for @updateUnknownSourcesOpenSettingsButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'前往系统设置'**
+  String get updateUnknownSourcesOpenSettingsButton;
+
+  /// No description provided for @updateUnknownSourcesReopenSettingsButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新打开设置'**
+  String get updateUnknownSourcesReopenSettingsButton;
+
+  /// No description provided for @updateUnknownSourcesResumeInstallButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续安装'**
+  String get updateUnknownSourcesResumeInstallButton;
+
+  /// No description provided for @updateUnknownSourcesOpenSettingsFailedSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法打开系统权限设置，请手动前往系统设置开启「允许安装未知应用」。'**
+  String get updateUnknownSourcesOpenSettingsFailedSnack;
 }
 
 class _AppLocalizationsDelegate
