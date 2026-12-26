@@ -63,6 +63,9 @@ class _CapturingWindowsInstaller implements UpdatePlatformInstaller {
       const UpdateInstallResult.unsupported();
 
   @override
+  Future<bool> canRequestPackageInstalls() async => false;
+
+  @override
   Future<bool> openUnknownSourcesSettings() async => false;
 }
 

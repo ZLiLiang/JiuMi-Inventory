@@ -74,6 +74,10 @@ abstract interface class UpdatePlatformInstaller {
     required String apkPath,
   });
 
+  /// Checks whether the Android app currently holds permission to install
+  /// packages from unknown sources (`canRequestPackageInstalls`).
+  Future<bool> canRequestPackageInstalls();
+
   /// Opens the Android system "Install unknown apps" settings screen for this
   /// package.
   Future<bool> openUnknownSourcesSettings();
@@ -87,6 +91,7 @@ typedef DetachedProcessStarter = Future<void> Function(
 
 class DefaultUpdatePlatformInstaller implements UpdatePlatformInstaller {
   const DefaultUpdatePlatformInstaller({
+    @visibleForTesting this.isAndroidOverride,
     this.isWindowsOverride,
     this.processStarter,
     this.exitProcess,
@@ -95,6 +100,7 @@ class DefaultUpdatePlatformInstaller implements UpdatePlatformInstaller {
     this.currentPidResolver,
   });
 
+  final bool? isAndroidOverride;
   @visibleForTesting
   final bool? isWindowsOverride;
   @visibleForTesting
@@ -112,6 +118,7 @@ class DefaultUpdatePlatformInstaller implements UpdatePlatformInstaller {
     'com.jiumi.inventory/update_installer',
   );
 
+  bool get _isAndroid => isAndroidOverride ?? Platform.isAndroid;
   bool get _isWindows => isWindowsOverride ?? Platform.isWindows;
 
   @override
@@ -161,7 +168,7 @@ class DefaultUpdatePlatformInstaller implements UpdatePlatformInstaller {
 
   @override
   Future<List<String>> getSupportedAndroidAbis() async {
-    if (!Platform.isAndroid) {
+    if (!_isAndroid) {
       return const <String>[];
     }
     try {
@@ -329,13 +336,53 @@ class DefaultUpdatePlatformInstaller implements UpdatePlatformInstaller {
   Future<UpdateInstallResult> installAndroidApk({
     required String apkPath,
   }) async {
-    // Wired in Ticket #86 (Android FileProvider APK installer & permissions).
-    return const UpdateInstallResult.unsupported();
+    if (!_isAndroid) {
+      return const UpdateInstallResult.unsupported();
+    }
+    try {
+      final outcome = await _channel.invokeMethod<String>(
+        'installApk',
+        {'apkPath': apkPath},
+      );
+      return switch (outcome) {
+        'launched' => const UpdateInstallResult.launched(),
+        'permissionRequired' =>
+          const UpdateInstallResult.needsUnknownSourcesPermission(),
+        'unsupported' => const UpdateInstallResult.unsupported(),
+        _ => UpdateInstallResult.failed(
+            'Unexpected installApk outcome: $outcome',
+          ),
+      };
+    } on MissingPluginException {
+      return const UpdateInstallResult.unsupported();
+    } on PlatformException catch (error) {
+      if (error.code == 'PERMISSION_REQUIRED') {
+        return const UpdateInstallResult.needsUnknownSourcesPermission();
+      }
+      return UpdateInstallResult.failed(error.message ?? error.code);
+    }
+  }
+
+  @override
+  Future<bool> canRequestPackageInstalls() async {
+    if (!_isAndroid) {
+      return false;
+    }
+    try {
+      final granted = await _channel.invokeMethod<bool>(
+        'canRequestPackageInstalls',
+      );
+      return granted ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
   }
 
   @override
   Future<bool> openUnknownSourcesSettings() async {
-    if (!Platform.isAndroid) {
+    if (!_isAndroid) {
       return false;
     }
     try {
