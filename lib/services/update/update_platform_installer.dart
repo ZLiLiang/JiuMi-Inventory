@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:jiumi_inventory/services/update/windows_update_scripts.dart';
+import 'package:path/path.dart' as p;
 
 enum UpdateInstallOutcomeKind {
   launched,
@@ -77,12 +79,40 @@ abstract interface class UpdatePlatformInstaller {
   Future<bool> openUnknownSourcesSettings();
 }
 
+typedef DetachedProcessStarter = Future<void> Function(
+  String executable,
+  List<String> arguments, {
+  ProcessStartMode mode,
+});
+
 class DefaultUpdatePlatformInstaller implements UpdatePlatformInstaller {
-  const DefaultUpdatePlatformInstaller();
+  const DefaultUpdatePlatformInstaller({
+    this.isWindowsOverride,
+    this.processStarter,
+    this.exitProcess,
+    this.executablePathResolver,
+    this.tempDirResolver,
+    this.currentPidResolver,
+  });
+
+  @visibleForTesting
+  final bool? isWindowsOverride;
+  @visibleForTesting
+  final DetachedProcessStarter? processStarter;
+  @visibleForTesting
+  final void Function(int exitCode)? exitProcess;
+  @visibleForTesting
+  final String Function()? executablePathResolver;
+  @visibleForTesting
+  final Directory Function()? tempDirResolver;
+  @visibleForTesting
+  final int Function()? currentPidResolver;
 
   static const MethodChannel _channel = MethodChannel(
     'com.jiumi.inventory/update_installer',
   );
+
+  bool get _isWindows => isWindowsOverride ?? Platform.isWindows;
 
   @override
   Future<bool> openExternalUrl(Uri url) async {
@@ -149,8 +179,43 @@ class DefaultUpdatePlatformInstaller implements UpdatePlatformInstaller {
     required String installerPath,
     Future<void> Function()? onBeforeExit,
   }) async {
-    // Wired in Ticket #85 (Windows overwrite installer & portable updater).
-    return const UpdateInstallResult.unsupported();
+    if (!_isWindows) {
+      return const UpdateInstallResult.unsupported();
+    }
+    final installerFile = File(installerPath);
+    if (!await installerFile.exists()) {
+      return UpdateInstallResult.failed(
+        'Windows installer not found: $installerPath',
+      );
+    }
+
+    final tempDir = tempDirResolver?.call() ?? Directory.systemTemp;
+    final currentPid = currentPidResolver?.call() ?? pid;
+    final appExePath =
+        executablePathResolver?.call() ?? Platform.resolvedExecutable;
+    final stamp = DateTime.now().toUtc().microsecondsSinceEpoch;
+    final scriptPath = p.join(
+      tempDir.path,
+      'jiumi_installed_updater_${currentPid}_$stamp.ps1',
+    );
+    final logPath = p.join(
+      tempDir.path,
+      'jiumi_installed_update_error_${currentPid}_$stamp.log',
+    );
+
+    final scriptContent = WindowsUpdateScripts.buildInstalledUpdaterScript(
+      parentPid: currentPid,
+      setupExePath: installerFile.path,
+      appExePath: appExePath,
+      logFilePath: logPath,
+      scriptFilePath: scriptPath,
+    );
+
+    return _handoffDetachedWindowsScript(
+      scriptPath: scriptPath,
+      scriptContent: scriptContent,
+      onBeforeExit: onBeforeExit,
+    );
   }
 
   @override
@@ -158,8 +223,106 @@ class DefaultUpdatePlatformInstaller implements UpdatePlatformInstaller {
     required String zipPath,
     Future<void> Function()? onBeforeExit,
   }) async {
-    // Wired in Ticket #85 (Windows overwrite installer & portable updater).
-    return const UpdateInstallResult.unsupported();
+    if (!_isWindows) {
+      return const UpdateInstallResult.unsupported();
+    }
+    final zipFile = File(zipPath);
+    if (!await zipFile.exists()) {
+      return UpdateInstallResult.failed(
+        'Windows portable update zip not found: $zipPath',
+      );
+    }
+
+    final tempDir = tempDirResolver?.call() ?? Directory.systemTemp;
+    final currentPid = currentPidResolver?.call() ?? pid;
+    final appExePath =
+        executablePathResolver?.call() ?? Platform.resolvedExecutable;
+    final targetDir = p.dirname(appExePath);
+    final stamp = DateTime.now().toUtc().microsecondsSinceEpoch;
+    final scriptPath = p.join(
+      tempDir.path,
+      'jiumi_portable_updater_${currentPid}_$stamp.ps1',
+    );
+    final stagingDir = p.join(
+      tempDir.path,
+      'jiumi_portable_stage_${currentPid}_$stamp',
+    );
+    final logPath = p.join(
+      tempDir.path,
+      'jiumi_portable_update_error_${currentPid}_$stamp.log',
+    );
+
+    final scriptContent = WindowsUpdateScripts.buildPortableUpdaterScript(
+      parentPid: currentPid,
+      zipPath: zipFile.path,
+      targetDir: targetDir,
+      appExePath: appExePath,
+      stagingDir: stagingDir,
+      logFilePath: logPath,
+      scriptFilePath: scriptPath,
+    );
+
+    return _handoffDetachedWindowsScript(
+      scriptPath: scriptPath,
+      scriptContent: scriptContent,
+      onBeforeExit: onBeforeExit,
+    );
+  }
+
+  Future<UpdateInstallResult> _handoffDetachedWindowsScript({
+    required String scriptPath,
+    required String scriptContent,
+    Future<void> Function()? onBeforeExit,
+  }) async {
+    final scriptFile = File(scriptPath);
+    try {
+      await scriptFile.parent.create(recursive: true);
+      await scriptFile.writeAsBytes(
+        WindowsUpdateScripts.encodeUtf8WithBom(scriptContent),
+        flush: true,
+      );
+    } on FileSystemException catch (error) {
+      return UpdateInstallResult.failed(
+        'Failed to write Windows updater script: ${error.message}',
+      );
+    }
+
+    if (onBeforeExit != null) {
+      await onBeforeExit();
+    }
+
+    final args = WindowsUpdateScripts.buildPowershellArgs(scriptPath);
+    try {
+      final starter = processStarter ?? _defaultStartProcess;
+      await starter(
+        WindowsUpdateScripts.powershellExecutable,
+        args,
+        mode: ProcessStartMode.detached,
+      );
+    } catch (error) {
+      try {
+        if (await scriptFile.exists()) {
+          await scriptFile.delete();
+        }
+      } catch (_) {
+        // Best-effort cleanup of temp script.
+      }
+      return UpdateInstallResult.failed(
+        'Failed to launch Windows updater: $error',
+      );
+    }
+
+    final exitFn = exitProcess ?? exit;
+    exitFn(0);
+    return const UpdateInstallResult.launched();
+  }
+
+  static Future<void> _defaultStartProcess(
+    String executable,
+    List<String> arguments, {
+    ProcessStartMode mode = ProcessStartMode.normal,
+  }) async {
+    await Process.start(executable, arguments, mode: mode);
   }
 
   @override
