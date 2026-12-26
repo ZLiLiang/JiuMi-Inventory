@@ -639,6 +639,10 @@ class UpdateController extends ChangeNotifier {
     return result;
   }
 
+  Future<bool> canRequestPackageInstalls() {
+    return platformInstaller.canRequestPackageInstalls();
+  }
+
   Future<bool> openUnknownSourcesSettings() {
     return platformInstaller.openUnknownSourcesSettings();
   }

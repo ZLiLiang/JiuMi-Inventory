@@ -7,6 +7,7 @@ class FakeUpdatePlatformInstaller implements UpdatePlatformInstaller {
     this.windowsInstallerResult = const UpdateInstallResult.launched(),
     this.windowsPortableResult = const UpdateInstallResult.launched(),
     this.androidInstallResult = const UpdateInstallResult.launched(),
+    this.canRequestPackageInstallsResult = true,
     this.openUnknownSourcesResult = true,
   });
 
@@ -15,12 +16,14 @@ class FakeUpdatePlatformInstaller implements UpdatePlatformInstaller {
   UpdateInstallResult windowsInstallerResult;
   UpdateInstallResult windowsPortableResult;
   UpdateInstallResult androidInstallResult;
+  bool canRequestPackageInstallsResult;
   bool openUnknownSourcesResult;
 
   final List<Uri> openedUrls = <Uri>[];
   final List<String> launchedWindowsInstallers = <String>[];
   final List<String> launchedWindowsPortableZips = <String>[];
   final List<String> installedAndroidApks = <String>[];
+  int canRequestPackageInstallsCalls = 0;
   int openUnknownSourcesSettingsCalls = 0;
 
   @override
@@ -64,6 +67,12 @@ class FakeUpdatePlatformInstaller implements UpdatePlatformInstaller {
   }) async {
     installedAndroidApks.add(apkPath);
     return androidInstallResult;
+  }
+
+  @override
+  Future<bool> canRequestPackageInstalls() async {
+    canRequestPackageInstallsCalls++;
+    return canRequestPackageInstallsResult;
   }
 
   @override

@@ -765,5 +765,28 @@
   "updateErrorChecksumMissing": "校验失败：发布版本缺少 SHA-256 校验信息，已阻止安装。",
   "updateErrorChecksumMismatch": "校验失败：安装包 SHA-256 不匹配，已自动删除损坏文件，请重试或前往浏览器下载。",
   "updateErrorStorage": "下载失败：无法写入本地更新缓存目录。",
-  "updateErrorInstallFailed": "无法启动更新安装程序，请尝试在浏览器中打开下载页手动安装。"
+  "updateErrorInstallFailed": "无法启动更新安装程序，请尝试在浏览器中打开下载页手动安装。",
+  "updateUnknownSourcesDialogTitle": "需要开启「允许安装未知应用」权限",
+  "updateUnknownSourcesDialogBody": "应用内覆盖安装已校验的官方 APK 安装包需要系统「允许安装未知应用」权限。开启后返回本应用即可一键继续安装，无需重新下载，本机库存数据将完整保留。",
+  "updateUnknownSourcesDialogReturnHint": "已在系统设置中开启权限？点击下方「继续安装」即可直接安装 v{version}，无需重新下载。",
+  "@updateUnknownSourcesDialogReturnHint": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateUnknownSourcesPermissionReadyHint": "已检测到安装权限已开启，点击「继续安装」即可开始覆盖更新 v{version}。",
+  "@updateUnknownSourcesPermissionReadyHint": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateUnknownSourcesStillDeniedHint": "尚未开启「允许安装未知应用」权限，请先前往系统设置开启后再继续安装。",
+  "updateUnknownSourcesOpenSettingsButton": "前往系统设置",
+  "updateUnknownSourcesReopenSettingsButton": "重新打开设置",
+  "updateUnknownSourcesResumeInstallButton": "继续安装",
+  "updateUnknownSourcesOpenSettingsFailedSnack": "无法打开系统权限设置，请手动前往系统设置开启「允许安装未知应用」。"
 }

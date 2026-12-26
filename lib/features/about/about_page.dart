@@ -3,11 +3,11 @@ import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/features/update/update_available_dialog.dart';
+import 'package:jiumi_inventory/features/update/update_ready_dialog.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/update/update_controller.dart';
-import 'package:jiumi_inventory/services/update/update_platform_installer.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Shared navigation helper for opening Settings → About on Windows, Android,
@@ -258,18 +258,11 @@ class AboutPage extends StatelessWidget {
   Future<void> _handleInstallCached(
     BuildContext context,
     UpdateController controller,
-  ) async {
-    final l10n = AppLocalizations.of(context)!;
-    final result = await controller.installVerifiedUpdate();
-    if (!context.mounted) return;
-    if (result.kind == UpdateInstallOutcomeKind.failed ||
-        result.kind == UpdateInstallOutcomeKind.unsupported) {
-      showAppToast(
-        context,
-        l10n.updateErrorInstallFailed,
-        isError: true,
-      );
-    }
+  ) {
+    return performUpdateInstall(
+      context: context,
+      controller: controller,
+    );
   }
 
   Widget _buildUpdateCard(
