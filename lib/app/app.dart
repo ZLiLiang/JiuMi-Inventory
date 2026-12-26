@@ -10,6 +10,7 @@ import 'package:jiumi_inventory/core/platform/platform_io.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/features/migration/migration_blocked_screen.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
+import 'package:jiumi_inventory/features/update/update_progress_overlay.dart';
 import 'package:jiumi_inventory/features/windows_inventory/windows_inventory_screen.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
@@ -186,6 +187,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
           filePath: session.storageLayout!.updatePrefsJsonPath,
           platformIO: session.platformIO,
         ),
+        updatesCacheDir: session.storageLayout!.updatesCacheDir,
         platformInstaller: const DefaultUpdatePlatformInstaller(),
         storageMode: session.storageMode,
         appBuildInfo: session.appBuildInfo,
@@ -344,8 +346,9 @@ class _BootstrapGateState extends State<_BootstrapGate> {
         final updateController =
             session.updateController ?? _ownedUpdateController;
 
+        final Widget homeScreen;
         if (_isMobile) {
-          return MobileInventoryScreen(
+          homeScreen = MobileInventoryScreen(
             key: ValueKey('mobile_session_$_sessionEpoch'),
             inventoryService: _inventoryService!,
             storageMode: session.storageMode,
@@ -358,19 +361,25 @@ class _BootstrapGateState extends State<_BootstrapGate> {
             backupRestoreService: backupRestoreService,
             updateController: updateController,
           );
+        } else {
+          homeScreen = WindowsInventoryScreen(
+            key: ValueKey('windows_session_$_sessionEpoch'),
+            inventoryService: _inventoryService!,
+            storageMode: session.storageMode,
+            deviceId: session.deviceId,
+            appBuildInfo: session.appBuildInfo,
+            schemaVersion: _activeDatabase!.schemaVersion,
+            lanSyncService: lanSyncService,
+            exportService: exportService,
+            backupRestoreService: backupRestoreService,
+            updateController: updateController,
+          );
         }
 
-        return WindowsInventoryScreen(
-          key: ValueKey('windows_session_$_sessionEpoch'),
-          inventoryService: _inventoryService!,
-          storageMode: session.storageMode,
-          deviceId: session.deviceId,
-          appBuildInfo: session.appBuildInfo,
-          schemaVersion: _activeDatabase!.schemaVersion,
-          lanSyncService: lanSyncService,
-          exportService: exportService,
-          backupRestoreService: backupRestoreService,
-          updateController: updateController,
+        return UpdateGlobalHost(
+          controller: updateController,
+          isMobile: _isMobile,
+          child: homeScreen,
         );
       },
     );

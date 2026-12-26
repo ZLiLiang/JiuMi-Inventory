@@ -147,9 +147,10 @@ ReleaseAsset? selectMatchingAsset(
         'JiuMi-Inventory-v$semver-windows-x64-portable.zip',
       ],
     StorageMode.androidPrivate => [
-        for (final abi in supportedAndroidAbis)
-          if (abi == 'arm64-v8a' || abi == 'armeabi-v7a')
-            'JiuMi-Inventory-v$semver-android-$abi.apk',
+        if (supportedAndroidAbis.contains('arm64-v8a'))
+          'JiuMi-Inventory-v$semver-android-arm64-v8a.apk',
+        if (supportedAndroidAbis.contains('armeabi-v7a'))
+          'JiuMi-Inventory-v$semver-android-armeabi-v7a.apk',
       ],
     StorageMode.iosPrivate => const <String>[],
   };
@@ -163,3 +164,26 @@ ReleaseAsset? selectMatchingAsset(
   }
   return null;
 }
+
+/// Selects the release checksum manifest (`SHA256SUMS-*.txt`) for [storageMode],
+/// or `null` on iOS / when missing from [release].
+ReleaseAsset? selectChecksumAsset(
+  ReleaseInfo release,
+  StorageMode storageMode,
+) {
+  final expectedName = switch (storageMode) {
+    StorageMode.windowsInstalled || StorageMode.windowsPortable =>
+      'SHA256SUMS-windows.txt',
+    StorageMode.androidPrivate => 'SHA256SUMS-android.txt',
+    StorageMode.iosPrivate => null,
+  };
+  if (expectedName == null) return null;
+
+  for (final asset in release.assets) {
+    if (asset.name == expectedName) {
+      return asset;
+    }
+  }
+  return null;
+}
+
