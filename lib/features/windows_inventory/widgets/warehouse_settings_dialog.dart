@@ -17,6 +17,7 @@ class WarehouseSettingsDialog extends StatefulWidget {
     this.onWarehousesChanged,
     this.onOpenBackupRestore,
     this.onOpenAbout,
+    this.hasUpdateBadge = false,
   });
 
   final InventoryService inventoryService;
@@ -26,6 +27,7 @@ class WarehouseSettingsDialog extends StatefulWidget {
   final VoidCallback? onWarehousesChanged;
   final VoidCallback? onOpenBackupRestore;
   final VoidCallback? onOpenAbout;
+  final bool hasUpdateBadge;
 
   @override
   State<WarehouseSettingsDialog> createState() =>
@@ -244,7 +246,14 @@ class _WarehouseSettingsDialogState extends State<WarehouseSettingsDialog> {
                 clipBehavior: Clip.antiAlias,
                 child: ListTile(
                   key: const Key('windows_settings_about_tile'),
-                  leading: const Icon(Icons.info_outline),
+                  leading: Badge(
+                    key: widget.hasUpdateBadge
+                        ? const Key('windows_about_update_badge')
+                        : null,
+                    isLabelVisible: widget.hasUpdateBadge,
+                    smallSize: 8,
+                    child: const Icon(Icons.info_outline),
+                  ),
                   title: Text(l10n.aboutSectionTitle),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: widget.onOpenAbout,

@@ -14,6 +14,7 @@ import 'package:jiumi_inventory/features/mobile_inventory/widgets/mobile_jiggle_
 import 'package:jiumi_inventory/features/mobile_inventory/widgets/mobile_style_card.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/widgets/warehouse_switcher_sheet.dart';
 import 'package:jiumi_inventory/features/shared/warehouse_actions.dart';
+import 'package:jiumi_inventory/features/update/update_available_dialog.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
@@ -21,6 +22,7 @@ import 'package:jiumi_inventory/services/backup/backup_restore_service.dart';
 import 'package:jiumi_inventory/services/export/export_service.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
+import 'package:jiumi_inventory/services/update/update_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 enum _MobileMoreAction { lanSyncManagement, exportExcel, settings }
@@ -37,6 +39,7 @@ class MobileInventoryScreen extends StatefulWidget {
     this.lanSyncService,
     this.exportService,
     this.backupRestoreService,
+    this.updateController,
     this.onLanSync,
     this.onExportExcel,
     this.onBackupRestore,
@@ -52,6 +55,7 @@ class MobileInventoryScreen extends StatefulWidget {
   final LanSyncService? lanSyncService;
   final ExportService? exportService;
   final BackupRestoreService? backupRestoreService;
+  final UpdateController? updateController;
   final VoidCallback? onLanSync;
   final VoidCallback? onExportExcel;
   final VoidCallback? onBackupRestore;
@@ -78,6 +82,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
   bool _isQuickSyncing = false;
   bool _isSyncInFlight = false;
   DateTime? _lastAutoSyncAt;
+  bool _isShowingUpdateDialog = false;
 
   void _toggleManageMode() {
     setState(() {
@@ -89,14 +94,62 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.updateController?.addListener(_handleUpdateControllerChanged);
+    _schedulePendingUpdatePrompt();
     _loadInitial();
   }
 
   @override
+  void didUpdateWidget(covariant MobileInventoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.updateController != widget.updateController) {
+      oldWidget.updateController?.removeListener(_handleUpdateControllerChanged);
+      widget.updateController?.addListener(_handleUpdateControllerChanged);
+      _schedulePendingUpdatePrompt();
+    }
+  }
+
+  @override
   void dispose() {
+    widget.updateController?.removeListener(_handleUpdateControllerChanged);
     WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _handleUpdateControllerChanged() {
+    if (!mounted) return;
+    setState(() {});
+    _schedulePendingUpdatePrompt();
+  }
+
+  void _schedulePendingUpdatePrompt() {
+    final controller = widget.updateController;
+    final pending = controller?.pendingPromptRelease;
+    if (controller == null || pending == null || _isShowingUpdateDialog) {
+      return;
+    }
+    _isShowingUpdateDialog = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _isShowingUpdateDialog = false;
+        return;
+      }
+      final currentPending = controller.pendingPromptRelease;
+      if (currentPending == null) {
+        _isShowingUpdateDialog = false;
+        return;
+      }
+      try {
+        await showUpdateAvailableDialog(
+          context: context,
+          controller: controller,
+          release: currentPending,
+        );
+      } finally {
+        _isShowingUpdateDialog = false;
+      }
+    });
   }
 
   @override
@@ -544,6 +597,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
             changed = true;
           },
           backupRestoreService: widget.backupRestoreService,
+          updateController: widget.updateController,
           onBackupRestore: widget.onBackupRestore,
           onAbout: widget.onAbout,
         ),
@@ -713,7 +767,17 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                     PopupMenuButton<_MobileMoreAction>(
                       key: const Key('mobile_more_menu_button'),
                       tooltip: l10n.moreActionsTooltip,
-                      icon: const Icon(Icons.more_vert),
+                      icon: Badge(
+                        key: (widget.updateController?.hasUnreadUpdateBadge ??
+                                false)
+                            ? const Key('mobile_more_update_badge')
+                            : null,
+                        isLabelVisible:
+                            widget.updateController?.hasUnreadUpdateBadge ??
+                                false,
+                        smallSize: 8,
+                        child: const Icon(Icons.more_vert),
+                      ),
                       constraints: const BoxConstraints(
                         minWidth: 48,
                         minHeight: 48,
@@ -756,7 +820,21 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                           value: _MobileMoreAction.settings,
                           child: Row(
                             children: [
-                              const Icon(Icons.settings_outlined, size: 18),
+                              Badge(
+                                key: (widget.updateController
+                                            ?.hasUnreadUpdateBadge ??
+                                        false)
+                                    ? const Key('mobile_settings_update_badge')
+                                    : null,
+                                isLabelVisible: widget.updateController
+                                        ?.hasUnreadUpdateBadge ??
+                                    false,
+                                smallSize: 8,
+                                child: const Icon(
+                                  Icons.settings_outlined,
+                                  size: 18,
+                                ),
+                              ),
                               const SizedBox(width: 10),
                               Text(l10n.settingsButton),
                             ],
