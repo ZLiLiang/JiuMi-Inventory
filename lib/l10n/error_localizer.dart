@@ -4,6 +4,7 @@ import 'package:jiumi_inventory/domain/backup/backup_exceptions.dart';
 import 'package:jiumi_inventory/domain/export/export_exceptions.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_exceptions.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
+import 'package:jiumi_inventory/domain/update/update_exceptions.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 
 /// Maps typed [StorageBootstrapException], [InventoryException], and
@@ -221,6 +222,32 @@ extension AppErrorLocalizer on AppLocalizations {
         return backupErrorCreateFailed;
       case BackupErrorCode.databaseUnavailable:
         return backupErrorDatabaseUnavailable;
+    }
+  }
+
+  String localizeUpdateError(Object error) {
+    if (error is! UpdateException) {
+      return updateErrorNetwork;
+    }
+    switch (error.code) {
+      case UpdateErrorCode.networkError:
+        return updateErrorNetwork;
+      case UpdateErrorCode.httpError:
+        return updateErrorHttp(error.statusCode ?? 0);
+      case UpdateErrorCode.invalidResponse:
+        return updateErrorInvalidResponse;
+      case UpdateErrorCode.openBrowserFailed:
+        return updateErrorOpenBrowserFailed;
+      case UpdateErrorCode.downloadCancelled:
+        return updateErrorDownloadCancelled;
+      case UpdateErrorCode.checksumMissing:
+        return updateErrorChecksumMissing;
+      case UpdateErrorCode.checksumMismatch:
+        return updateErrorChecksumMismatch;
+      case UpdateErrorCode.storageError:
+        return updateErrorStorage;
+      case UpdateErrorCode.installFailed:
+        return updateErrorInstallFailed;
     }
   }
 }

@@ -934,4 +934,202 @@ class AppLocalizationsZh extends AppLocalizations {
   String lanSyncAutoSyncedSnack(String deviceName) {
     return '已自动同步来自 $deviceName 的更新';
   }
+
+  @override
+  String get updateCardTitle => '软件更新';
+
+  @override
+  String updateCurrentVersionSummary(String version) {
+    return '当前版本：$version';
+  }
+
+  @override
+  String updateAvailableSummary(String version) {
+    return '发现新版本 v$version';
+  }
+
+  @override
+  String get updateCheckButton => '检查更新';
+
+  @override
+  String get updateRecheckButton => '重新检查更新';
+
+  @override
+  String get updateCheckingButton => '正在检查更新...';
+
+  @override
+  String get updateDownloadingButton => '下载中...';
+
+  @override
+  String updateDownloadingButtonWithPercent(int percent) {
+    return '下载中 $percent%';
+  }
+
+  @override
+  String get updateVerifyingButton => '校验中...';
+
+  @override
+  String get updatePrimaryActionButton => '立即更新';
+
+  @override
+  String updateActionButtonWithVersion(String version) {
+    return '下载新版本 v$version';
+  }
+
+  @override
+  String get updateOpenDownloadPageButton => '前往下载页';
+
+  @override
+  String updateOpenDownloadPageButtonWithVersion(String version) {
+    return '前往下载页 v$version';
+  }
+
+  @override
+  String get updateAutoCheckSwitchTitle => '启动时自动检查更新';
+
+  @override
+  String get updateAutoCheckSwitchSubtitle => '联网检查最新正式版，离线时静默不打扰';
+
+  @override
+  String get updateDialogTitle => '发现新版本';
+
+  @override
+  String updateDialogVersionTransition(String current, String latest) {
+    return 'v$current → v$latest';
+  }
+
+  @override
+  String updateDialogPackageSize(String size) {
+    return '安装包大小：$size';
+  }
+
+  @override
+  String get updateDialogNotesLabel => '更新说明';
+
+  @override
+  String get updateDialogEmptyNotes => '暂无更新说明';
+
+  @override
+  String get updateDialogLaterButton => '稍后再说';
+
+  @override
+  String get updateDialogSkipButton => '跳过此版本';
+
+  @override
+  String get updateUpToDateSnack => '已是最新版本';
+
+  @override
+  String get updateOpenInBrowserFallbackButton => '在浏览器中打开下载页';
+
+  @override
+  String get updateErrorNetwork => '检查更新失败：网络连接不可用或超时，请稍后重试。';
+
+  @override
+  String updateErrorHttp(int statusCode) {
+    return '检查更新失败：服务器返回异常状态（HTTP $statusCode）。';
+  }
+
+  @override
+  String get updateErrorInvalidResponse => '检查更新失败：发布信息格式异常。';
+
+  @override
+  String get updateErrorOpenBrowserFailed => '无法打开外部浏览器，请手动访问发布页下载。';
+
+  @override
+  String updateDownloadingTitle(String version) {
+    return '正在下载 v$version';
+  }
+
+  @override
+  String get updateVerifyingTitle => '正在校验安装包完整性...';
+
+  @override
+  String get updateCancelDownloadButton => '取消';
+
+  @override
+  String get updateRetryDownloadButton => '重试';
+
+  @override
+  String get updateReadyDialogTitle => '下载完成，是否立即替换更新';
+
+  @override
+  String updateReadyDialogBody(String version) {
+    return '新版本 v$version 已下载并通过 SHA-256 完整性校验，替换更新将保留您的本地库存数据。';
+  }
+
+  @override
+  String get updateReadyInstallNowButton => '立即替换更新';
+
+  @override
+  String get updateReadyInstallLaterButton => '稍后安装';
+
+  @override
+  String updateInstallNowButtonWithVersion(String version) {
+    return '立即安装 v$version';
+  }
+
+  @override
+  String updateReadySummary(String version) {
+    return '安装包 v$version 已就绪';
+  }
+
+  @override
+  String updateDownloadProgressDetail(String downloaded, String total) {
+    return '$downloaded / $total';
+  }
+
+  @override
+  String updateDownloadProgressPercent(int percent) {
+    return '$percent%';
+  }
+
+  @override
+  String get updateErrorDownloadCancelled => '已取消更新下载，可随时重新下载或前往浏览器下载。';
+
+  @override
+  String get updateErrorChecksumMissing => '校验失败：发布版本缺少 SHA-256 校验信息，已阻止安装。';
+
+  @override
+  String get updateErrorChecksumMismatch =>
+      '校验失败：安装包 SHA-256 不匹配，已自动删除损坏文件，请重试或前往浏览器下载。';
+
+  @override
+  String get updateErrorStorage => '下载失败：无法写入本地更新缓存目录。';
+
+  @override
+  String get updateErrorInstallFailed => '无法启动更新安装程序，请尝试在浏览器中打开下载页手动安装。';
+
+  @override
+  String get updateUnknownSourcesDialogTitle => '需要开启「允许安装未知应用」权限';
+
+  @override
+  String get updateUnknownSourcesDialogBody =>
+      '应用内覆盖安装已校验的官方 APK 安装包需要系统「允许安装未知应用」权限。开启后返回本应用即可一键继续安装，无需重新下载，本机库存数据将完整保留。';
+
+  @override
+  String updateUnknownSourcesDialogReturnHint(String version) {
+    return '已在系统设置中开启权限？点击下方「继续安装」即可直接安装 v$version，无需重新下载。';
+  }
+
+  @override
+  String updateUnknownSourcesPermissionReadyHint(String version) {
+    return '已检测到安装权限已开启，点击「继续安装」即可开始覆盖更新 v$version。';
+  }
+
+  @override
+  String get updateUnknownSourcesStillDeniedHint =>
+      '尚未开启「允许安装未知应用」权限，请先前往系统设置开启后再继续安装。';
+
+  @override
+  String get updateUnknownSourcesOpenSettingsButton => '前往系统设置';
+
+  @override
+  String get updateUnknownSourcesReopenSettingsButton => '重新打开设置';
+
+  @override
+  String get updateUnknownSourcesResumeInstallButton => '继续安装';
+
+  @override
+  String get updateUnknownSourcesOpenSettingsFailedSnack =>
+      '无法打开系统权限设置，请手动前往系统设置开启「允许安装未知应用」。';
 }

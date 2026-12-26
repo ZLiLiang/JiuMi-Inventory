@@ -627,5 +627,177 @@
         "type": "String"
       }
     }
-  }
+  },
+  "updateCardTitle": "软件更新",
+  "updateCurrentVersionSummary": "当前版本：{version}",
+  "@updateCurrentVersionSummary": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateAvailableSummary": "发现新版本 v{version}",
+  "@updateAvailableSummary": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateCheckButton": "检查更新",
+  "updateRecheckButton": "重新检查更新",
+  "updateCheckingButton": "正在检查更新...",
+  "updateDownloadingButton": "下载中...",
+  "updateDownloadingButtonWithPercent": "下载中 {percent}%",
+  "@updateDownloadingButtonWithPercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "updateVerifyingButton": "校验中...",
+  "updatePrimaryActionButton": "立即更新",
+  "updateActionButtonWithVersion": "下载新版本 v{version}",
+  "@updateActionButtonWithVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateOpenDownloadPageButton": "前往下载页",
+  "updateOpenDownloadPageButtonWithVersion": "前往下载页 v{version}",
+  "@updateOpenDownloadPageButtonWithVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateAutoCheckSwitchTitle": "启动时自动检查更新",
+  "updateAutoCheckSwitchSubtitle": "联网检查最新正式版，离线时静默不打扰",
+  "updateDialogTitle": "发现新版本",
+  "updateDialogVersionTransition": "v{current} → v{latest}",
+  "@updateDialogVersionTransition": {
+    "placeholders": {
+      "current": {
+        "type": "String"
+      },
+      "latest": {
+        "type": "String"
+      }
+    }
+  },
+  "updateDialogPackageSize": "安装包大小：{size}",
+  "@updateDialogPackageSize": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "updateDialogNotesLabel": "更新说明",
+  "updateDialogEmptyNotes": "暂无更新说明",
+  "updateDialogLaterButton": "稍后再说",
+  "updateDialogSkipButton": "跳过此版本",
+  "updateUpToDateSnack": "已是最新版本",
+  "updateOpenInBrowserFallbackButton": "在浏览器中打开下载页",
+  "updateErrorNetwork": "检查更新失败：网络连接不可用或超时，请稍后重试。",
+  "updateErrorHttp": "检查更新失败：服务器返回异常状态（HTTP {statusCode}）。",
+  "@updateErrorHttp": {
+    "placeholders": {
+      "statusCode": {
+        "type": "int"
+      }
+    }
+  },
+  "updateErrorInvalidResponse": "检查更新失败：发布信息格式异常。",
+  "updateErrorOpenBrowserFailed": "无法打开外部浏览器，请手动访问发布页下载。",
+  "updateDownloadingTitle": "正在下载 v{version}",
+  "@updateDownloadingTitle": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateVerifyingTitle": "正在校验安装包完整性...",
+  "updateCancelDownloadButton": "取消",
+  "updateRetryDownloadButton": "重试",
+  "updateReadyDialogTitle": "下载完成，是否立即替换更新",
+  "updateReadyDialogBody": "新版本 v{version} 已下载并通过 SHA-256 完整性校验，替换更新将保留您的本地库存数据。",
+  "@updateReadyDialogBody": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateReadyInstallNowButton": "立即替换更新",
+  "updateReadyInstallLaterButton": "稍后安装",
+  "updateInstallNowButtonWithVersion": "立即安装 v{version}",
+  "@updateInstallNowButtonWithVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateReadySummary": "安装包 v{version} 已就绪",
+  "@updateReadySummary": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateDownloadProgressDetail": "{downloaded} / {total}",
+  "@updateDownloadProgressDetail": {
+    "placeholders": {
+      "downloaded": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "updateDownloadProgressPercent": "{percent}%",
+  "@updateDownloadProgressPercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "updateErrorDownloadCancelled": "已取消更新下载，可随时重新下载或前往浏览器下载。",
+  "updateErrorChecksumMissing": "校验失败：发布版本缺少 SHA-256 校验信息，已阻止安装。",
+  "updateErrorChecksumMismatch": "校验失败：安装包 SHA-256 不匹配，已自动删除损坏文件，请重试或前往浏览器下载。",
+  "updateErrorStorage": "下载失败：无法写入本地更新缓存目录。",
+  "updateErrorInstallFailed": "无法启动更新安装程序，请尝试在浏览器中打开下载页手动安装。",
+  "updateUnknownSourcesDialogTitle": "需要开启「允许安装未知应用」权限",
+  "updateUnknownSourcesDialogBody": "应用内覆盖安装已校验的官方 APK 安装包需要系统「允许安装未知应用」权限。开启后返回本应用即可一键继续安装，无需重新下载，本机库存数据将完整保留。",
+  "updateUnknownSourcesDialogReturnHint": "已在系统设置中开启权限？点击下方「继续安装」即可直接安装 v{version}，无需重新下载。",
+  "@updateUnknownSourcesDialogReturnHint": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateUnknownSourcesPermissionReadyHint": "已检测到安装权限已开启，点击「继续安装」即可开始覆盖更新 v{version}。",
+  "@updateUnknownSourcesPermissionReadyHint": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateUnknownSourcesStillDeniedHint": "尚未开启「允许安装未知应用」权限，请先前往系统设置开启后再继续安装。",
+  "updateUnknownSourcesOpenSettingsButton": "前往系统设置",
+  "updateUnknownSourcesReopenSettingsButton": "重新打开设置",
+  "updateUnknownSourcesResumeInstallButton": "继续安装",
+  "updateUnknownSourcesOpenSettingsFailedSnack": "无法打开系统权限设置，请手动前往系统设置开启「允许安装未知应用」。"
 }

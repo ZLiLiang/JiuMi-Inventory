@@ -22,6 +22,7 @@ import 'package:jiumi_inventory/services/backup/backup_restore_service.dart';
 import 'package:jiumi_inventory/services/export/export_service.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
+import 'package:jiumi_inventory/services/update/update_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 class WindowsInventoryScreen extends StatefulWidget {
@@ -35,6 +36,7 @@ class WindowsInventoryScreen extends StatefulWidget {
     this.lanSyncService,
     this.exportService,
     this.backupRestoreService,
+    this.updateController,
   });
 
   final InventoryService inventoryService;
@@ -45,6 +47,7 @@ class WindowsInventoryScreen extends StatefulWidget {
   final LanSyncService? lanSyncService;
   final ExportService? exportService;
   final BackupRestoreService? backupRestoreService;
+  final UpdateController? updateController;
 
   @override
   State<WindowsInventoryScreen> createState() => _WindowsInventoryScreenState();
@@ -65,6 +68,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   void initState() {
     super.initState();
     _bindHostSyncStream();
+    widget.updateController?.addListener(_handleUpdateControllerChanged);
     _loadInitial();
   }
 
@@ -74,14 +78,24 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     if (oldWidget.lanSyncService != widget.lanSyncService) {
       _bindHostSyncStream();
     }
+    if (oldWidget.updateController != widget.updateController) {
+      oldWidget.updateController?.removeListener(_handleUpdateControllerChanged);
+      widget.updateController?.addListener(_handleUpdateControllerChanged);
+    }
   }
 
   @override
   void dispose() {
+    widget.updateController?.removeListener(_handleUpdateControllerChanged);
     unawaited(_hostSyncSub?.cancel());
     _hostSyncSub = null;
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _handleUpdateControllerChanged() {
+    if (!mounted) return;
+    setState(() {});
   }
 
   void _bindHostSyncStream() {
@@ -372,6 +386,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
           openAboutAfterClose = true;
           Navigator.of(context).pop(false);
         },
+        hasUpdateBadge: widget.updateController?.hasUnreadUpdateBadge ?? false,
       ),
     );
     if (!mounted) return;
@@ -393,6 +408,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
         schemaVersion: widget.schemaVersion,
         deviceId: widget.deviceId,
         storageMode: widget.storageMode,
+        updateController: widget.updateController,
       );
     }
   }
@@ -656,7 +672,15 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
         OutlinedButton.icon(
           key: const Key('top_settings_button'),
           onPressed: _openSettings,
-          icon: const Icon(Icons.settings_outlined, size: 18),
+          icon: Badge(
+            key: (widget.updateController?.hasUnreadUpdateBadge ?? false)
+                ? const Key('windows_settings_update_badge')
+                : null,
+            isLabelVisible:
+                widget.updateController?.hasUnreadUpdateBadge ?? false,
+            smallSize: 8,
+            child: const Icon(Icons.settings_outlined, size: 18),
+          ),
           label: Text(l10n.settingsButton),
         ),
       ],
