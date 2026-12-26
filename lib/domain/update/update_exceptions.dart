@@ -3,6 +3,11 @@ enum UpdateErrorCode {
   httpError,
   invalidResponse,
   openBrowserFailed,
+  downloadCancelled,
+  checksumMissing,
+  checksumMismatch,
+  storageError,
+  installFailed,
 }
 
 class UpdateException implements Exception {

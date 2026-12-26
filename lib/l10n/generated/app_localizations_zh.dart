@@ -1020,4 +1020,68 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get updateErrorOpenBrowserFailed => '无法打开外部浏览器，请手动访问发布页下载。';
+
+  @override
+  String updateDownloadingTitle(String version) {
+    return '正在下载 v$version';
+  }
+
+  @override
+  String get updateVerifyingTitle => '正在校验安装包完整性...';
+
+  @override
+  String get updateCancelDownloadButton => '取消';
+
+  @override
+  String get updateRetryDownloadButton => '重试';
+
+  @override
+  String get updateReadyDialogTitle => '下载完成，是否立即替换更新';
+
+  @override
+  String updateReadyDialogBody(String version) {
+    return '新版本 v$version 已下载并通过 SHA-256 完整性校验，替换更新将保留您的本地库存数据。';
+  }
+
+  @override
+  String get updateReadyInstallNowButton => '立即替换更新';
+
+  @override
+  String get updateReadyInstallLaterButton => '稍后安装';
+
+  @override
+  String updateInstallNowButtonWithVersion(String version) {
+    return '立即安装 v$version';
+  }
+
+  @override
+  String updateReadySummary(String version) {
+    return '安装包 v$version 已就绪';
+  }
+
+  @override
+  String updateDownloadProgressDetail(String downloaded, String total) {
+    return '$downloaded / $total';
+  }
+
+  @override
+  String updateDownloadProgressPercent(int percent) {
+    return '$percent%';
+  }
+
+  @override
+  String get updateErrorDownloadCancelled => '已取消更新下载，可随时重新下载或前往浏览器下载。';
+
+  @override
+  String get updateErrorChecksumMissing => '校验失败：发布版本缺少 SHA-256 校验信息，已阻止安装。';
+
+  @override
+  String get updateErrorChecksumMismatch =>
+      '校验失败：安装包 SHA-256 不匹配，已自动删除损坏文件，请重试或前往浏览器下载。';
+
+  @override
+  String get updateErrorStorage => '下载失败：无法写入本地更新缓存目录。';
+
+  @override
+  String get updateErrorInstallFailed => '无法启动更新安装程序，请尝试在浏览器中打开下载页手动安装。';
 }

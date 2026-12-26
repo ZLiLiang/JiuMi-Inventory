@@ -1874,6 +1874,108 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'无法打开外部浏览器，请手动访问发布页下载。'**
   String get updateErrorOpenBrowserFailed;
+
+  /// No description provided for @updateDownloadingTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在下载 v{version}'**
+  String updateDownloadingTitle(String version);
+
+  /// No description provided for @updateVerifyingTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在校验安装包完整性...'**
+  String get updateVerifyingTitle;
+
+  /// No description provided for @updateCancelDownloadButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消'**
+  String get updateCancelDownloadButton;
+
+  /// No description provided for @updateRetryDownloadButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'重试'**
+  String get updateRetryDownloadButton;
+
+  /// No description provided for @updateReadyDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载完成，是否立即替换更新'**
+  String get updateReadyDialogTitle;
+
+  /// No description provided for @updateReadyDialogBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'新版本 v{version} 已下载并通过 SHA-256 完整性校验，替换更新将保留您的本地库存数据。'**
+  String updateReadyDialogBody(String version);
+
+  /// No description provided for @updateReadyInstallNowButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'立即替换更新'**
+  String get updateReadyInstallNowButton;
+
+  /// No description provided for @updateReadyInstallLaterButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'稍后安装'**
+  String get updateReadyInstallLaterButton;
+
+  /// No description provided for @updateInstallNowButtonWithVersion.
+  ///
+  /// In zh, this message translates to:
+  /// **'立即安装 v{version}'**
+  String updateInstallNowButtonWithVersion(String version);
+
+  /// No description provided for @updateReadySummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'安装包 v{version} 已就绪'**
+  String updateReadySummary(String version);
+
+  /// No description provided for @updateDownloadProgressDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'{downloaded} / {total}'**
+  String updateDownloadProgressDetail(String downloaded, String total);
+
+  /// No description provided for @updateDownloadProgressPercent.
+  ///
+  /// In zh, this message translates to:
+  /// **'{percent}%'**
+  String updateDownloadProgressPercent(int percent);
+
+  /// No description provided for @updateErrorDownloadCancelled.
+  ///
+  /// In zh, this message translates to:
+  /// **'已取消更新下载，可随时重新下载或前往浏览器下载。'**
+  String get updateErrorDownloadCancelled;
+
+  /// No description provided for @updateErrorChecksumMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'校验失败：发布版本缺少 SHA-256 校验信息，已阻止安装。'**
+  String get updateErrorChecksumMissing;
+
+  /// No description provided for @updateErrorChecksumMismatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'校验失败：安装包 SHA-256 不匹配，已自动删除损坏文件，请重试或前往浏览器下载。'**
+  String get updateErrorChecksumMismatch;
+
+  /// No description provided for @updateErrorStorage.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载失败：无法写入本地更新缓存目录。'**
+  String get updateErrorStorage;
+
+  /// No description provided for @updateErrorInstallFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法启动更新安装程序，请尝试在浏览器中打开下载页手动安装。'**
+  String get updateErrorInstallFailed;
 }
 
 class _AppLocalizationsDelegate

@@ -7,6 +7,7 @@ import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_compon
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/update/update_controller.dart';
+import 'package:jiumi_inventory/services/update/update_platform_installer.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Shared navigation helper for opening Settings → About on Windows, Android,
@@ -254,6 +255,23 @@ class AboutPage extends StatelessWidget {
     );
   }
 
+  Future<void> _handleInstallCached(
+    BuildContext context,
+    UpdateController controller,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    final result = await controller.installVerifiedUpdate();
+    if (!context.mounted) return;
+    if (result.kind == UpdateInstallOutcomeKind.failed ||
+        result.kind == UpdateInstallOutcomeKind.unsupported) {
+      showAppToast(
+        context,
+        l10n.updateErrorInstallFailed,
+        isError: true,
+      );
+    }
+  }
+
   Widget _buildUpdateCard(
     BuildContext context,
     UpdateController controller,
@@ -267,14 +285,52 @@ class AboutPage extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final isChecking = controller.status == UpdateStatus.checking;
+        final isDownloading = controller.status == UpdateStatus.downloading;
+        final isVerifying = controller.status == UpdateStatus.verifying;
+        final isInstalling = controller.status == UpdateStatus.installing;
+        final isBusy = isChecking || isDownloading || isVerifying || isInstalling;
+        final verifiedCached = controller.verifiedCachedPackage;
         final available = controller.hasUnreadUpdateBadge
             ? controller.availableRelease
             : null;
         final error = controller.lastError;
+        final progress = controller.downloadProgress;
+
+        final String statusSummary;
+        final bool highlightStatus;
+        if (isVerifying) {
+          statusSummary = l10n.updateVerifyingTitle;
+          highlightStatus = true;
+        } else if (isDownloading) {
+          final ver = controller.downloadingVersion ??
+              available?.version.normalized ??
+              '';
+          statusSummary = l10n.updateDownloadingTitle(ver);
+          highlightStatus = true;
+        } else if (verifiedCached != null && !isIos) {
+          statusSummary = l10n.updateReadySummary(verifiedCached.version);
+          highlightStatus = true;
+        } else if (available != null) {
+          statusSummary = l10n.updateAvailableSummary(
+            available.version.normalized,
+          );
+          highlightStatus = true;
+        } else {
+          statusSummary = l10n.updateCurrentVersionSummary(
+            appBuildInfo.formattedVersion,
+          );
+          highlightStatus = false;
+        }
 
         final String buttonLabel;
         if (isChecking) {
           buttonLabel = l10n.updateCheckingButton;
+        } else if (isDownloading || isVerifying) {
+          buttonLabel = l10n.updateCancelDownloadButton;
+        } else if (verifiedCached != null && !isIos) {
+          buttonLabel = l10n.updateInstallNowButtonWithVersion(
+            verifiedCached.version,
+          );
         } else if (available != null) {
           buttonLabel = isIos
               ? l10n.updateOpenDownloadPageButtonWithVersion(
@@ -285,6 +341,23 @@ class AboutPage extends StatelessWidget {
                 );
         } else {
           buttonLabel = l10n.updateCheckButton;
+        }
+
+        final VoidCallback? onPrimaryPressed;
+        if (isChecking || isInstalling) {
+          onPrimaryPressed = null;
+        } else if (isDownloading || isVerifying) {
+          onPrimaryPressed = controller.cancelDownload;
+        } else if (verifiedCached != null && !isIos) {
+          onPrimaryPressed = () => _handleInstallCached(context, controller);
+        } else if (available != null) {
+          onPrimaryPressed = () => showUpdateAvailableDialog(
+                context: context,
+                controller: controller,
+                release: available,
+              );
+        } else {
+          onPrimaryPressed = () => _handleManualCheck(context, controller);
         }
 
         return _AboutCard(
@@ -320,19 +393,13 @@ class AboutPage extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            available != null
-                                ? l10n.updateAvailableSummary(
-                                    available.version.normalized,
-                                  )
-                                : l10n.updateCurrentVersionSummary(
-                                    appBuildInfo.formattedVersion,
-                                  ),
+                            statusSummary,
                             key: const Key('about_update_status_text'),
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: available != null
+                              color: highlightStatus
                                   ? colorScheme.primary
                                   : colorScheme.onSurfaceVariant,
-                              fontWeight: available != null
+                              fontWeight: highlightStatus
                                   ? FontWeight.w600
                                   : FontWeight.normal,
                             ),
@@ -341,17 +408,8 @@ class AboutPage extends StatelessWidget {
                         const SizedBox(width: 12),
                         FilledButton.tonalIcon(
                           key: const Key('about_check_update_button'),
-                          onPressed: isChecking
-                              ? null
-                              : available != null
-                                  ? () => showUpdateAvailableDialog(
-                                        context: context,
-                                        controller: controller,
-                                        release: available,
-                                      )
-                                  : () =>
-                                      _handleManualCheck(context, controller),
-                          icon: isChecking
+                          onPressed: onPrimaryPressed,
+                          icon: isChecking || isInstalling
                               ? const SizedBox(
                                   width: 16,
                                   height: 16,
@@ -359,12 +417,71 @@ class AboutPage extends StatelessWidget {
                                     strokeWidth: 2,
                                   ),
                                 )
-                              : const Icon(Icons.refresh, size: 18),
+                              : Icon(
+                                  isDownloading || isVerifying
+                                      ? Icons.close
+                                      : verifiedCached != null && !isIos
+                                          ? Icons.install_desktop_outlined
+                                          : Icons.refresh,
+                                  size: 18,
+                                ),
                           label: Text(buttonLabel),
                         ),
                       ],
                     ),
-                    if (error != null) ...[
+                    if (isDownloading || isVerifying) ...[
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: isVerifying ? null : progress?.ratio,
+                          minHeight: 5,
+                        ),
+                      ),
+                      if (isDownloading && progress != null) ...[
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              progress.totalBytes != null &&
+                                      progress.totalBytes! > 0
+                                  ? l10n.updateDownloadProgressDetail(
+                                      formatUpdatePackageSize(
+                                        progress.bytesReceived,
+                                      ),
+                                      formatUpdatePackageSize(
+                                        progress.totalBytes!,
+                                      ),
+                                    )
+                                  : formatUpdatePackageSize(
+                                      progress.bytesReceived,
+                                    ),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            if (progress.percent != null)
+                              Text(
+                                l10n.updateDownloadProgressPercent(
+                                  progress.percent!,
+                                ),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.primary,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                    if (error != null && !isBusy) ...[
                       const SizedBox(height: 12),
                       DialogErrorBanner(
                         key: const Key('about_update_error_banner'),

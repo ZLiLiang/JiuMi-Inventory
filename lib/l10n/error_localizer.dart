@@ -238,6 +238,16 @@ extension AppErrorLocalizer on AppLocalizations {
         return updateErrorInvalidResponse;
       case UpdateErrorCode.openBrowserFailed:
         return updateErrorOpenBrowserFailed;
+      case UpdateErrorCode.downloadCancelled:
+        return updateErrorDownloadCancelled;
+      case UpdateErrorCode.checksumMissing:
+        return updateErrorChecksumMissing;
+      case UpdateErrorCode.checksumMismatch:
+        return updateErrorChecksumMismatch;
+      case UpdateErrorCode.storageError:
+        return updateErrorStorage;
+      case UpdateErrorCode.installFailed:
+        return updateErrorInstallFailed;
     }
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/domain/update/release_models.dart';
@@ -25,7 +27,11 @@ Future<void> showUpdateAvailableDialog({
   required ReleaseInfo release,
 }) async {
   final l10n = AppLocalizations.of(context)!;
-  final matchedAsset = selectMatchingAsset(release, controller.storageMode);
+  final matchedAsset = selectMatchingAsset(
+    release,
+    controller.storageMode,
+    supportedAndroidAbis: controller.supportedAndroidAbis,
+  );
   final isIos = controller.storageMode == StorageMode.iosPrivate;
 
   final action = await showDialog<_UpdateDialogAction>(
@@ -160,15 +166,19 @@ Future<void> showUpdateAvailableDialog({
       await controller.skipVersion(release.version);
     case _UpdateDialogAction.primary:
       controller.dismissPromptForSession();
-      final opened = await controller.openReleasePageInBrowser(
-        release.releasePageUrl,
-      );
-      if (!opened && context.mounted) {
-        showAppToast(
-          context,
-          l10n.updateErrorOpenBrowserFailed,
-          isError: true,
+      if (isIos) {
+        final opened = await controller.openReleasePageInBrowser(
+          release.releasePageUrl,
         );
+        if (!opened && context.mounted) {
+          showAppToast(
+            context,
+            l10n.updateErrorOpenBrowserFailed,
+            isError: true,
+          );
+        }
+      } else {
+        unawaited(controller.startUpdateDownload(release));
       }
     case _UpdateDialogAction.later:
     case null:
