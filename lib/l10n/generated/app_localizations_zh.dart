@@ -952,14 +952,28 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateCheckButton => '检查更新';
 
   @override
+  String get updateRecheckButton => '重新检查更新';
+
+  @override
   String get updateCheckingButton => '正在检查更新...';
+
+  @override
+  String get updateDownloadingButton => '下载中...';
+
+  @override
+  String updateDownloadingButtonWithPercent(int percent) {
+    return '下载中 $percent%';
+  }
+
+  @override
+  String get updateVerifyingButton => '校验中...';
 
   @override
   String get updatePrimaryActionButton => '立即更新';
 
   @override
   String updateActionButtonWithVersion(String version) {
-    return '立即更新 v$version';
+    return '下载新版本 v$version';
   }
 
   @override

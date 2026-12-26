@@ -177,13 +177,55 @@ class WindowsUpdateScripts {
     }
   }
 
+  static String _buildShowErrorDialogFunction(String title) {
+    final escapedTitle = escapePowerShellSingleQuoted(title);
+    return '''
+function Show-UpdateErrorDialog {
+  param([string]\$Message)
+  try {
+    Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+    [System.Windows.Forms.MessageBox]::Show(
+      \$Message,
+      '$escapedTitle',
+      [System.Windows.Forms.MessageBoxButtons]::OK,
+      [System.Windows.Forms.MessageBoxIcon]::Error
+    ) | Out-Null
+  } catch {
+    # Ignore UI dialog failures in headless sessions.
+  }
+}''';
+  }
+
+  static String _buildWaitForParentExitBlock(String comment) {
+    return '''
+  # $comment
+  \$deadline = (Get-Date).AddSeconds(30)
+  while ((Get-Date) -lt \$deadline) {
+    \$running = Get-Process -Id \$parentPid -ErrorAction SilentlyContinue
+    if (\$null -eq \$running) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  Start-Sleep -Milliseconds 300''';
+  }
+
+  static String _buildScriptSelfCleanupBlock() {
+    return '''
+  try {
+    if (Test-Path -LiteralPath \$scriptFile -PathType Leaf) {
+      Remove-Item -LiteralPath \$scriptFile -Force -ErrorAction SilentlyContinue
+    }
+  } catch {
+    # Ignore script cleanup failure.
+  }''';
+  }
+
   /// Builds a detached Windows PowerShell script for **Installed Mode**.
   ///
-  /// The script waits for [parentPid] to exit (releasing single-instance
-  /// mutex `Local\JiuMiInventory_Installed` and file handles), runs
-  /// [setupExePath] with `/SILENT`, automatically relaunches [appExePath], and
-  /// cleans up itself. On error, it writes a diagnostic log to [logFilePath]
-  /// and displays a Chinese recovery MessageBox.
+  /// The script waits for [parentPid] to exit (releasing the per-user
+  /// installed AppMutex, data-directory single-instance mutex, and file
+  /// handles), runs [setupExePath] with `/SILENT`, automatically relaunches
+  /// [appExePath], and cleans up itself. On error, it writes a diagnostic log
+  /// to [logFilePath] and displays a Chinese recovery MessageBox.
   static String buildInstalledUpdaterScript({
     required int parentPid,
     required String setupExePath,
@@ -195,6 +237,12 @@ class WindowsUpdateScripts {
     final escapedApp = escapePowerShellSingleQuoted(appExePath);
     final escapedLog = escapePowerShellSingleQuoted(logFilePath);
     final escapedScript = escapePowerShellSingleQuoted(scriptFilePath);
+    final showErrorDialogFn =
+        _buildShowErrorDialogFunction('JiuMi库存本 - 自动更新失败');
+    final waitForParentExit = _buildWaitForParentExitBlock(
+      'Wait for main process to exit and release per-user installed AppMutex and data-directory mutex.',
+    );
+    final selfCleanup = _buildScriptSelfCleanupBlock();
 
     return '''
 \$ErrorActionPreference = 'Stop'
@@ -204,20 +252,7 @@ class WindowsUpdateScripts {
 \$logFile = '$escapedLog'
 \$scriptFile = '$escapedScript'
 
-function Show-UpdateErrorDialog {
-  param([string]\$Message)
-  try {
-    Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
-    [System.Windows.Forms.MessageBox]::Show(
-      \$Message,
-      'JiuMi库存本 - 自动更新失败',
-      [System.Windows.Forms.MessageBoxButtons]::OK,
-      [System.Windows.Forms.MessageBoxIcon]::Error
-    ) | Out-Null
-  } catch {
-    # Ignore UI dialog failures in headless sessions.
-  }
-}
+$showErrorDialogFn
 
 function Write-DiagnosticLog {
   param([string]\$Detail)
@@ -237,14 +272,7 @@ function Write-DiagnosticLog {
 }
 
 try {
-  # Wait for main process to exit and release Local\\JiuMiInventory_Installed mutex.
-  \$deadline = (Get-Date).AddSeconds(30)
-  while ((Get-Date) -lt \$deadline) {
-    \$running = Get-Process -Id \$parentPid -ErrorAction SilentlyContinue
-    if (\$null -eq \$running) { break }
-    Start-Sleep -Milliseconds 200
-  }
-  Start-Sleep -Milliseconds 300
+$waitForParentExit
 
   if (-not (Test-Path -LiteralPath \$setupExe -PathType Leaf)) {
     throw "Installer file not found: \$setupExe"
@@ -265,13 +293,7 @@ try {
   \$notice = "自动更新安装失败，您的本地库存数据未受影响。`r`n`r`n请手动双击运行已下载的安装包完成覆盖安装：`r`n\$setupExe`r`n`r`n错误日志：\$logFile`r`n详情：\$errText"
   Show-UpdateErrorDialog -Message \$notice
 } finally {
-  try {
-    if (Test-Path -LiteralPath \$scriptFile -PathType Leaf) {
-      Remove-Item -LiteralPath \$scriptFile -Force -ErrorAction SilentlyContinue
-    }
-  } catch {
-    # Ignore self-cleanup failure.
-  }
+$selfCleanup
 }
 ''';
   }
@@ -300,6 +322,12 @@ try {
     final escapedStage = escapePowerShellSingleQuoted(stagingDir);
     final escapedLog = escapePowerShellSingleQuoted(logFilePath);
     final escapedScript = escapePowerShellSingleQuoted(scriptFilePath);
+    final showErrorDialogFn =
+        _buildShowErrorDialogFunction('JiuMi库存本 - 便携版自动更新失败');
+    final waitForParentExit = _buildWaitForParentExitBlock(
+      'Wait for main process to exit so executable/DLL locks and data-directory mutex are released.',
+    );
+    final selfCleanup = _buildScriptSelfCleanupBlock();
 
     return '''
 \$ErrorActionPreference = 'Stop'
@@ -311,20 +339,7 @@ try {
 \$logFile = '$escapedLog'
 \$scriptFile = '$escapedScript'
 
-function Show-UpdateErrorDialog {
-  param([string]\$Message)
-  try {
-    Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
-    [System.Windows.Forms.MessageBox]::Show(
-      \$Message,
-      'JiuMi库存本 - 便携版自动更新失败',
-      [System.Windows.Forms.MessageBoxButtons]::OK,
-      [System.Windows.Forms.MessageBoxIcon]::Error
-    ) | Out-Null
-  } catch {
-    # Ignore UI dialog failures in headless sessions.
-  }
-}
+$showErrorDialogFn
 
 function Write-DiagnosticLog {
   param([string]\$Detail)
@@ -390,14 +405,7 @@ function Copy-FileWithRetry {
 }
 
 try {
-  # Wait for main process to exit so executable/DLL locks are released.
-  \$deadline = (Get-Date).AddSeconds(30)
-  while ((Get-Date) -lt \$deadline) {
-    \$running = Get-Process -Id \$parentPid -ErrorAction SilentlyContinue
-    if (\$null -eq \$running) { break }
-    Start-Sleep -Milliseconds 200
-  }
-  Start-Sleep -Milliseconds 300
+$waitForParentExit
 
   if (-not (Test-Path -LiteralPath \$zipPath -PathType Leaf)) {
     throw "Portable zip package not found: \$zipPath"
@@ -440,13 +448,7 @@ try {
   } catch {
     # Ignore staging cleanup failure.
   }
-  try {
-    if (Test-Path -LiteralPath \$scriptFile -PathType Leaf) {
-      Remove-Item -LiteralPath \$scriptFile -Force -ErrorAction SilentlyContinue
-    }
-  } catch {
-    # Ignore script cleanup failure.
-  }
+$selfCleanup
 }
 ''';
   }

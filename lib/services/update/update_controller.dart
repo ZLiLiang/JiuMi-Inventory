@@ -91,13 +91,14 @@ class UpdateController extends ChangeNotifier {
   bool _pendingInstallPrompt = false;
   Object? _lastError;
   bool _lastErrorFromDownload = false;
-  List<String> _supportedAndroidAbis = const ['arm64-v8a', 'armeabi-v7a'];
+  List<String> _supportedAndroidAbis = const <String>[];
 
   bool _prefsLoaded = false;
   bool _startupCheckTriggered = false;
   bool _disposed = false;
   Future<UpdateCheckOutcome>? _inFlightCheck;
   Future<bool>? _inFlightDownload;
+  Future<UpdateInstallResult>? _inFlightInstall;
   UpdateDownloadToken? _activeDownloadToken;
 
   SemanticVersion get currentVersion => _currentVersion;
@@ -171,11 +172,13 @@ class UpdateController extends ChangeNotifier {
     if (storageMode != StorageMode.androidPrivate) return;
     try {
       final abis = await platformInstaller.getSupportedAndroidAbis();
-      if (!_disposed && abis.isNotEmpty) {
-        _supportedAndroidAbis = abis;
+      if (!_disposed) {
+        _supportedAndroidAbis = List<String>.unmodifiable(abis);
       }
     } catch (_) {
-      // Keep default ABI preference list if query fails.
+      if (!_disposed) {
+        _supportedAndroidAbis = const <String>[];
+      }
     }
   }
 
@@ -370,6 +373,9 @@ class UpdateController extends ChangeNotifier {
   /// if it fell back to the browser, was cancelled, or encountered an error.
   Future<bool> startUpdateDownload([ReleaseInfo? release]) async {
     await _ensurePrefsLoaded();
+    if (_inFlightCheck != null || _status == UpdateStatus.installing) {
+      return false;
+    }
     final existing = _inFlightDownload;
     if (existing != null) {
       return existing;
@@ -393,7 +399,12 @@ class UpdateController extends ChangeNotifier {
     _pendingPromptRelease = null;
 
     if (storageMode == StorageMode.iosPrivate) {
-      await openReleasePageInBrowser(target.releasePageUrl);
+      final opened = await openReleasePageInBrowser(target.releasePageUrl);
+      if (!opened && !_disposed) {
+        _setDownloadError(
+          const UpdateException(UpdateErrorCode.openBrowserFailed),
+        );
+      }
       return false;
     }
 
@@ -421,7 +432,12 @@ class UpdateController extends ChangeNotifier {
     );
     if (asset == null) {
       // Cleanly degrade to browser open when no compatible asset exists.
-      await openReleasePageInBrowser(target.releasePageUrl);
+      final opened = await openReleasePageInBrowser(target.releasePageUrl);
+      if (!opened && !_disposed) {
+        _setDownloadError(
+          const UpdateException(UpdateErrorCode.openBrowserFailed),
+        );
+      }
       return false;
     }
 
@@ -585,7 +601,29 @@ class UpdateController extends ChangeNotifier {
   }
 
   /// Hands off the verified cached package to [platformInstaller].
+  ///
+  /// Enforces single-flight execution so concurrent calls share one handoff.
   Future<UpdateInstallResult> installVerifiedUpdate() async {
+    final existing = _inFlightInstall;
+    if (existing != null) {
+      return existing;
+    }
+    if (_status == UpdateStatus.installing) {
+      return const UpdateInstallResult.failed('Install already in progress');
+    }
+
+    final future = _runInstallVerifiedUpdate();
+    _inFlightInstall = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightInstall, future)) {
+        _inFlightInstall = null;
+      }
+    }
+  }
+
+  Future<UpdateInstallResult> _runInstallVerifiedUpdate() async {
     final cached = _verifiedCachedPackage;
     final path = verifiedCachedFilePath;
     if (cached == null || path == null || !await File(path).exists()) {

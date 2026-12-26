@@ -86,7 +86,7 @@ class AppSession {
   final AppBuildInfo appBuildInfo;
 }
 
-class JiuMiInventoryApp extends StatelessWidget {
+class JiuMiInventoryApp extends StatefulWidget {
   const JiuMiInventoryApp({
     super.key,
     required this.sessionFuture,
@@ -103,10 +103,34 @@ class JiuMiInventoryApp extends StatelessWidget {
   static const _seedColor = Color(0xFF1F6F5F);
 
   @override
+  State<JiuMiInventoryApp> createState() => _JiuMiInventoryAppState();
+}
+
+class _JiuMiInventoryAppState extends State<JiuMiInventoryApp> {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final ValueNotifier<UpdateController?> _updateControllerNotifier =
+      ValueNotifier<UpdateController?>(null);
+
+  @override
+  void dispose() {
+    _updateControllerNotifier.dispose();
+    super.dispose();
+  }
+
+  void _handleUpdateControllerChanged(UpdateController? controller) {
+    if (_updateControllerNotifier.value == controller) return;
+    _updateControllerNotifier.value = controller;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final resolvedPlatform = targetPlatformOverride ?? defaultTargetPlatform;
+    final resolvedPlatform =
+        widget.targetPlatformOverride ?? defaultTargetPlatform;
+    final isMobile = resolvedPlatform == TargetPlatform.android ||
+        resolvedPlatform == TargetPlatform.iOS;
 
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       locale: const Locale('zh'),
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: const [
@@ -114,25 +138,39 @@ class JiuMiInventoryApp extends StatelessWidget {
         ...GlobalMaterialLocalizations.delegates,
       ],
       onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
-      themeMode: themeMode,
+      themeMode: widget.themeMode,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: _seedColor,
+          seedColor: JiuMiInventoryApp._seedColor,
           brightness: Brightness.light,
         ),
         useMaterial3: true,
       ),
       darkTheme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: _seedColor,
+          seedColor: JiuMiInventoryApp._seedColor,
           brightness: Brightness.dark,
         ),
         useMaterial3: true,
       ),
+      builder: (context, child) {
+        return ValueListenableBuilder<UpdateController?>(
+          valueListenable: _updateControllerNotifier,
+          builder: (context, controller, _) {
+            return UpdateGlobalHost(
+              controller: controller,
+              isMobile: isMobile,
+              navigatorKey: _navigatorKey,
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
+        );
+      },
       home: _BootstrapGate(
-        sessionFuture: sessionFuture,
+        sessionFuture: widget.sessionFuture,
         targetPlatform: resolvedPlatform,
-        platformIO: platformIO,
+        platformIO: widget.platformIO,
+        onUpdateControllerChanged: _handleUpdateControllerChanged,
       ),
     );
   }
@@ -143,11 +181,13 @@ class _BootstrapGate extends StatefulWidget {
     required this.sessionFuture,
     required this.targetPlatform,
     required this.platformIO,
+    required this.onUpdateControllerChanged,
   });
 
   final Future<AppSession> sessionFuture;
   final TargetPlatform targetPlatform;
   final PlatformIO platformIO;
+  final ValueChanged<UpdateController?> onUpdateControllerChanged;
 
   @override
   State<_BootstrapGate> createState() => _BootstrapGateState();
@@ -161,6 +201,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
   ExportService? _ownedExportService;
   BackupRestoreService? _ownedBackupRestoreService;
   UpdateController? _ownedUpdateController;
+  UpdateController? _publishedUpdateController;
   AppLocalizations? _lastL10n;
   int _sessionEpoch = 0;
 
@@ -169,6 +210,15 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     _ownedLanSyncService?.dispose();
     _ownedUpdateController?.dispose();
     super.dispose();
+  }
+
+  void _publishUpdateController(UpdateController? controller) {
+    if (_publishedUpdateController == controller) return;
+    _publishedUpdateController = controller;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.onUpdateControllerChanged(_publishedUpdateController);
+    });
   }
 
   bool get _isMobile =>
@@ -375,10 +425,10 @@ class _BootstrapGateState extends State<_BootstrapGate> {
             session.backupRestoreService ?? _ownedBackupRestoreService;
         final updateController =
             session.updateController ?? _ownedUpdateController;
+        _publishUpdateController(updateController);
 
-        final Widget homeScreen;
         if (_isMobile) {
-          homeScreen = MobileInventoryScreen(
+          return MobileInventoryScreen(
             key: ValueKey('mobile_session_$_sessionEpoch'),
             inventoryService: _inventoryService!,
             storageMode: session.storageMode,
@@ -391,25 +441,18 @@ class _BootstrapGateState extends State<_BootstrapGate> {
             backupRestoreService: backupRestoreService,
             updateController: updateController,
           );
-        } else {
-          homeScreen = WindowsInventoryScreen(
-            key: ValueKey('windows_session_$_sessionEpoch'),
-            inventoryService: _inventoryService!,
-            storageMode: session.storageMode,
-            deviceId: session.deviceId,
-            appBuildInfo: session.appBuildInfo,
-            schemaVersion: _activeDatabase!.schemaVersion,
-            lanSyncService: lanSyncService,
-            exportService: exportService,
-            backupRestoreService: backupRestoreService,
-            updateController: updateController,
-          );
         }
-
-        return UpdateGlobalHost(
-          controller: updateController,
-          isMobile: _isMobile,
-          child: homeScreen,
+        return WindowsInventoryScreen(
+          key: ValueKey('windows_session_$_sessionEpoch'),
+          inventoryService: _inventoryService!,
+          storageMode: session.storageMode,
+          deviceId: session.deviceId,
+          appBuildInfo: session.appBuildInfo,
+          schemaVersion: _activeDatabase!.schemaVersion,
+          lanSyncService: lanSyncService,
+          exportService: exportService,
+          backupRestoreService: backupRestoreService,
+          updateController: updateController,
         );
       },
     );

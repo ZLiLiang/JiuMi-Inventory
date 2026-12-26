@@ -573,5 +573,148 @@ void main() {
         expect(reloaded.cachedPackage, isNull);
       },
     );
+
+    test(
+      'Android empty or failed ABI query degrades to browser fallback and surfaces openBrowserFailed if browser launch fails',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((req) async {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode([_releaseJson(port: server.port)]));
+          await req.response.close();
+        });
+
+        final installer = FakeUpdatePlatformInstaller(
+          supportedAndroidAbis: const <String>[],
+          openExternalUrlResult: false,
+        );
+        final controller = UpdateController(
+          releaseSource: GitHubReleaseSource(
+            apiBaseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+          ),
+          platformInstaller: installer,
+          storageMode: StorageMode.androidPrivate,
+          appBuildInfo: const AppBuildInfo(semver: '1.2.0', buildNumber: '3'),
+        );
+        addTearDown(controller.dispose);
+
+        final outcome = await controller.checkForUpdates(manual: true);
+        expect(outcome.kind, UpdateCheckOutcomeKind.updateAvailable);
+        expect(controller.supportedAndroidAbis, isEmpty);
+        expect(controller.matchedAsset, isNull);
+
+        final downloaded = await controller.startUpdateDownload();
+        expect(downloaded, isFalse);
+        expect(installer.openedUrls, hasLength(1));
+        expect(controller.status, UpdateStatus.error);
+        expect(controller.hasDownloadError, isTrue);
+        expect(
+          controller.lastError,
+          isA<UpdateException>().having(
+            (e) => e.code,
+            'code',
+            UpdateErrorCode.openBrowserFailed,
+          ),
+        );
+      },
+    );
+
+    test(
+      'startUpdateDownload is blocked while checkForUpdates is in flight, and concurrent installVerifiedUpdate calls share one handoff',
+      () async {
+        final tempDir =
+            await Directory.systemTemp.createTemp('jiumi_ctrl_race_');
+        addTearDown(() => tempDir.delete(recursive: true));
+        final cacheDir = p.join(tempDir.path, 'updates');
+        final prefsPath = p.join(tempDir.path, 'update_prefs.json');
+        const fileName = 'JiuMi-Inventory-v1.3.0-windows-x64-setup.exe';
+        final cachedFile = File(p.join(cacheDir, fileName));
+        await cachedFile.parent.create(recursive: true);
+        await cachedFile.writeAsBytes(const [0x4D, 0x5A]);
+
+        final prefsStore = UpdatePrefsStore(filePath: prefsPath);
+        await prefsStore.save(
+          const UpdatePreferences(
+            autoCheckOnStartup: false,
+            cachedPackage: CachedUpdatePackage(
+              version: '1.3.0',
+              fileName: fileName,
+              sha256: 'deadbeef',
+            ),
+          ),
+        );
+
+        final releaseCheckGate = Future<void>.delayed(
+          const Duration(milliseconds: 80),
+        );
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((req) async {
+          await releaseCheckGate;
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode([_releaseJson(port: server.port)]));
+          await req.response.close();
+        });
+
+        var installCalls = 0;
+        final installer = _SlowInstallPlatformInstaller(
+          onInstall: () async {
+            installCalls++;
+            await Future<void>.delayed(const Duration(milliseconds: 60));
+            return const UpdateInstallResult.launched();
+          },
+        );
+
+        final controller = UpdateController(
+          releaseSource: GitHubReleaseSource(
+            apiBaseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+          ),
+          prefsStore: prefsStore,
+          platformInstaller: installer,
+          storageMode: StorageMode.windowsInstalled,
+          updatesCacheDir: cacheDir,
+          appBuildInfo: const AppBuildInfo(semver: '1.2.0', buildNumber: '3'),
+        );
+        addTearDown(controller.dispose);
+
+        await controller.initializeAndAutoCheck();
+        expect(controller.verifiedCachedPackage?.version, '1.3.0');
+
+        // Start a check and immediately attempt a download while check is in flight.
+        final checkFuture = controller.checkForUpdates(manual: true);
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        final dlBlocked = await controller.startUpdateDownload();
+        expect(dlBlocked, isFalse);
+        await checkFuture;
+
+        // Fire two concurrent installVerifiedUpdate calls -> only 1 OS handoff runs.
+        final results = await Future.wait([
+          controller.installVerifiedUpdate(),
+          controller.installVerifiedUpdate(),
+        ]);
+        expect(results.every((r) => r.kind == UpdateInstallOutcomeKind.launched),
+            isTrue);
+        expect(installCalls, 1);
+      },
+    );
   });
+}
+
+class _SlowInstallPlatformInstaller extends FakeUpdatePlatformInstaller {
+  _SlowInstallPlatformInstaller({required this.onInstall});
+
+  final Future<UpdateInstallResult> Function() onInstall;
+
+  @override
+  Future<UpdateInstallResult> launchWindowsInstaller({
+    required String installerPath,
+    Future<void> Function()? onBeforeExit,
+  }) async {
+    return onInstall();
+  }
 }

@@ -2,8 +2,10 @@ import 'package:flutter/services.dart';
 import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/ui/app_toast.dart';
+import 'package:jiumi_inventory/domain/update/semantic_version.dart';
 import 'package:jiumi_inventory/features/update/update_available_dialog.dart';
 import 'package:jiumi_inventory/features/update/update_ready_dialog.dart';
+import 'package:jiumi_inventory/features/update/update_ui_helpers.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
@@ -83,21 +85,6 @@ class AboutPage extends StatelessWidget {
       case UpdateCheckOutcomeKind.error:
         // Error banner with browser fallback button is rendered inline in the card.
         break;
-    }
-  }
-
-  Future<void> _handleOpenBrowserFallback(
-    BuildContext context,
-    UpdateController controller,
-  ) async {
-    final l10n = AppLocalizations.of(context)!;
-    final opened = await controller.openReleasePageInBrowser();
-    if (!opened && context.mounted) {
-      showAppToast(
-        context,
-        l10n.updateErrorOpenBrowserFailed,
-        isError: true,
-      );
     }
   }
 
@@ -265,6 +252,148 @@ class AboutPage extends StatelessWidget {
     );
   }
 
+  ({
+    String statusSummary,
+    bool highlightStatus,
+    String buttonLabel,
+    VoidCallback? onPrimaryPressed,
+    bool showSpinner,
+    IconData? buttonIcon,
+    bool showSecondaryRecheck,
+    bool showSecondaryCancel,
+  }) _resolveUpdateCardViewModel({
+    required BuildContext context,
+    required UpdateController controller,
+    required AppLocalizations l10n,
+    required bool isIos,
+  }) {
+    final verifiedCached = controller.verifiedCachedPackage;
+    final available = controller.hasUnreadUpdateBadge
+        ? controller.availableRelease
+        : null;
+    final cachedVersion = verifiedCached != null
+        ? SemanticVersion.tryParse(verifiedCached.version)
+        : null;
+    final hasNewerAvailableThanCache = available != null &&
+        (cachedVersion == null || available.version > cachedVersion);
+    final showReadyCacheAsPrimary =
+        verifiedCached != null && !isIos && !hasNewerAvailableThanCache;
+    final progress = controller.downloadProgress;
+
+    switch (controller.status) {
+      case UpdateStatus.checking:
+        return (
+          statusSummary: l10n.updateCurrentVersionSummary(
+            appBuildInfo.formattedVersion,
+          ),
+          highlightStatus: false,
+          buttonLabel: l10n.updateCheckingButton,
+          onPrimaryPressed: null,
+          showSpinner: true,
+          buttonIcon: null,
+          showSecondaryRecheck: false,
+          showSecondaryCancel: false,
+        );
+      case UpdateStatus.verifying:
+        return (
+          statusSummary: l10n.updateVerifyingTitle,
+          highlightStatus: true,
+          buttonLabel: l10n.updateVerifyingButton,
+          onPrimaryPressed: null,
+          showSpinner: true,
+          buttonIcon: null,
+          showSecondaryRecheck: false,
+          showSecondaryCancel: true,
+        );
+      case UpdateStatus.downloading:
+        final ver = controller.downloadingVersion ??
+            available?.version.normalized ??
+            '';
+        final percent = progress?.percent;
+        return (
+          statusSummary: l10n.updateDownloadingTitle(ver),
+          highlightStatus: true,
+          buttonLabel: percent != null
+              ? l10n.updateDownloadingButtonWithPercent(percent)
+              : l10n.updateDownloadingButton,
+          onPrimaryPressed: null,
+          showSpinner: true,
+          buttonIcon: null,
+          showSecondaryRecheck: false,
+          showSecondaryCancel: true,
+        );
+      case UpdateStatus.installing:
+        return (
+          statusSummary: verifiedCached != null
+              ? l10n.updateReadySummary(verifiedCached.version)
+              : l10n.updateCurrentVersionSummary(appBuildInfo.formattedVersion),
+          highlightStatus: verifiedCached != null,
+          buttonLabel: verifiedCached != null
+              ? l10n.updateInstallNowButtonWithVersion(verifiedCached.version)
+              : l10n.updateCheckButton,
+          onPrimaryPressed: null,
+          showSpinner: true,
+          buttonIcon: null,
+          showSecondaryRecheck: false,
+          showSecondaryCancel: false,
+        );
+      case UpdateStatus.idle:
+      case UpdateStatus.available:
+      case UpdateStatus.readyToInstall:
+      case UpdateStatus.error:
+        if (showReadyCacheAsPrimary) {
+          return (
+            statusSummary: l10n.updateReadySummary(verifiedCached.version),
+            highlightStatus: true,
+            buttonLabel: l10n.updateInstallNowButtonWithVersion(
+              verifiedCached.version,
+            ),
+            onPrimaryPressed: () => _handleInstallCached(context, controller),
+            showSpinner: false,
+            buttonIcon: Icons.install_desktop_outlined,
+            showSecondaryRecheck: true,
+            showSecondaryCancel: false,
+          );
+        }
+        if (available != null) {
+          return (
+            statusSummary: l10n.updateAvailableSummary(
+              available.version.normalized,
+            ),
+            highlightStatus: true,
+            buttonLabel: isIos
+                ? l10n.updateOpenDownloadPageButtonWithVersion(
+                    available.version.normalized,
+                  )
+                : l10n.updateActionButtonWithVersion(
+                    available.version.normalized,
+                  ),
+            onPrimaryPressed: () => showUpdateAvailableDialog(
+              context: context,
+              controller: controller,
+              release: available,
+            ),
+            showSpinner: false,
+            buttonIcon: isIos ? Icons.open_in_new : Icons.download_outlined,
+            showSecondaryRecheck: true,
+            showSecondaryCancel: false,
+          );
+        }
+        return (
+          statusSummary: l10n.updateCurrentVersionSummary(
+            appBuildInfo.formattedVersion,
+          ),
+          highlightStatus: false,
+          buttonLabel: l10n.updateCheckButton,
+          onPrimaryPressed: () => _handleManualCheck(context, controller),
+          showSpinner: false,
+          buttonIcon: Icons.refresh,
+          showSecondaryRecheck: false,
+          showSecondaryCancel: false,
+        );
+    }
+  }
+
   Widget _buildUpdateCard(
     BuildContext context,
     UpdateController controller,
@@ -277,81 +406,20 @@ class AboutPage extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        final isChecking = controller.status == UpdateStatus.checking;
         final isDownloading = controller.status == UpdateStatus.downloading;
         final isVerifying = controller.status == UpdateStatus.verifying;
-        final isInstalling = controller.status == UpdateStatus.installing;
-        final isBusy = isChecking || isDownloading || isVerifying || isInstalling;
-        final verifiedCached = controller.verifiedCachedPackage;
-        final available = controller.hasUnreadUpdateBadge
-            ? controller.availableRelease
-            : null;
+        final isBusy = controller.status == UpdateStatus.checking ||
+            isDownloading ||
+            isVerifying ||
+            controller.status == UpdateStatus.installing;
         final error = controller.lastError;
         final progress = controller.downloadProgress;
-
-        final String statusSummary;
-        final bool highlightStatus;
-        if (isVerifying) {
-          statusSummary = l10n.updateVerifyingTitle;
-          highlightStatus = true;
-        } else if (isDownloading) {
-          final ver = controller.downloadingVersion ??
-              available?.version.normalized ??
-              '';
-          statusSummary = l10n.updateDownloadingTitle(ver);
-          highlightStatus = true;
-        } else if (verifiedCached != null && !isIos) {
-          statusSummary = l10n.updateReadySummary(verifiedCached.version);
-          highlightStatus = true;
-        } else if (available != null) {
-          statusSummary = l10n.updateAvailableSummary(
-            available.version.normalized,
-          );
-          highlightStatus = true;
-        } else {
-          statusSummary = l10n.updateCurrentVersionSummary(
-            appBuildInfo.formattedVersion,
-          );
-          highlightStatus = false;
-        }
-
-        final String buttonLabel;
-        if (isChecking) {
-          buttonLabel = l10n.updateCheckingButton;
-        } else if (isDownloading || isVerifying) {
-          buttonLabel = l10n.updateCancelDownloadButton;
-        } else if (verifiedCached != null && !isIos) {
-          buttonLabel = l10n.updateInstallNowButtonWithVersion(
-            verifiedCached.version,
-          );
-        } else if (available != null) {
-          buttonLabel = isIos
-              ? l10n.updateOpenDownloadPageButtonWithVersion(
-                  available.version.normalized,
-                )
-              : l10n.updateActionButtonWithVersion(
-                  available.version.normalized,
-                );
-        } else {
-          buttonLabel = l10n.updateCheckButton;
-        }
-
-        final VoidCallback? onPrimaryPressed;
-        if (isChecking || isInstalling) {
-          onPrimaryPressed = null;
-        } else if (isDownloading || isVerifying) {
-          onPrimaryPressed = controller.cancelDownload;
-        } else if (verifiedCached != null && !isIos) {
-          onPrimaryPressed = () => _handleInstallCached(context, controller);
-        } else if (available != null) {
-          onPrimaryPressed = () => showUpdateAvailableDialog(
-                context: context,
-                controller: controller,
-                release: available,
-              );
-        } else {
-          onPrimaryPressed = () => _handleManualCheck(context, controller);
-        }
+        final vm = _resolveUpdateCardViewModel(
+          context: context,
+          controller: controller,
+          l10n: l10n,
+          isIos: isIos,
+        );
 
         return _AboutCard(
           child: Column(
@@ -379,6 +447,20 @@ class AboutPage extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (vm.showSecondaryRecheck)
+                          TextButton.icon(
+                            key: const Key('about_recheck_update_button'),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                            ),
+                            onPressed: () =>
+                                _handleManualCheck(context, controller),
+                            icon: const Icon(Icons.refresh, size: 16),
+                            label: Text(l10n.updateRecheckButton),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -386,23 +468,34 @@ class AboutPage extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            statusSummary,
+                            vm.statusSummary,
                             key: const Key('about_update_status_text'),
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: highlightStatus
+                              color: vm.highlightStatus
                                   ? colorScheme.primary
                                   : colorScheme.onSurfaceVariant,
-                              fontWeight: highlightStatus
+                              fontWeight: vm.highlightStatus
                                   ? FontWeight.w600
                                   : FontWeight.normal,
                             ),
                           ),
                         ),
                         const SizedBox(width: 12),
+                        if (vm.showSecondaryCancel) ...[
+                          TextButton(
+                            key: const Key('about_cancel_download_button'),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: controller.cancelDownload,
+                            child: Text(l10n.updateCancelDownloadButton),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
                         FilledButton.tonalIcon(
                           key: const Key('about_check_update_button'),
-                          onPressed: onPrimaryPressed,
-                          icon: isChecking || isInstalling
+                          onPressed: vm.onPrimaryPressed,
+                          icon: vm.showSpinner
                               ? const SizedBox(
                                   width: 16,
                                   height: 16,
@@ -410,15 +503,8 @@ class AboutPage extends StatelessWidget {
                                     strokeWidth: 2,
                                   ),
                                 )
-                              : Icon(
-                                  isDownloading || isVerifying
-                                      ? Icons.close
-                                      : verifiedCached != null && !isIos
-                                          ? Icons.install_desktop_outlined
-                                          : Icons.refresh,
-                                  size: 18,
-                                ),
-                          label: Text(buttonLabel),
+                              : Icon(vm.buttonIcon ?? Icons.refresh, size: 18),
+                          label: Text(vm.buttonLabel),
                         ),
                       ],
                     ),
@@ -437,19 +523,7 @@ class AboutPage extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              progress.totalBytes != null &&
-                                      progress.totalBytes! > 0
-                                  ? l10n.updateDownloadProgressDetail(
-                                      formatUpdatePackageSize(
-                                        progress.bytesReceived,
-                                      ),
-                                      formatUpdatePackageSize(
-                                        progress.totalBytes!,
-                                      ),
-                                    )
-                                  : formatUpdatePackageSize(
-                                      progress.bytesReceived,
-                                    ),
+                              formatUpdateDownloadProgress(l10n, progress),
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: colorScheme.onSurfaceVariant,
                                 fontFeatures: const [
@@ -485,8 +559,10 @@ class AboutPage extends StatelessWidget {
                         alignment: Alignment.centerRight,
                         child: OutlinedButton.icon(
                           key: const Key('about_open_release_page_button'),
-                          onPressed: () =>
-                              _handleOpenBrowserFallback(context, controller),
+                          onPressed: () => openReleasePageWithFeedback(
+                            context: context,
+                            controller: controller,
+                          ),
                           icon: const Icon(Icons.open_in_new, size: 16),
                           label: Text(l10n.updateOpenInBrowserFallbackButton),
                         ),

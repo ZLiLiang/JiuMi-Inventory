@@ -294,10 +294,6 @@ class DefaultUpdatePlatformInstaller implements UpdatePlatformInstaller {
       );
     }
 
-    if (onBeforeExit != null) {
-      await onBeforeExit();
-    }
-
     final args = WindowsUpdateScripts.buildPowershellArgs(scriptPath);
     try {
       final starter = processStarter ?? _defaultStartProcess;
@@ -317,6 +313,10 @@ class DefaultUpdatePlatformInstaller implements UpdatePlatformInstaller {
       return UpdateInstallResult.failed(
         'Failed to launch Windows updater: $error',
       );
+    }
+
+    if (onBeforeExit != null) {
+      await onBeforeExit();
     }
 
     final exitFn = exitProcess ?? exit;

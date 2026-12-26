@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/app/app.dart';
 import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/domain/update/release_models.dart';
 import 'package:jiumi_inventory/features/about/about_page.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/update/github_release_source.dart';
@@ -181,7 +182,8 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('发现新版本 v1.3.0'), findsOneWidget);
-        expect(find.text('立即更新 v1.3.0'), findsOneWidget);
+        expect(find.text('下载新版本 v1.3.0'), findsOneWidget);
+        expect(find.byKey(const Key('about_recheck_update_button')), findsOneWidget);
 
         // Re-open dialog from AboutPage and tap "跳过此版本".
         await tester.tap(find.byKey(const Key('about_check_update_button')));
@@ -497,6 +499,92 @@ void main() {
           installer.openedUrls,
           [Uri.parse('https://github.com/ZLiLiang/JiuMi-Inventory/releases/tag/v1.3.0')],
         );
+      },
+    );
+
+    testWidgets(
+      'AboutPage prioritizes newer availableRelease over older verifiedCachedPackage and keeps secondary manual re-check accessible',
+      (tester) async {
+        final tempDir = await tester.runAsync(
+          () => Directory.systemTemp.createTemp('jiumi_ui_prio_'),
+        );
+        addTearDown(() => tempDir!.delete(recursive: true));
+        final cacheDir = p.join(tempDir!.path, 'updates');
+        final prefsPath = p.join(tempDir.path, 'update_prefs.json');
+        const oldFileName = 'JiuMi-Inventory-v1.3.0-windows-x64-setup.exe';
+        final cachedFile = File(p.join(cacheDir, oldFileName));
+        await tester.runAsync(() async {
+          await cachedFile.parent.create(recursive: true);
+          await cachedFile.writeAsBytes(const [0x4D, 0x5A]);
+          await UpdatePrefsStore(filePath: prefsPath).save(
+            const UpdatePreferences(
+              autoCheckOnStartup: false,
+              cachedPackage: CachedUpdatePackage(
+                version: '1.3.0',
+                fileName: oldFileName,
+                sha256: 'deadbeef',
+              ),
+            ),
+          );
+        });
+
+        final server = await tester.runAsync(
+          () => HttpServer.bind(InternetAddress.loopbackIPv4, 0),
+        );
+        addTearDown(() => server!.close(force: true));
+        server!.listen((req) async {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode([_releasePayload('v1.4.0')]));
+          await req.response.close();
+        });
+
+        final controller = UpdateController(
+          releaseSource: GitHubReleaseSource(
+            apiBaseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+          ),
+          prefsStore: UpdatePrefsStore(filePath: prefsPath),
+          updatesCacheDir: cacheDir,
+          platformInstaller: FakeUpdatePlatformInstaller(),
+          storageMode: StorageMode.windowsInstalled,
+          appBuildInfo: const AppBuildInfo(semver: '1.2.0', buildNumber: '3'),
+        );
+        addTearDown(controller.dispose);
+        await tester.runAsync(() => controller.initializeAndAutoCheck());
+
+        await tester.pumpWidget(
+          _wrapLocalized(
+            AboutPage(
+              appBuildInfo: const AppBuildInfo(semver: '1.2.0', buildNumber: '3'),
+              schemaVersion: 2,
+              deviceId: kTestDeviceId,
+              storageMode: StorageMode.windowsInstalled,
+              updateController: controller,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Initially shows the verified cached v1.3.0 package + secondary re-check button.
+        expect(find.text('立即安装 v1.3.0'), findsOneWidget);
+        expect(find.byKey(const Key('about_recheck_update_button')), findsOneWidget);
+
+        // Tap secondary "重新检查更新" -> discovers newer v1.4.0 -> dialog opens.
+        await tester.tap(find.byKey(const Key('about_recheck_update_button')));
+        await _pumpUntilFound(
+          tester,
+          find.byKey(const Key('update_available_dialog')),
+        );
+        expect(find.text('v1.2.0 → v1.4.0'), findsOneWidget);
+
+        // Dismiss dialog with "稍后再说" -> AboutPage promotes v1.4.0 over older cached v1.3.0.
+        await tester.tap(find.byKey(const Key('update_dialog_later_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('发现新版本 v1.4.0'), findsOneWidget);
+        expect(find.text('下载新版本 v1.4.0'), findsOneWidget);
+        expect(find.text('立即安装 v1.3.0'), findsNothing);
       },
     );
   });

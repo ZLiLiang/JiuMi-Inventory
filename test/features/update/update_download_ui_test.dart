@@ -469,5 +469,136 @@ void main() {
         expect(File(p.join(cacheDir, fileName)).existsSync(), isFalse);
       },
     );
+
+    testWidgets(
+      'progress pill stays visible above pushed child routes (Settings → AboutPage) and AboutPage shows live 下载中 XX%',
+      (tester) async {
+        final tempDir = await tester.runAsync(
+          () => Directory.systemTemp.createTemp('jiumi_dl_ui_route_'),
+        );
+        addTearDown(() => tempDir!.delete(recursive: true));
+        final cacheDir = p.join(tempDir!.path, 'updates');
+        const fileName = 'JiuMi-Inventory-v1.3.0-windows-x64-setup.exe';
+
+        final chunk1 = List<int>.filled(32 * 1024, 0x41);
+        final chunk2 = List<int>.filled(32 * 1024, 0x42);
+        final fullPayload = <int>[...chunk1, ...chunk2];
+        final expectedSha = sha256.convert(fullPayload).toString();
+        final releaseSecondChunk = Completer<void>();
+
+        final server = await tester.runAsync(
+          () => HttpServer.bind(InternetAddress.loopbackIPv4, 0),
+        );
+        addTearDown(() {
+          if (!releaseSecondChunk.isCompleted) releaseSecondChunk.complete();
+          return server!.close(force: true);
+        });
+        server!.listen((req) async {
+          if (req.uri.path == '/repos/ZLiLiang/JiuMi-Inventory/releases') {
+            req.response
+              ..statusCode = HttpStatus.ok
+              ..headers.contentType = ContentType.json
+              ..write(
+                jsonEncode(
+                  [_releasePayload(server.port, sizeBytes: fullPayload.length)],
+                ),
+              );
+            await req.response.close();
+            return;
+          }
+          if (req.uri.path == '/download/$fileName') {
+            req.response
+              ..bufferOutput = false
+              ..statusCode = HttpStatus.ok
+              ..headers.contentLength = fullPayload.length;
+            req.response.add(chunk1);
+            await req.response.flush();
+            await releaseSecondChunk.future;
+            req.response.add(chunk2);
+            await req.response.close();
+            return;
+          }
+          if (req.uri.path == '/download/SHA256SUMS-windows.txt') {
+            req.response
+              ..statusCode = HttpStatus.ok
+              ..write('$expectedSha  $fileName\n');
+            await req.response.close();
+            return;
+          }
+          req.response.statusCode = HttpStatus.notFound;
+          await req.response.close();
+        });
+
+        final controller = UpdateController(
+          releaseSource: GitHubReleaseSource(
+            apiBaseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+          ),
+          prefsStore: UpdatePrefsStore(
+            filePath: p.join(tempDir.path, 'update_prefs.json'),
+          ),
+          updatesCacheDir: cacheDir,
+          platformInstaller: FakeUpdatePlatformInstaller(),
+          storageMode: StorageMode.windowsInstalled,
+          appBuildInfo: const AppBuildInfo(semver: '1.2.0', buildNumber: '3'),
+        );
+        addTearDown(controller.dispose);
+
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+
+        await tester.binding.setSurfaceSize(const Size(1280, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          JiuMiInventoryApp(
+            targetPlatformOverride: TargetPlatform.windows,
+            sessionFuture: Future.value(
+              AppSession(
+                database: db,
+                storageMode: StorageMode.windowsInstalled,
+                deviceId: kTestDeviceId,
+                appBuildInfo: const AppBuildInfo(
+                  semver: '1.2.0',
+                  buildNumber: '3',
+                ),
+                updateController: controller,
+              ),
+            ),
+          ),
+        );
+
+        await _pumpUntilFound(
+          tester,
+          find.byKey(const Key('update_available_dialog')),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('update_dialog_primary_button')));
+        await _pumpUntilFound(tester, find.text('50%'));
+        expect(find.byKey(const Key('update_progress_overlay')), findsOneWidget);
+
+        // Push child route (Settings -> AboutPage) while download is in progress.
+        await tester.tap(find.byKey(const Key('top_settings_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(find.byKey(const Key('windows_settings_about_tile')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        // Progress pill stays mounted above the pushed AboutPage route, and
+        // AboutPage renders the live "下载中 50%" button label.
+        expect(find.byKey(const Key('about_software_update_card')), findsOneWidget);
+        expect(find.byKey(const Key('update_progress_overlay')), findsOneWidget);
+        expect(find.text('下载中 50%'), findsOneWidget);
+
+        // Complete download while on AboutPage -> ready modal appears on top.
+        releaseSecondChunk.complete();
+        await _pumpUntilFound(
+          tester,
+          find.byKey(const Key('update_ready_dialog')),
+        );
+        expect(find.byKey(const Key('update_ready_dialog')), findsOneWidget);
+      },
+    );
   });
 }

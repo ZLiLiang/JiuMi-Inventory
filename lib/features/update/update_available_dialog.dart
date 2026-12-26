@@ -1,23 +1,14 @@
 import 'dart:async';
 
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
-import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/domain/update/release_models.dart';
+import 'package:jiumi_inventory/features/update/update_ui_helpers.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/update/update_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
-String formatUpdatePackageSize(int sizeBytes) {
-  if (sizeBytes < 1024) {
-    return '$sizeBytes B';
-  }
-  final kb = sizeBytes / 1024;
-  if (kb < 1024) {
-    return '${kb.toStringAsFixed(1)} KB';
-  }
-  final mb = kb / 1024;
-  return '${mb.toStringAsFixed(1)} MB';
-}
+export 'package:jiumi_inventory/features/update/update_ui_helpers.dart'
+    show formatUpdatePackageSize;
 
 /// Shows the "发现新版本" modal dialog with version transition, scrollable
 /// release notes, matched package size (when applicable), and actions.
@@ -167,16 +158,12 @@ Future<void> showUpdateAvailableDialog({
     case _UpdateDialogAction.primary:
       controller.dismissPromptForSession();
       if (isIos) {
-        final opened = await controller.openReleasePageInBrowser(
-          release.releasePageUrl,
+        if (!context.mounted) return;
+        await openReleasePageWithFeedback(
+          context: context,
+          controller: controller,
+          url: release.releasePageUrl,
         );
-        if (!opened && context.mounted) {
-          showAppToast(
-            context,
-            l10n.updateErrorOpenBrowserFailed,
-            isError: true,
-          );
-        }
       } else {
         unawaited(controller.startUpdateDownload(release));
       }

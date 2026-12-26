@@ -1,40 +1,43 @@
 import 'dart:async';
 
-import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/features/update/update_available_dialog.dart';
 import 'package:jiumi_inventory/features/update/update_ready_dialog.dart';
+import 'package:jiumi_inventory/features/update/update_ui_helpers.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/update/update_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Hosts the global non-blocking download/verification progress overlay and
-/// triggers the "下载完成，是否立即替换更新" modal once SHA-256 verification
-/// passes.
+/// Hosts the global non-blocking download/verification progress overlay above
+/// all routes and triggers both the startup "发现新版本" discovery modal and
+/// the "下载完成，是否立即替换更新" modal once SHA-256 verification passes.
 class UpdateGlobalHost extends StatefulWidget {
   const UpdateGlobalHost({
     super.key,
     required this.controller,
     required this.isMobile,
     required this.child,
+    this.navigatorKey,
   });
 
   final UpdateController? controller;
   final bool isMobile;
   final Widget child;
+  final GlobalKey<NavigatorState>? navigatorKey;
 
   @override
   State<UpdateGlobalHost> createState() => _UpdateGlobalHostState();
 }
 
 class _UpdateGlobalHostState extends State<UpdateGlobalHost> {
+  bool _isShowingUpdateDialog = false;
   bool _isShowingInstallDialog = false;
 
   @override
   void initState() {
     super.initState();
     widget.controller?.addListener(_handleControllerChanged);
-    _scheduleInstallPromptIfNeeded();
+    _schedulePromptsIfNeeded();
   }
 
   @override
@@ -43,7 +46,7 @@ class _UpdateGlobalHostState extends State<UpdateGlobalHost> {
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller?.removeListener(_handleControllerChanged);
       widget.controller?.addListener(_handleControllerChanged);
-      _scheduleInstallPromptIfNeeded();
+      _schedulePromptsIfNeeded();
     }
   }
 
@@ -56,7 +59,51 @@ class _UpdateGlobalHostState extends State<UpdateGlobalHost> {
   void _handleControllerChanged() {
     if (!mounted) return;
     setState(() {});
+    _schedulePromptsIfNeeded();
+  }
+
+  BuildContext? _resolveDialogContext() {
+    return widget.navigatorKey?.currentState?.overlay?.context ??
+        widget.navigatorKey?.currentContext ??
+        (mounted ? context : null);
+  }
+
+  void _schedulePromptsIfNeeded() {
     _scheduleInstallPromptIfNeeded();
+    _schedulePendingUpdatePromptIfNeeded();
+  }
+
+  void _schedulePendingUpdatePromptIfNeeded() {
+    final controller = widget.controller;
+    final pending = controller?.pendingPromptRelease;
+    if (controller == null ||
+        pending == null ||
+        _isShowingUpdateDialog ||
+        _isShowingInstallDialog) {
+      return;
+    }
+    _isShowingUpdateDialog = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _isShowingUpdateDialog = false;
+        return;
+      }
+      final currentPending = controller.pendingPromptRelease;
+      final dialogContext = _resolveDialogContext();
+      if (currentPending == null || dialogContext == null) {
+        _isShowingUpdateDialog = false;
+        return;
+      }
+      try {
+        await showUpdateAvailableDialog(
+          context: dialogContext,
+          controller: controller,
+          release: currentPending,
+        );
+      } finally {
+        _isShowingUpdateDialog = false;
+      }
+    });
   }
 
   void _scheduleInstallPromptIfNeeded() {
@@ -72,13 +119,14 @@ class _UpdateGlobalHostState extends State<UpdateGlobalHost> {
         _isShowingInstallDialog = false;
         return;
       }
-      if (!controller.hasPendingInstallPrompt) {
+      final dialogContext = _resolveDialogContext();
+      if (!controller.hasPendingInstallPrompt || dialogContext == null) {
         _isShowingInstallDialog = false;
         return;
       }
       try {
         await showUpdateReadyToInstallDialog(
-          context: context,
+          context: dialogContext,
           controller: controller,
         );
       } finally {
@@ -87,19 +135,13 @@ class _UpdateGlobalHostState extends State<UpdateGlobalHost> {
     });
   }
 
-  Future<void> _handleOpenBrowser(
-    BuildContext context,
-    UpdateController controller,
-  ) async {
-    final l10n = AppLocalizations.of(context)!;
-    final opened = await controller.openReleasePageInBrowser();
-    if (!opened && context.mounted) {
-      showAppToast(
-        context,
-        l10n.updateErrorOpenBrowserFailed,
-        isError: true,
-      );
-    }
+  Future<void> _handleOpenBrowser(UpdateController controller) async {
+    final targetContext = _resolveDialogContext();
+    if (targetContext == null) return;
+    await openReleasePageWithFeedback(
+      context: targetContext,
+      controller: controller,
+    );
   }
 
   @override
@@ -126,8 +168,7 @@ class _UpdateGlobalHostState extends State<UpdateGlobalHost> {
                 ? _UpdateProgressPill(controller: controller)
                 : _UpdateDownloadErrorBanner(
                     controller: controller,
-                    onOpenBrowser: () =>
-                        _handleOpenBrowser(context, controller),
+                    onOpenBrowser: () => _handleOpenBrowser(controller),
                   ),
           ),
         ),
@@ -152,14 +193,7 @@ class _UpdateProgressPill extends StatelessWidget {
         controller.availableRelease?.version.normalized ??
         '';
     final percent = progress?.percent;
-    final totalBytes = progress?.totalBytes;
-    final downloadedText = formatUpdatePackageSize(progress?.bytesReceived ?? 0);
-    final sizeDetail = totalBytes != null && totalBytes > 0
-        ? l10n.updateDownloadProgressDetail(
-            downloadedText,
-            formatUpdatePackageSize(totalBytes),
-          )
-        : downloadedText;
+    final sizeDetail = formatUpdateDownloadProgress(l10n, progress);
 
     return Material(
       key: const Key('update_progress_overlay'),

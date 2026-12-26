@@ -116,39 +116,10 @@ class UpdateDownloader {
         throw const UpdateException(UpdateErrorCode.downloadCancelled);
       }
       return text;
-    } on UpdateException {
-      rethrow;
-    } on TimeoutException catch (error) {
-      if (cancelToken?.isCancelled ?? false) {
-        throw const UpdateException(UpdateErrorCode.downloadCancelled);
-      }
-      throw UpdateException(
-        UpdateErrorCode.networkError,
-        detail: error.toString(),
-      );
-    } on SocketException catch (error) {
-      if (cancelToken?.isCancelled ?? false) {
-        throw const UpdateException(UpdateErrorCode.downloadCancelled);
-      }
-      throw UpdateException(
-        UpdateErrorCode.networkError,
-        detail: error.message,
-      );
-    } on HttpException catch (error) {
-      if (cancelToken?.isCancelled ?? false) {
-        throw const UpdateException(UpdateErrorCode.downloadCancelled);
-      }
-      throw UpdateException(
-        UpdateErrorCode.networkError,
-        detail: error.message,
-      );
     } catch (error) {
-      if (cancelToken?.isCancelled ?? false) {
-        throw const UpdateException(UpdateErrorCode.downloadCancelled);
-      }
-      throw UpdateException(
-        UpdateErrorCode.networkError,
-        detail: error.toString(),
+      throw _mapTransferError(
+        error,
+        isCancelled: cancelToken?.isCancelled ?? false,
       );
     } finally {
       client.close(force: true);
@@ -316,55 +287,50 @@ class UpdateDownloader {
       }
 
       return partFile;
-    } on UpdateException {
-      await _cleanupFailedPart(sink, partFile);
-      rethrow;
-    } on FileSystemException catch (error) {
-      await _cleanupFailedPart(sink, partFile);
-      throw UpdateException(
-        UpdateErrorCode.storageError,
-        detail: error.message,
-      );
-    } on TimeoutException catch (error) {
-      await _cleanupFailedPart(sink, partFile);
-      if (cancelled || (cancelToken?.isCancelled ?? false)) {
-        throw const UpdateException(UpdateErrorCode.downloadCancelled);
-      }
-      throw UpdateException(
-        UpdateErrorCode.networkError,
-        detail: error.toString(),
-      );
-    } on SocketException catch (error) {
-      await _cleanupFailedPart(sink, partFile);
-      if (cancelled || (cancelToken?.isCancelled ?? false)) {
-        throw const UpdateException(UpdateErrorCode.downloadCancelled);
-      }
-      throw UpdateException(
-        UpdateErrorCode.networkError,
-        detail: error.message,
-      );
-    } on HttpException catch (error) {
-      await _cleanupFailedPart(sink, partFile);
-      if (cancelled || (cancelToken?.isCancelled ?? false)) {
-        throw const UpdateException(UpdateErrorCode.downloadCancelled);
-      }
-      throw UpdateException(
-        UpdateErrorCode.networkError,
-        detail: error.message,
-      );
     } catch (error) {
       await _cleanupFailedPart(sink, partFile);
-      if (cancelled || (cancelToken?.isCancelled ?? false)) {
-        throw const UpdateException(UpdateErrorCode.downloadCancelled);
-      }
-      throw UpdateException(
-        UpdateErrorCode.networkError,
-        detail: error.toString(),
+      throw _mapTransferError(
+        error,
+        isCancelled: cancelled || (cancelToken?.isCancelled ?? false),
       );
     } finally {
       await subscription?.cancel();
       client.close(force: true);
     }
+  }
+
+  UpdateException _mapTransferError(
+    Object error, {
+    required bool isCancelled,
+  }) {
+    if (error is UpdateException) {
+      return error;
+    }
+    if (error is FileSystemException) {
+      return UpdateException(
+        UpdateErrorCode.storageError,
+        detail: error.message,
+      );
+    }
+    if (isCancelled) {
+      return const UpdateException(UpdateErrorCode.downloadCancelled);
+    }
+    if (error is SocketException) {
+      return UpdateException(
+        UpdateErrorCode.networkError,
+        detail: error.message,
+      );
+    }
+    if (error is HttpException) {
+      return UpdateException(
+        UpdateErrorCode.networkError,
+        detail: error.message,
+      );
+    }
+    return UpdateException(
+      UpdateErrorCode.networkError,
+      detail: error.toString(),
+    );
   }
 
   /// Streams [file] through `crypto.sha256` and returns the lowercase hex digest.

@@ -118,7 +118,7 @@ void main() {
         );
 
         expect(result.kind, UpdateInstallOutcomeKind.launched);
-        expect(events, ['on_before_exit', 'process_start', 'exit']);
+        expect(events, ['process_start', 'on_before_exit', 'exit']);
         expect(exitCode, 0);
         expect(launches, hasLength(1));
 
@@ -153,44 +153,49 @@ void main() {
       },
     );
 
-    test('cleans up temp script and does not exit when Process.start fails',
-        () async {
-      final root = await Directory.systemTemp.createTemp('jiumi_win_err_');
-      addTearDown(() => root.delete(recursive: true));
-      final tempDir = Directory(p.join(root.path, 'temp'))..createSync();
-      final setupExe = p.join(root.path, 'setup.exe');
-      await File(setupExe).writeAsBytes(const [0x4D, 0x5A]);
+    test(
+      'cleans up temp script and skips onBeforeExit and exit when Process.start fails',
+      () async {
+        final root = await Directory.systemTemp.createTemp('jiumi_win_err_');
+        addTearDown(() => root.delete(recursive: true));
+        final tempDir = Directory(p.join(root.path, 'temp'))..createSync();
+        final setupExe = p.join(root.path, 'setup.exe');
+        await File(setupExe).writeAsBytes(const [0x4D, 0x5A]);
 
-      var exited = false;
-      String? createdScriptPath;
+        var shutdownCalled = false;
+        var exited = false;
+        String? createdScriptPath;
 
-      final installer = DefaultUpdatePlatformInstaller(
-        isWindowsOverride: true,
-        tempDirResolver: () => tempDir,
-        executablePathResolver: () => p.join(root.path, 'jiumi_inventory.exe'),
-        currentPidResolver: () => 1234,
-        processStarter: (exe, args, {mode = ProcessStartMode.normal}) async {
-          createdScriptPath = args.last;
-          throw const ProcessException('powershell.exe', [], 'spawn failed');
-        },
-        exitProcess: (_) => exited = true,
-      );
+        final installer = DefaultUpdatePlatformInstaller(
+          isWindowsOverride: true,
+          tempDirResolver: () => tempDir,
+          executablePathResolver: () =>
+              p.join(root.path, 'jiumi_inventory.exe'),
+          currentPidResolver: () => 1234,
+          processStarter: (exe, args, {mode = ProcessStartMode.normal}) async {
+            createdScriptPath = args.last;
+            throw const ProcessException('powershell.exe', [], 'spawn failed');
+          },
+          exitProcess: (_) => exited = true,
+        );
 
-      final result = await installer.launchWindowsInstaller(
-        installerPath: setupExe,
-        onBeforeExit: () async {},
-      );
+        final result = await installer.launchWindowsInstaller(
+          installerPath: setupExe,
+          onBeforeExit: () async => shutdownCalled = true,
+        );
 
-      expect(result.kind, UpdateInstallOutcomeKind.failed);
-      expect(exited, isFalse);
-      expect(createdScriptPath, isNotNull);
-      expect(File(createdScriptPath!).existsSync(), isFalse);
-    });
+        expect(result.kind, UpdateInstallOutcomeKind.failed);
+        expect(shutdownCalled, isFalse);
+        expect(exited, isFalse);
+        expect(createdScriptPath, isNotNull);
+        expect(File(createdScriptPath!).existsSync(), isFalse);
+      },
+    );
   });
 
   group('DefaultUpdatePlatformInstaller Windows portable handoff', () {
     test(
-      'runs onBeforeExit, places detached script in system temp outside portable dir, launches PowerShell, and exits',
+      'places detached script in system temp outside portable dir, launches PowerShell, runs onBeforeExit, and exits',
       () async {
         final root = await Directory.systemTemp.createTemp('jiumi_win_port_');
         addTearDown(() => root.delete(recursive: true));
@@ -236,7 +241,7 @@ void main() {
         );
 
         expect(result.kind, UpdateInstallOutcomeKind.launched);
-        expect(events, ['on_before_exit', 'process_start', 'exit']);
+        expect(events, ['process_start', 'on_before_exit', 'exit']);
         expect(exitCode, 0);
         expect(launches, hasLength(1));
 

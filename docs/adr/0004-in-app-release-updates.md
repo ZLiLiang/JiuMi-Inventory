@@ -23,9 +23,10 @@ At the same time, store machines frequently operate on flaky or offline shop net
   - `StorageLayout` adds `update_prefs.json` (in the storage root directory alongside `device.json`, `sync_peers.json`, and `export_prefs.json`) to store `autoCheckOnStartup`, `skippedVersion`, and optional cached package metadata, plus an `updates/` cache directory for temporary downloads and verified packages.
   - OS-level handoff operations (opening external browser URLs, and later querying Android ABIs or invoking platform installers) live behind the single `UpdatePlatformInstaller` boundary interface so service and widget tests remain hermetic using local loopback `HttpServer` instances and temporary directories.
 - **Platform Capabilities**:
-  - Windows (Installed & Portable) and Android support in-app update checking (and subsequent background download + SHA-256 verified overwrite install).
+  - Windows (Installed & Portable) and Android support in-app update checking, background download, and SHA-256 verified overwrite installation.
+  - Android declares `android.permission.REQUEST_INSTALL_PACKAGES` and shares verified cached APKs via `FileProvider` (`ACTION_INSTALL_PACKAGE`) to hand off overwrite installation to the system package installer, guiding users to enable "Install unknown apps" when permission has not yet been granted.
   - iOS supports in-app update checking and discovery prompts, handing off to the external browser Release page (`前往下载页`) for manual IPA sideloading because iOS forbids self-replacement.
-  - All platforms offer a manual browser fallback (`在浏览器中打开下载页`) whenever network checks fail.
+  - All platforms offer a manual browser fallback (`在浏览器中打开下载页`) whenever network checks or downloads fail.
 
 ## Considered Options
 

@@ -14,7 +14,6 @@ import 'package:jiumi_inventory/features/mobile_inventory/widgets/mobile_jiggle_
 import 'package:jiumi_inventory/features/mobile_inventory/widgets/mobile_style_card.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/widgets/warehouse_switcher_sheet.dart';
 import 'package:jiumi_inventory/features/shared/warehouse_actions.dart';
-import 'package:jiumi_inventory/features/update/update_available_dialog.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
@@ -82,7 +81,6 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
   bool _isQuickSyncing = false;
   bool _isSyncInFlight = false;
   DateTime? _lastAutoSyncAt;
-  bool _isShowingUpdateDialog = false;
 
   void _toggleManageMode() {
     setState(() {
@@ -95,7 +93,6 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.updateController?.addListener(_handleUpdateControllerChanged);
-    _schedulePendingUpdatePrompt();
     _loadInitial();
   }
 
@@ -105,7 +102,6 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     if (oldWidget.updateController != widget.updateController) {
       oldWidget.updateController?.removeListener(_handleUpdateControllerChanged);
       widget.updateController?.addListener(_handleUpdateControllerChanged);
-      _schedulePendingUpdatePrompt();
     }
   }
 
@@ -120,36 +116,6 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
   void _handleUpdateControllerChanged() {
     if (!mounted) return;
     setState(() {});
-    _schedulePendingUpdatePrompt();
-  }
-
-  void _schedulePendingUpdatePrompt() {
-    final controller = widget.updateController;
-    final pending = controller?.pendingPromptRelease;
-    if (controller == null || pending == null || _isShowingUpdateDialog) {
-      return;
-    }
-    _isShowingUpdateDialog = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) {
-        _isShowingUpdateDialog = false;
-        return;
-      }
-      final currentPending = controller.pendingPromptRelease;
-      if (currentPending == null) {
-        _isShowingUpdateDialog = false;
-        return;
-      }
-      try {
-        await showUpdateAvailableDialog(
-          context: context,
-          controller: controller,
-          release: currentPending,
-        );
-      } finally {
-        _isShowingUpdateDialog = false;
-      }
-    });
   }
 
   @override

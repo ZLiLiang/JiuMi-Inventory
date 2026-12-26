@@ -1755,11 +1755,35 @@ abstract class AppLocalizations {
   /// **'检查更新'**
   String get updateCheckButton;
 
+  /// No description provided for @updateRecheckButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新检查更新'**
+  String get updateRecheckButton;
+
   /// No description provided for @updateCheckingButton.
   ///
   /// In zh, this message translates to:
   /// **'正在检查更新...'**
   String get updateCheckingButton;
+
+  /// No description provided for @updateDownloadingButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载中...'**
+  String get updateDownloadingButton;
+
+  /// No description provided for @updateDownloadingButtonWithPercent.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载中 {percent}%'**
+  String updateDownloadingButtonWithPercent(int percent);
+
+  /// No description provided for @updateVerifyingButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'校验中...'**
+  String get updateVerifyingButton;
 
   /// No description provided for @updatePrimaryActionButton.
   ///
@@ -1770,7 +1794,7 @@ abstract class AppLocalizations {
   /// No description provided for @updateActionButtonWithVersion.
   ///
   /// In zh, this message translates to:
-  /// **'立即更新 v{version}'**
+  /// **'下载新版本 v{version}'**
   String updateActionButtonWithVersion(String version);
 
   /// No description provided for @updateOpenDownloadPageButton.

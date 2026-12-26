@@ -12,7 +12,6 @@ import 'package:jiumi_inventory/features/backup/backup_restore_page.dart';
 import 'package:jiumi_inventory/features/export/export_excel_dialog.dart';
 import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
 import 'package:jiumi_inventory/features/shared/warehouse_actions.dart';
-import 'package:jiumi_inventory/features/update/update_available_dialog.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/edit_dialogs.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/register_stock_dialog.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/style_group_card.dart';
@@ -64,14 +63,12 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   Object? _loadError;
   int _refreshRequestSeq = 0;
   StreamSubscription<LanSyncSummary>? _hostSyncSub;
-  bool _isShowingUpdateDialog = false;
 
   @override
   void initState() {
     super.initState();
     _bindHostSyncStream();
     widget.updateController?.addListener(_handleUpdateControllerChanged);
-    _schedulePendingUpdatePrompt();
     _loadInitial();
   }
 
@@ -84,7 +81,6 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     if (oldWidget.updateController != widget.updateController) {
       oldWidget.updateController?.removeListener(_handleUpdateControllerChanged);
       widget.updateController?.addListener(_handleUpdateControllerChanged);
-      _schedulePendingUpdatePrompt();
     }
   }
 
@@ -100,36 +96,6 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   void _handleUpdateControllerChanged() {
     if (!mounted) return;
     setState(() {});
-    _schedulePendingUpdatePrompt();
-  }
-
-  void _schedulePendingUpdatePrompt() {
-    final controller = widget.updateController;
-    final pending = controller?.pendingPromptRelease;
-    if (controller == null || pending == null || _isShowingUpdateDialog) {
-      return;
-    }
-    _isShowingUpdateDialog = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) {
-        _isShowingUpdateDialog = false;
-        return;
-      }
-      final currentPending = controller.pendingPromptRelease;
-      if (currentPending == null) {
-        _isShowingUpdateDialog = false;
-        return;
-      }
-      try {
-        await showUpdateAvailableDialog(
-          context: context,
-          controller: controller,
-          release: currentPending,
-        );
-      } finally {
-        _isShowingUpdateDialog = false;
-      }
-    });
   }
 
   void _bindHostSyncStream() {
