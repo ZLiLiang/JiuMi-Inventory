@@ -1730,6 +1730,150 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已自动同步来自 {deviceName} 的更新'**
   String lanSyncAutoSyncedSnack(String deviceName);
+
+  /// No description provided for @updateCardTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'软件更新'**
+  String get updateCardTitle;
+
+  /// No description provided for @updateCurrentVersionSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前版本：{version}'**
+  String updateCurrentVersionSummary(String version);
+
+  /// No description provided for @updateAvailableSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'发现新版本 v{version}'**
+  String updateAvailableSummary(String version);
+
+  /// No description provided for @updateCheckButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查更新'**
+  String get updateCheckButton;
+
+  /// No description provided for @updateCheckingButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在检查更新...'**
+  String get updateCheckingButton;
+
+  /// No description provided for @updatePrimaryActionButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'立即更新'**
+  String get updatePrimaryActionButton;
+
+  /// No description provided for @updateActionButtonWithVersion.
+  ///
+  /// In zh, this message translates to:
+  /// **'立即更新 v{version}'**
+  String updateActionButtonWithVersion(String version);
+
+  /// No description provided for @updateOpenDownloadPageButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'前往下载页'**
+  String get updateOpenDownloadPageButton;
+
+  /// No description provided for @updateOpenDownloadPageButtonWithVersion.
+  ///
+  /// In zh, this message translates to:
+  /// **'前往下载页 v{version}'**
+  String updateOpenDownloadPageButtonWithVersion(String version);
+
+  /// No description provided for @updateAutoCheckSwitchTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动时自动检查更新'**
+  String get updateAutoCheckSwitchTitle;
+
+  /// No description provided for @updateAutoCheckSwitchSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'联网检查最新正式版，离线时静默不打扰'**
+  String get updateAutoCheckSwitchSubtitle;
+
+  /// No description provided for @updateDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'发现新版本'**
+  String get updateDialogTitle;
+
+  /// No description provided for @updateDialogVersionTransition.
+  ///
+  /// In zh, this message translates to:
+  /// **'v{current} → v{latest}'**
+  String updateDialogVersionTransition(String current, String latest);
+
+  /// No description provided for @updateDialogPackageSize.
+  ///
+  /// In zh, this message translates to:
+  /// **'安装包大小：{size}'**
+  String updateDialogPackageSize(String size);
+
+  /// No description provided for @updateDialogNotesLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新说明'**
+  String get updateDialogNotesLabel;
+
+  /// No description provided for @updateDialogEmptyNotes.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无更新说明'**
+  String get updateDialogEmptyNotes;
+
+  /// No description provided for @updateDialogLaterButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'稍后再说'**
+  String get updateDialogLaterButton;
+
+  /// No description provided for @updateDialogSkipButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳过此版本'**
+  String get updateDialogSkipButton;
+
+  /// No description provided for @updateUpToDateSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已是最新版本'**
+  String get updateUpToDateSnack;
+
+  /// No description provided for @updateOpenInBrowserFallbackButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'在浏览器中打开下载页'**
+  String get updateOpenInBrowserFallbackButton;
+
+  /// No description provided for @updateErrorNetwork.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查更新失败：网络连接不可用或超时，请稍后重试。'**
+  String get updateErrorNetwork;
+
+  /// No description provided for @updateErrorHttp.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查更新失败：服务器返回异常状态（HTTP {statusCode}）。'**
+  String updateErrorHttp(int statusCode);
+
+  /// No description provided for @updateErrorInvalidResponse.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查更新失败：发布信息格式异常。'**
+  String get updateErrorInvalidResponse;
+
+  /// No description provided for @updateErrorOpenBrowserFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法打开外部浏览器，请手动访问发布页下载。'**
+  String get updateErrorOpenBrowserFailed;
 }
 
 class _AppLocalizationsDelegate

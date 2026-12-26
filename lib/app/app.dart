@@ -18,6 +18,10 @@ import 'package:jiumi_inventory/services/export/export_service.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
+import 'package:jiumi_inventory/services/update/github_release_source.dart';
+import 'package:jiumi_inventory/services/update/update_controller.dart';
+import 'package:jiumi_inventory/services/update/update_platform_installer.dart';
+import 'package:jiumi_inventory/services/update/update_prefs_store.dart';
 import 'package:material_ui/material_ui.dart';
 
 class AppSession {
@@ -34,6 +38,7 @@ class AppSession {
     this.lanSyncService,
     this.exportService,
     this.backupRestoreService,
+    this.updateController,
     this.databaseOpener,
     this.appBuildInfo = AppBuildInfo.current,
   });
@@ -50,6 +55,7 @@ class AppSession {
   final LanSyncService? lanSyncService;
   final ExportService? exportService;
   final BackupRestoreService? backupRestoreService;
+  final UpdateController? updateController;
   final Future<AppDatabase> Function(File dbFile)? databaseOpener;
   final AppBuildInfo appBuildInfo;
 }
@@ -128,12 +134,14 @@ class _BootstrapGateState extends State<_BootstrapGate> {
   LanSyncService? _ownedLanSyncService;
   ExportService? _ownedExportService;
   BackupRestoreService? _ownedBackupRestoreService;
+  UpdateController? _ownedUpdateController;
   AppLocalizations? _lastL10n;
   int _sessionEpoch = 0;
 
   @override
   void dispose() {
     _ownedLanSyncService?.dispose();
+    _ownedUpdateController?.dispose();
     super.dispose();
   }
 
@@ -170,6 +178,22 @@ class _BootstrapGateState extends State<_BootstrapGate> {
       _ownedBackupRestoreService = null;
     }
 
+    _ownedUpdateController?.dispose();
+    if (session.updateController == null && session.storageLayout != null) {
+      _ownedUpdateController = UpdateController(
+        releaseSource: GitHubReleaseSource(),
+        prefsStore: UpdatePrefsStore(
+          filePath: session.storageLayout!.updatePrefsJsonPath,
+          platformIO: session.platformIO,
+        ),
+        platformInstaller: const DefaultUpdatePlatformInstaller(),
+        storageMode: session.storageMode,
+        appBuildInfo: session.appBuildInfo,
+      );
+    } else {
+      _ownedUpdateController = null;
+    }
+
     _rebuildDbBoundServices(session, l10n);
 
     final resolvedExportService = session.exportService ?? _ownedExportService;
@@ -183,6 +207,13 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     if (resolvedBackupService != null) {
       unawaited(
         resolvedBackupService.cleanupExpiredBackupCache().catchError((_) => 0),
+      );
+    }
+    final resolvedUpdateController =
+        session.updateController ?? _ownedUpdateController;
+    if (resolvedUpdateController != null) {
+      unawaited(
+        resolvedUpdateController.initializeAndAutoCheck().catchError((_) {}),
       );
     }
   }
@@ -310,6 +341,8 @@ class _BootstrapGateState extends State<_BootstrapGate> {
         final exportService = session.exportService ?? _ownedExportService;
         final backupRestoreService =
             session.backupRestoreService ?? _ownedBackupRestoreService;
+        final updateController =
+            session.updateController ?? _ownedUpdateController;
 
         if (_isMobile) {
           return MobileInventoryScreen(
@@ -323,6 +356,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
             lanSyncService: lanSyncService,
             exportService: exportService,
             backupRestoreService: backupRestoreService,
+            updateController: updateController,
           );
         }
 
@@ -336,6 +370,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
           lanSyncService: lanSyncService,
           exportService: exportService,
           backupRestoreService: backupRestoreService,
+          updateController: updateController,
         );
       },
     );

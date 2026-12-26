@@ -627,5 +627,81 @@
         "type": "String"
       }
     }
-  }
+  },
+  "updateCardTitle": "软件更新",
+  "updateCurrentVersionSummary": "当前版本：{version}",
+  "@updateCurrentVersionSummary": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateAvailableSummary": "发现新版本 v{version}",
+  "@updateAvailableSummary": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateCheckButton": "检查更新",
+  "updateCheckingButton": "正在检查更新...",
+  "updatePrimaryActionButton": "立即更新",
+  "updateActionButtonWithVersion": "立即更新 v{version}",
+  "@updateActionButtonWithVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateOpenDownloadPageButton": "前往下载页",
+  "updateOpenDownloadPageButtonWithVersion": "前往下载页 v{version}",
+  "@updateOpenDownloadPageButtonWithVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateAutoCheckSwitchTitle": "启动时自动检查更新",
+  "updateAutoCheckSwitchSubtitle": "联网检查最新正式版，离线时静默不打扰",
+  "updateDialogTitle": "发现新版本",
+  "updateDialogVersionTransition": "v{current} → v{latest}",
+  "@updateDialogVersionTransition": {
+    "placeholders": {
+      "current": {
+        "type": "String"
+      },
+      "latest": {
+        "type": "String"
+      }
+    }
+  },
+  "updateDialogPackageSize": "安装包大小：{size}",
+  "@updateDialogPackageSize": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "updateDialogNotesLabel": "更新说明",
+  "updateDialogEmptyNotes": "暂无更新说明",
+  "updateDialogLaterButton": "稍后再说",
+  "updateDialogSkipButton": "跳过此版本",
+  "updateUpToDateSnack": "已是最新版本",
+  "updateOpenInBrowserFallbackButton": "在浏览器中打开下载页",
+  "updateErrorNetwork": "检查更新失败：网络连接不可用或超时，请稍后重试。",
+  "updateErrorHttp": "检查更新失败：服务器返回异常状态（HTTP {statusCode}）。",
+  "@updateErrorHttp": {
+    "placeholders": {
+      "statusCode": {
+        "type": "int"
+      }
+    }
+  },
+  "updateErrorInvalidResponse": "检查更新失败：发布信息格式异常。",
+  "updateErrorOpenBrowserFailed": "无法打开外部浏览器，请手动访问发布页下载。"
 }

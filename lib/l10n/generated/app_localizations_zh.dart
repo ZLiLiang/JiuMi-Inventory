@@ -934,4 +934,90 @@ class AppLocalizationsZh extends AppLocalizations {
   String lanSyncAutoSyncedSnack(String deviceName) {
     return '已自动同步来自 $deviceName 的更新';
   }
+
+  @override
+  String get updateCardTitle => '软件更新';
+
+  @override
+  String updateCurrentVersionSummary(String version) {
+    return '当前版本：$version';
+  }
+
+  @override
+  String updateAvailableSummary(String version) {
+    return '发现新版本 v$version';
+  }
+
+  @override
+  String get updateCheckButton => '检查更新';
+
+  @override
+  String get updateCheckingButton => '正在检查更新...';
+
+  @override
+  String get updatePrimaryActionButton => '立即更新';
+
+  @override
+  String updateActionButtonWithVersion(String version) {
+    return '立即更新 v$version';
+  }
+
+  @override
+  String get updateOpenDownloadPageButton => '前往下载页';
+
+  @override
+  String updateOpenDownloadPageButtonWithVersion(String version) {
+    return '前往下载页 v$version';
+  }
+
+  @override
+  String get updateAutoCheckSwitchTitle => '启动时自动检查更新';
+
+  @override
+  String get updateAutoCheckSwitchSubtitle => '联网检查最新正式版，离线时静默不打扰';
+
+  @override
+  String get updateDialogTitle => '发现新版本';
+
+  @override
+  String updateDialogVersionTransition(String current, String latest) {
+    return 'v$current → v$latest';
+  }
+
+  @override
+  String updateDialogPackageSize(String size) {
+    return '安装包大小：$size';
+  }
+
+  @override
+  String get updateDialogNotesLabel => '更新说明';
+
+  @override
+  String get updateDialogEmptyNotes => '暂无更新说明';
+
+  @override
+  String get updateDialogLaterButton => '稍后再说';
+
+  @override
+  String get updateDialogSkipButton => '跳过此版本';
+
+  @override
+  String get updateUpToDateSnack => '已是最新版本';
+
+  @override
+  String get updateOpenInBrowserFallbackButton => '在浏览器中打开下载页';
+
+  @override
+  String get updateErrorNetwork => '检查更新失败：网络连接不可用或超时，请稍后重试。';
+
+  @override
+  String updateErrorHttp(int statusCode) {
+    return '检查更新失败：服务器返回异常状态（HTTP $statusCode）。';
+  }
+
+  @override
+  String get updateErrorInvalidResponse => '检查更新失败：发布信息格式异常。';
+
+  @override
+  String get updateErrorOpenBrowserFailed => '无法打开外部浏览器，请手动访问发布页下载。';
 }
