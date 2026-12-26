@@ -25,6 +25,29 @@ import 'package:jiumi_inventory/services/update/update_platform_installer.dart';
 import 'package:jiumi_inventory/services/update/update_prefs_store.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Cleanly stops local LAN Sync services and closes the active SQLite/Drift
+/// database before handing off to an external Windows self-updater and exiting
+/// the process, preventing WAL locks and stale open file handles.
+Future<void> performPreExitShutdown({
+  LanSyncService? lanSyncService,
+  AppDatabase? database,
+}) async {
+  if (lanSyncService != null) {
+    try {
+      await lanSyncService.dispose();
+    } catch (_) {
+      // Best-effort LAN Sync shutdown; continue closing SQLite.
+    }
+  }
+  if (database != null) {
+    try {
+      await database.close();
+    } catch (_) {
+      // Best-effort database close before process exit.
+    }
+  }
+}
+
 class AppSession {
   const AppSession({
     required this.database,
@@ -40,6 +63,7 @@ class AppSession {
     this.exportService,
     this.backupRestoreService,
     this.updateController,
+    this.updatePlatformInstaller,
     this.databaseOpener,
     this.appBuildInfo = AppBuildInfo.current,
   });
@@ -57,6 +81,7 @@ class AppSession {
   final ExportService? exportService;
   final BackupRestoreService? backupRestoreService;
   final UpdateController? updateController;
+  final UpdatePlatformInstaller? updatePlatformInstaller;
   final Future<AppDatabase> Function(File dbFile)? databaseOpener;
   final AppBuildInfo appBuildInfo;
 }
@@ -188,8 +213,13 @@ class _BootstrapGateState extends State<_BootstrapGate> {
           platformIO: session.platformIO,
         ),
         updatesCacheDir: session.storageLayout!.updatesCacheDir,
-        platformInstaller: const DefaultUpdatePlatformInstaller(),
+        platformInstaller: session.updatePlatformInstaller ??
+            const DefaultUpdatePlatformInstaller(),
         storageMode: session.storageMode,
+        onBeforeAppExit: () => performPreExitShutdown(
+          lanSyncService: session.lanSyncService ?? _ownedLanSyncService,
+          database: _activeDatabase,
+        ),
         appBuildInfo: session.appBuildInfo,
       );
     } else {
