@@ -60,7 +60,40 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_android_rele
 - `android:allowBackup="false"`
 - `android:fullBackupContent="false"`
 - `android:dataExtractionRules` 指向 `@xml/data_extraction_rules`（排除全部云备份与设备迁移域）
-- `uses-permission` 严格仅允许 `INTERNET`、`ACCESS_NETWORK_STATE`、`CAMERA`（以及 AndroidX 自动注入的私有 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`），无多余敏感权限。
+- `uses-permission` 严格仅允许 `INTERNET`、`ACCESS_NETWORK_STATE`、`CAMERA`、`REQUEST_INSTALL_PACKAGES`（以及 AndroidX 自动注入的私有 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`），无多余敏感权限。
+
+---
+
+## 2.5 GitHub Actions 云端自动化发布构建
+
+发布正式 GitHub Release（`release: [published]`）或手动触发 `workflow_dispatch` 时，仓库自动运行以下全平台构建工作流并校验/上传产物：
+
+| 平台 | 工作流文件 | 运行环境 | 自动产出物 |
+| --- | --- | --- | --- |
+| Windows x64 | `.github/workflows/build-windows-release.yml` | `windows-latest` | `JiuMi-Inventory-v<semver>-windows-x64-setup.exe`、`JiuMi-Inventory-v<semver>-windows-x64-portable.zip`、`SHA256SUMS-windows.txt` |
+| Android | `.github/workflows/build-android-release.yml` | `ubuntu-latest` | `JiuMi-Inventory-v<semver>-android-arm64-v8a.apk`、`JiuMi-Inventory-v<semver>-android-armeabi-v7a.apk`、`SHA256SUMS-android.txt` |
+| iOS（未签名） | `.github/workflows/build-ios-unsigned-ipa.yml` | `macos-latest` | `JiuMi-Inventory-v<semver>-ios-unsigned.ipa` |
+
+- **`release: [published]`**：以发布 Tag（去除前导 `v`）作为 `<semver>` 构建、校验并自动通过 `gh release upload --clobber` 上传至对应 GitHub Release，文件名与 `SHA256SUMS-*.txt` 与应用内更新器规则完全一致。
+- **`workflow_dispatch`**：以 `pubspec.yaml` 当前版本构建并仅上传至 GitHub Actions Artifacts（保留 30 天），便于发版前干跑验收与核对签名指纹。
+
+### 配置 Android 正式签名 Repository Secrets（仅需配置一次）
+
+`build-android-release.yml` 通过以下 4 个 GitHub Repository Secrets 注入与本地一致的正式签名证书（满足 ADR 0003 覆盖安装保数据要求）：
+
+- `ANDROID_KEYSTORE_BASE64`：离线 `.jks` 文件的 Base64 编码
+- `ANDROID_KEYSTORE_PASSWORD`：Keystore 密码
+- `ANDROID_KEY_ALIAS`：Key Alias
+- `ANDROID_KEY_PASSWORD`：Key 密码
+
+在保存离线 Keystore 的本地主机上通过 `gh secret set` 写入（严禁打印明文或提交到 Git）：
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("E:\MyProgram\JiuMi-Secrets\jiumi-release.jks")) |
+  gh secret set ANDROID_KEYSTORE_BASE64 --repo ZLiLiang/JiuMi-Inventory
+```
+
+工作流构建完成后会执行 `apksigner verify --print-certs` 并输出公开的证书 SHA-256 指纹，可在 Actions 日志中与历史正式版核对是否完全一致。
 
 ---
 
