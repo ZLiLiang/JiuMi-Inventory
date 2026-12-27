@@ -2066,6 +2066,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'拖动调整货号 {itemCode} 排序'**
   String reorderStyleSemanticsLabel(String itemCode);
+
+  /// Screen-reader semantics label for an inline SKU On-Hand Quantity input
+  ///
+  /// In zh, this message translates to:
+  /// **'{color} {size} 在库数量'**
+  String skuQuantityInputSemanticsLabel(String color, String size);
+
+  /// Screen-reader semantics label for a Style reorder drag handle
+  ///
+  /// In zh, this message translates to:
+  /// **'拖动排序货号 {itemCode}'**
+  String styleDragHandleSemanticsLabel(String itemCode);
+
+  /// Concise empty-Warehouse guidance on mobile pointing to the bottom register stock primary button
+  ///
+  /// In zh, this message translates to:
+  /// **'点击下方「登记库存」，录入本仓库的首个货号与规格'**
+  String get mobileEmptyInventorySubtitle;
 }
 
 class _AppLocalizationsDelegate
