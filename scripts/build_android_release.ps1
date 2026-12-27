@@ -21,26 +21,32 @@ function Resolve-Aapt2Executable {
         throw "Specified -Aapt2Path does not exist: $ExplicitPath"
     }
 
+    $isUnix = [bool](
+        (Get-Variable -Name IsLinux -ErrorAction SilentlyContinue | Where-Object { $_.Value }) -or
+        (Get-Variable -Name IsMacOS -ErrorAction SilentlyContinue | Where-Object { $_.Value })
+    )
+    $aapt2Name = if ($isUnix) { "aapt2" } else { "aapt2.exe" }
+
     $sdkRoots = @()
     if ($env:ANDROID_HOME) { $sdkRoots += $env:ANDROID_HOME }
     if ($env:ANDROID_SDK_ROOT) { $sdkRoots += $env:ANDROID_SDK_ROOT }
-    $sdkRoots += "D:\Tools\Android\Sdk"
+    if (-not $isUnix) { $sdkRoots += "D:\Tools\Android\Sdk" }
 
     foreach ($root in ($sdkRoots | Select-Object -Unique)) {
         $btDir = Join-Path $root "build-tools"
         if (-not (Test-Path $btDir -PathType Container)) { continue }
         $aapt2 = Get-ChildItem -Path $btDir -Directory |
             Sort-Object Name -Descending |
-            ForEach-Object { Join-Path $_.FullName "aapt2.exe" } |
+            ForEach-Object { Join-Path $_.FullName $aapt2Name } |
             Where-Object { Test-Path $_ -PathType Leaf } |
             Select-Object -First 1
         if ($aapt2) { return $aapt2 }
     }
 
-    $cmd = Get-Command "aapt2.exe" -ErrorAction SilentlyContinue
+    $cmd = Get-Command $aapt2Name -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
 
-    throw "aapt2.exe not found in Android SDK build-tools. Pass -Aapt2Path or set ANDROID_HOME."
+    throw "$aapt2Name not found in Android SDK build-tools. Pass -Aapt2Path or set ANDROID_HOME."
 }
 
 function Test-MergedManifestAudit {
@@ -156,7 +162,7 @@ try {
     $semVer = if ($Version) { $Version } else { $pubspecVer.SemVer }
     $aapt2 = Resolve-Aapt2Executable -ExplicitPath $Aapt2Path
 
-    $keyPropsPath = Join-Path $RepoRoot "android\key.properties"
+    $keyPropsPath = [System.IO.Path]::Combine($RepoRoot, "android", "key.properties")
     $hasEnvKeystore = -not [string]::IsNullOrWhiteSpace($env:JIUMI_KEYSTORE_PATH)
     $hasReleaseKeystore = (Test-Path $keyPropsPath -PathType Leaf) -or $hasEnvKeystore
 
@@ -187,7 +193,7 @@ try {
         }
     }
 
-    $apkOutDir = Join-Path $RepoRoot "build\app\outputs\flutter-apk"
+    $apkOutDir = [System.IO.Path]::Combine($RepoRoot, "build", "app", "outputs", "flutter-apk")
     $srcArm64 = Join-Path $apkOutDir "app-arm64-v8a-release.apk"
     $srcArmV7 = Join-Path $apkOutDir "app-armeabi-v7a-release.apk"
 

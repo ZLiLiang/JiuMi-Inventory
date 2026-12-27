@@ -18,6 +18,8 @@ function Resolve-IsccExecutable {
     if ($ExplicitPath) { $candidates += $ExplicitPath }
     $candidates += @(
         "D:\Tools\InnoSetup6\ISCC.exe",
+        "C:\Program Files (x86)\Inno Setup 7\ISCC.exe",
+        "C:\Program Files\Inno Setup 7\ISCC.exe",
         "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
         "C:\Program Files\Inno Setup 6\ISCC.exe"
     )
@@ -52,12 +54,29 @@ function Resolve-VcRedistDirectory {
         "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Redist\MSVC"
     )
 
-    foreach ($root in $searchRoots) {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    if ($vswhere -and (Test-Path $vswhere -PathType Leaf)) {
+        $vsInstallPaths = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+        foreach ($vsPath in @($vsInstallPaths)) {
+            if ($vsPath) {
+                $searchRoots = @((Join-Path $vsPath "VC\Redist\MSVC")) + $searchRoots
+            }
+        }
+    }
+
+    foreach ($root in ($searchRoots | Select-Object -Unique)) {
         if (-not (Test-Path $root -PathType Container)) { continue }
         $crtDirs = Get-ChildItem -Path $root -Directory |
             Sort-Object Name -Descending |
-            ForEach-Object { Join-Path $_.FullName "x64\Microsoft.VC143.CRT" } |
-            Where-Object { Test-Path $_ -PathType Container }
+            ForEach-Object {
+                $x64Dir = Join-Path $_.FullName "x64"
+                if (Test-Path $x64Dir -PathType Container) {
+                    Get-ChildItem -Path $x64Dir -Directory -Filter "Microsoft.VC14*.CRT" |
+                        Sort-Object Name -Descending |
+                        ForEach-Object { $_.FullName }
+                }
+            } |
+            Where-Object { $_ -and (Test-Path $_ -PathType Container) }
         if ($crtDirs) {
             return ($crtDirs | Select-Object -First 1)
         }
