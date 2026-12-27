@@ -494,7 +494,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
           backgroundColor: tokens.canvas,
           body: Column(
             children: [
-              _buildTopBar(context, l10n, theme, colorScheme, tokens),
+              _buildTopBar(context, l10n, theme, tokens),
               Expanded(
                 child: _isLoading
                     ? const Center(child: CircularProgressIndicator())
@@ -504,7 +504,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                               l10n.localizeInventoryError(_loadError!),
                             ),
                           )
-                        : _buildBody(context, l10n, theme, colorScheme),
+                        : _buildBody(context, l10n, theme, colorScheme, tokens),
               ),
             ],
           ),
@@ -532,7 +532,6 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     BuildContext context,
     AppLocalizations l10n,
     ThemeData theme,
-    ColorScheme colorScheme,
     AppTokens tokens,
   ) {
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
@@ -554,7 +553,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final isWide = constraints.maxWidth >= wideBreakpoint;
-            final searchBox = _buildSearchField(l10n, colorScheme, tokens);
+            final searchBox = _buildSearchField(l10n, tokens);
             final actionButtons = _buildActionButtons(l10n, tokens);
 
             if (isWide) {
@@ -564,7 +563,6 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                   if (_warehouses.isNotEmpty) ...[
                     _buildWarehouseTabs(
                       l10n,
-                      colorScheme,
                       tokens,
                       maxWidth: maxTabsWidth,
                     ),
@@ -589,7 +587,6 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                     if (_warehouses.isNotEmpty)
                       _buildWarehouseTabs(
                         l10n,
-                        colorScheme,
                         tokens,
                         maxWidth: constraints.maxWidth,
                       ),
@@ -626,7 +623,6 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
 
   Widget _buildWarehouseTabs(
     AppLocalizations l10n,
-    ColorScheme colorScheme,
     AppTokens tokens, {
     required double maxWidth,
   }) {
@@ -682,7 +678,6 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
 
   Widget _buildSearchField(
     AppLocalizations l10n,
-    ColorScheme colorScheme,
     AppTokens tokens,
   ) {
     final hasQuery = _searchController.text.isNotEmpty;
@@ -822,6 +817,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     AppLocalizations l10n,
     ThemeData theme,
     ColorScheme colorScheme,
+    AppTokens tokens,
   ) {
     final hasQuery = _searchController.text.trim().isNotEmpty;
 
@@ -887,7 +883,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                     return _buildSummaryHeader(
                       l10n,
                       theme,
-                      colorScheme,
+                      tokens,
                       totalQuantity,
                     );
                   }
@@ -911,7 +907,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                 header: _buildSummaryHeader(
                   l10n,
                   theme,
-                  colorScheme,
+                  tokens,
                   totalQuantity,
                   bottomPadding: 12,
                 ),
@@ -963,7 +959,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   Widget _buildSummaryHeader(
     AppLocalizations l10n,
     ThemeData theme,
-    ColorScheme colorScheme,
+    AppTokens tokens,
     int totalQuantity, {
     double bottomPadding = 0,
   }) {
@@ -971,9 +967,11 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
       padding: EdgeInsets.fromLTRB(4, 0, 4, bottomPadding),
       child: Text(
         l10n.warehouseSummaryLabel(_styles.length, totalQuantity),
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w500,
+        style: AppTypography.tabular(
+          theme.textTheme.bodySmall?.copyWith(
+            color: tokens.secondaryLabel,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ),
     );

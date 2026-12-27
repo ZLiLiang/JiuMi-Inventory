@@ -1147,10 +1147,5 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String styleDragHandleSemanticsLabel(String itemCode) {
-    return '拖动排序货号 $itemCode';
-  }
-
-  @override
   String get mobileEmptyInventorySubtitle => '点击下方「登记库存」，录入本仓库的首个货号与规格';
 }

@@ -211,5 +211,71 @@ void main() {
         expect(errorText.style?.color, AppTokens.dark.onDestructiveTint);
       },
     );
+
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'styles error SnackBarAction with onDestructiveTint for WCAG >= 4.5:1 contrast in ${brightness.name} mode',
+        (tester) async {
+          tester.view.physicalSize = const Size(1280, 800);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          final expectedTokens = brightness == Brightness.dark
+              ? AppTokens.dark
+              : AppTokens.light;
+          final theme = brightness == Brightness.dark
+              ? AppTheme.dark(platform: TargetPlatform.windows)
+              : AppTheme.light(platform: TargetPlatform.windows);
+
+          late BuildContext capturedContext;
+          var actionTapped = false;
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) {
+                    capturedContext = context;
+                    return const SizedBox.shrink();
+                  },
+                ),
+              ),
+            ),
+          );
+
+          showAppToast(
+            capturedContext,
+            '导出失败',
+            isError: true,
+            action: SnackBarAction(
+              key: const Key('error_retry_action'),
+              label: '重试',
+              onPressed: () => actionTapped = true,
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final snackBar = tester.widget<SnackBar>(find.byType(SnackBar));
+          expect(snackBar.backgroundColor, expectedTokens.destructiveTint);
+          expect(snackBar.action, isNotNull);
+          expect(snackBar.action!.key, const Key('error_retry_action'));
+          expect(snackBar.action!.label, '重试');
+          expect(snackBar.action!.textColor, expectedTokens.onDestructiveTint);
+
+          // Verify WCAG AA (>= 4.5:1) contrast ratio between action text and error background.
+          final fgLum = snackBar.action!.textColor!.computeLuminance();
+          final bgLum = snackBar.backgroundColor!.computeLuminance();
+          final lighter = fgLum > bgLum ? fgLum : bgLum;
+          final darker = fgLum > bgLum ? bgLum : fgLum;
+          final contrastRatio = (lighter + 0.05) / (darker + 0.05);
+          expect(contrastRatio, greaterThanOrEqualTo(4.5));
+
+          await tester.tap(find.byKey(const Key('error_retry_action')));
+          await tester.pumpAndSettle();
+          expect(actionTapped, isTrue);
+        },
+      );
+    }
   });
 }

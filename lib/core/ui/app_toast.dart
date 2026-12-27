@@ -89,6 +89,18 @@ void showAppToast(
   final errorBorderColor =
       (tokens?.destructiveFill ?? colorScheme.error).withValues(alpha: 0.35);
 
+  final effectiveAction = (isError && action != null)
+      ? SnackBarAction(
+          key: action.key,
+          label: action.label,
+          onPressed: action.onPressed,
+          textColor: action.textColor ?? errorForeground,
+          disabledTextColor: action.disabledTextColor,
+          backgroundColor: action.backgroundColor,
+          disabledBackgroundColor: action.disabledBackgroundColor,
+        )
+      : action;
+
   messenger.showSnackBar(
     SnackBar(
       backgroundColor: isError ? errorBackground : null,
@@ -115,7 +127,7 @@ void showAppToast(
               ],
             )
           : Text(message),
-      action: action,
+      action: effectiveAction,
       behavior: SnackBarBehavior.floating,
       width: isMobilePlatform && MediaQuery.sizeOf(context).width < 700
           ? null

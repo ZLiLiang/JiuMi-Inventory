@@ -142,6 +142,16 @@ void main() {
           final badgeDeco = badgeContainer.decoration! as BoxDecoration;
           expect(badgeDeco.color, tokens.warningTint);
           expect(badgeDeco.borderRadius, AppRadius.chipBorder);
+
+          // Warehouse summary counter uses tabular numerals and secondaryLabel.
+          final summaryFinder = find.text('1 个货号 · 共 5 件');
+          expect(summaryFinder, findsOneWidget);
+          final summaryText = tester.widget<Text>(summaryFinder);
+          expect(summaryText.style?.color, tokens.secondaryLabel);
+          expect(
+            summaryText.style?.fontFeatures,
+            contains(const FontFeature.tabularFigures()),
+          );
         }
       },
     );
@@ -314,7 +324,7 @@ void main() {
           final qtySemantics = tester.getSemantics(qtyInputFinder);
           expect(qtySemantics.label, contains('卡其'));
           expect(qtySemantics.label, contains('S'));
-          expect(qtySemantics.label, contains('数量'));
+          expect(qtySemantics.label, contains('在库数量'));
 
           // Style drag handle exposes reorder Tooltip and Semantics label with Item Code.
           final dragHandleFinder = find.byKey(

@@ -2073,12 +2073,6 @@ abstract class AppLocalizations {
   /// **'{color} {size} 在库数量'**
   String skuQuantityInputSemanticsLabel(String color, String size);
 
-  /// Screen-reader semantics label for a Style reorder drag handle
-  ///
-  /// In zh, this message translates to:
-  /// **'拖动排序货号 {itemCode}'**
-  String styleDragHandleSemanticsLabel(String itemCode);
-
   /// Concise empty-Warehouse guidance on mobile pointing to the bottom register stock primary button
   ///
   /// In zh, this message translates to:

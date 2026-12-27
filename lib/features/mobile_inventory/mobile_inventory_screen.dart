@@ -601,7 +601,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                           ),
                         ),
                       )
-                    : _buildBody(context, l10n, theme, colorScheme, tokens),
+                    : _buildBody(context, l10n, theme, tokens),
           ),
           _buildBottomPrimaryBar(l10n, tokens),
         ],
@@ -929,7 +929,6 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     BuildContext context,
     AppLocalizations l10n,
     ThemeData theme,
-    ColorScheme colorScheme,
     AppTokens tokens,
   ) {
     final hasQuery = _searchController.text.trim().isNotEmpty;
@@ -1025,7 +1024,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                   index: index,
                   child: Semantics(
                     container: true,
-                    label: l10n.styleDragHandleSemanticsLabel(
+                    label: l10n.reorderStyleSemanticsLabel(
                       detail.style.itemCode,
                     ),
                     child: SizedBox(

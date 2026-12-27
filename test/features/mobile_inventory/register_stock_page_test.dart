@@ -174,6 +174,13 @@ void main() {
         expect(
           find.descendant(
             of: skuSectionFinder,
+            matching: find.textContaining('备注'),
+          ),
+          findsWidgets,
+        );
+        expect(
+          find.descendant(
+            of: skuSectionFinder,
             matching: find.byKey(const Key('mobile_register_color_field')),
           ),
           findsOneWidget,
@@ -280,7 +287,14 @@ void main() {
             const Key('mobile_register_error_banner'),
           );
           expect(errorBannerFinder, findsOneWidget);
-          final errorContainer = tester.widget<Container>(errorBannerFinder);
+          final errorContainer = tester.widget<Container>(
+            find
+                .descendant(
+                  of: errorBannerFinder,
+                  matching: find.byType(Container),
+                )
+                .first,
+          );
           final errorDecoration = errorContainer.decoration as BoxDecoration;
           expect(errorDecoration.color, expectedTokens.destructiveTint);
           expect(errorDecoration.borderRadius, AppRadius.controlBorder);

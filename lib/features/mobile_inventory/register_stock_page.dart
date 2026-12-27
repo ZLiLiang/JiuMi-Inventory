@@ -318,17 +318,6 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
     final theme = Theme.of(context);
     final tokens = context.appTokens;
 
-    final suggestionChipTheme = theme.chipTheme.copyWith(
-      backgroundColor: tokens.subtleFill,
-      side: BorderSide(color: tokens.hairlineBorder),
-      shape: const RoundedRectangleBorder(
-        borderRadius: AppRadius.chipBorder,
-      ),
-      labelStyle: theme.textTheme.labelMedium?.copyWith(
-        color: tokens.primaryLabel,
-      ),
-    );
-
     final isLargeText = MediaQuery.textScalerOf(context).scale(14) >= 19.0;
 
     final sizeField = TextField(
@@ -474,176 +463,146 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
                 AppSpacing.lg,
                 AppSpacing.xxl,
               ),
-              child: ChipTheme(
-                data: suggestionChipTheme,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (_errorMessage != null) ...[
-                      Container(
-                        key: const Key('mobile_register_error_banner'),
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        decoration: BoxDecoration(
-                          color: tokens.destructiveTint,
-                          borderRadius: AppRadius.controlBorder,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_errorMessage != null) ...[
+                    DialogErrorBanner(
+                      key: const Key('mobile_register_error_banner'),
+                      message: _errorMessage!,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                  ],
+                  _buildSectionCard(
+                    key: const Key('mobile_register_style_section'),
+                    title:
+                        '${l10n.targetWarehouseLabel} · ${l10n.itemCodeLabel}',
+                    tokens: tokens,
+                    theme: theme,
+                    children: [
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.sm,
+                        children: [
+                          for (final w in widget.warehouses)
+                            ChoiceChip(
+                              key: Key('mobile_register_warehouse_${w.id}'),
+                              label: Text(w.name),
+                              selected: w.id == _selectedWarehouseId,
+                              selectedColor: tokens.brandTint,
+                              backgroundColor: tokens.subtleFill,
+                              checkmarkColor: tokens.onBrandTint,
+                              labelStyle: theme.textTheme.labelLarge?.copyWith(
+                                color: w.id == _selectedWarehouseId
+                                    ? tokens.onBrandTint
+                                    : tokens.primaryLabel,
+                                fontWeight: w.id == _selectedWarehouseId
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                              ),
+                              side: BorderSide(
+                                color: w.id == _selectedWarehouseId
+                                    ? tokens.brandFill
+                                    : tokens.hairlineBorder,
+                              ),
+                              shape: const RoundedRectangleBorder(
+                                borderRadius: AppRadius.chipBorder,
+                              ),
+                              onSelected: (_) {
+                                setState(() {
+                                  _selectedWarehouseId = w.id;
+                                  _noteEditedManually = false;
+                                });
+                                _loadAllSuggestions();
+                                _syncNoteForItemCode(
+                                  w.id,
+                                  _itemCodeController.text,
+                                );
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      TextField(
+                        key: const Key('mobile_register_item_code_field'),
+                        controller: _itemCodeController,
+                        onChanged: _onItemCodeChanged,
+                        textInputAction: TextInputAction.next,
+                        decoration: InputDecoration(
+                          labelText: '${l10n.itemCodeLabel} *',
+                          hintText: l10n.itemCodeHint,
                         ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(top: 1),
-                              child: Icon(
-                                Icons.error_outline,
-                                size: 18,
-                                color: tokens.onDestructiveTint,
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: Text(
-                                _errorMessage!,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: tokens.onDestructiveTint,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ],
+                      ),
+                      SuggestionChipStrip<StyleSuggestion>(
+                        items: _itemCodeSuggestions,
+                        labelBuilder: (s) => s.itemCode,
+                        keyPrefix: 'suggest_item_code_',
+                        onSelected: _selectItemCodeSuggestion,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  _buildSectionCard(
+                    key: const Key('mobile_register_sku_section'),
+                    title:
+                        '${l10n.colorLabel} · ${l10n.sizeLabel} · ${l10n.quantityLabel} · ${l10n.noteLabel}',
+                    tokens: tokens,
+                    theme: theme,
+                    children: [
+                      TextField(
+                        key: const Key('mobile_register_color_field'),
+                        controller: _colorController,
+                        onChanged: _onColorChanged,
+                        textInputAction: TextInputAction.next,
+                        decoration: InputDecoration(
+                          labelText: '${l10n.colorLabel} *',
+                          hintText: l10n.colorHint,
+                        ),
+                      ),
+                      SuggestionChipStrip<String>(
+                        items: _colorSuggestions,
+                        labelBuilder: (c) => c,
+                        keyPrefix: 'suggest_color_',
+                        onSelected: (c) => _selectDimensionSuggestion(
+                          _colorController,
+                          c,
+                          _onColorChanged,
                         ),
                       ),
                       const SizedBox(height: AppSpacing.md),
-                    ],
-                    _buildSectionCard(
-                      key: const Key('mobile_register_style_section'),
-                      title:
-                          '${l10n.targetWarehouseLabel} · ${l10n.itemCodeLabel}',
-                      tokens: tokens,
-                      theme: theme,
-                      children: [
-                        Wrap(
-                          spacing: AppSpacing.sm,
-                          runSpacing: AppSpacing.sm,
+                      if (isLargeText) ...[
+                        sizeField,
+                        sizeSuggestionsStrip,
+                        const SizedBox(height: AppSpacing.md),
+                        qtyField,
+                      ] else ...[
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            for (final w in widget.warehouses)
-                              ChoiceChip(
-                                key: Key('mobile_register_warehouse_${w.id}'),
-                                label: Text(w.name),
-                                selected: w.id == _selectedWarehouseId,
-                                selectedColor: tokens.brandTint,
-                                backgroundColor: tokens.subtleFill,
-                                checkmarkColor: tokens.onBrandTint,
-                                labelStyle: theme.textTheme.labelLarge?.copyWith(
-                                  color: w.id == _selectedWarehouseId
-                                      ? tokens.onBrandTint
-                                      : tokens.primaryLabel,
-                                  fontWeight: w.id == _selectedWarehouseId
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                ),
-                                side: BorderSide(
-                                  color: w.id == _selectedWarehouseId
-                                      ? tokens.brandFill
-                                      : tokens.hairlineBorder,
-                                ),
-                                shape: const RoundedRectangleBorder(
-                                  borderRadius: AppRadius.chipBorder,
-                                ),
-                                onSelected: (_) {
-                                  setState(() {
-                                    _selectedWarehouseId = w.id;
-                                    _noteEditedManually = false;
-                                  });
-                                  _loadAllSuggestions();
-                                  _syncNoteForItemCode(
-                                    w.id,
-                                    _itemCodeController.text,
-                                  );
-                                },
-                              ),
+                            Expanded(flex: 3, child: sizeField),
+                            const SizedBox(width: AppSpacing.md),
+                            Expanded(flex: 2, child: qtyField),
                           ],
                         ),
-                        const SizedBox(height: AppSpacing.lg),
-                        TextField(
-                          key: const Key('mobile_register_item_code_field'),
-                          controller: _itemCodeController,
-                          onChanged: _onItemCodeChanged,
-                          textInputAction: TextInputAction.next,
-                          decoration: InputDecoration(
-                            labelText: '${l10n.itemCodeLabel} *',
-                            hintText: l10n.itemCodeHint,
-                          ),
-                        ),
-                        SuggestionChipStrip<StyleSuggestion>(
-                          items: _itemCodeSuggestions,
-                          labelBuilder: (s) => s.itemCode,
-                          keyPrefix: 'suggest_item_code_',
-                          onSelected: _selectItemCodeSuggestion,
-                        ),
+                        sizeSuggestionsStrip,
                       ],
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    _buildSectionCard(
-                      key: const Key('mobile_register_sku_section'),
-                      title:
-                          '${l10n.colorLabel} · ${l10n.sizeLabel} · ${l10n.quantityLabel}',
-                      tokens: tokens,
-                      theme: theme,
-                      children: [
-                        TextField(
-                          key: const Key('mobile_register_color_field'),
-                          controller: _colorController,
-                          onChanged: _onColorChanged,
-                          textInputAction: TextInputAction.next,
-                          decoration: InputDecoration(
-                            labelText: '${l10n.colorLabel} *',
-                            hintText: l10n.colorHint,
-                          ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextField(
+                        key: const Key('mobile_register_note_field'),
+                        controller: _noteController,
+                        onChanged: (_) {
+                          _noteEditedManually = true;
+                          _noteAutoFilled = false;
+                        },
+                        textInputAction: TextInputAction.done,
+                        decoration: InputDecoration(
+                          labelText: l10n.noteLabel,
+                          hintText: l10n.noteHint,
                         ),
-                        SuggestionChipStrip<String>(
-                          items: _colorSuggestions,
-                          labelBuilder: (c) => c,
-                          keyPrefix: 'suggest_color_',
-                          onSelected: (c) => _selectDimensionSuggestion(
-                            _colorController,
-                            c,
-                            _onColorChanged,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        if (isLargeText) ...[
-                          sizeField,
-                          sizeSuggestionsStrip,
-                          const SizedBox(height: AppSpacing.md),
-                          qtyField,
-                        ] else ...[
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(flex: 3, child: sizeField),
-                              const SizedBox(width: AppSpacing.md),
-                              Expanded(flex: 2, child: qtyField),
-                            ],
-                          ),
-                          sizeSuggestionsStrip,
-                        ],
-                        const SizedBox(height: AppSpacing.md),
-                        TextField(
-                          key: const Key('mobile_register_note_field'),
-                          controller: _noteController,
-                          onChanged: (_) {
-                            _noteEditedManually = true;
-                            _noteAutoFilled = false;
-                          },
-                          textInputAction: TextInputAction.done,
-                          decoration: InputDecoration(
-                            labelText: l10n.noteLabel,
-                            hintText: l10n.noteHint,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),

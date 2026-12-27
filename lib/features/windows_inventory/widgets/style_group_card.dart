@@ -419,7 +419,10 @@ class _SkuRowState extends State<_SkuRow> {
                       minHeight: 36,
                     ),
                     child: Semantics(
-                      label: '${sku.color} ${sku.size} ${l10n.quantityLabel}',
+                      label: l10n.skuQuantityInputSemanticsLabel(
+                        sku.color,
+                        sku.size,
+                      ),
                       child: TextField(
                         key: Key('sku_qty_input_${sku.id}'),
                         controller: _controller,

@@ -821,15 +821,6 @@
       }
     }
   },
-  "styleDragHandleSemanticsLabel": "拖动排序货号 {itemCode}",
-  "@styleDragHandleSemanticsLabel": {
-    "description": "Screen-reader semantics label for a Style reorder drag handle",
-    "placeholders": {
-      "itemCode": {
-        "type": "String"
-      }
-    }
-  },
   "mobileEmptyInventorySubtitle": "点击下方「登记库存」，录入本仓库的首个货号与规格",
   "@mobileEmptyInventorySubtitle": {
     "description": "Concise empty-Warehouse guidance on mobile pointing to the bottom register stock primary button"
