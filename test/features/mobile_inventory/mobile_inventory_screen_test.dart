@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/platform/clock.dart';
+import 'package:jiumi_inventory/core/theme/app_theme.dart';
 import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
 import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
@@ -32,6 +33,7 @@ Future<void> _pumpMobileScreen(
   Size surfaceSize = const Size(390, 844),
   Brightness brightness = Brightness.light,
   bool disableAnimations = false,
+  TextScaler? textScaler,
   Clock clock = const SystemClock(),
   LanSyncService? lanSyncService,
   VoidCallback? onLanSync,
@@ -48,13 +50,7 @@ Future<void> _pumpMobileScreen(
       AppLocalizations.delegate,
       ...GlobalMaterialLocalizations.delegates,
     ],
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF1F6F5F),
-        brightness: brightness,
-      ),
-      useMaterial3: true,
-    ),
+    theme: brightness == Brightness.dark ? AppTheme.dark() : AppTheme.light(),
     home: MobileInventoryScreen(
       inventoryService: service,
       storageMode: StorageMode.androidPrivate,
@@ -68,11 +64,12 @@ Future<void> _pumpMobileScreen(
     ),
   );
 
-  if (disableAnimations) {
+  if (disableAnimations || textScaler != null) {
     app = MediaQuery(
       data: MediaQueryData(
         size: surfaceSize,
-        disableAnimations: true,
+        disableAnimations: disableAnimations,
+        textScaler: textScaler ?? TextScaler.noScaling,
       ),
       child: app,
     );
@@ -2653,6 +2650,260 @@ void main() {
           expect(
             persisted.map((d) => d.style.itemCode).toList(),
             ['RM-1', 'RM-2'],
+          );
+        },
+      );
+    });
+
+    group('Apple HIG mobile ledger refinement (#96)', () {
+      testWidgets(
+        'manage-mode Done button uses primary brand fill and manage controls meet >= 44x44dp touch targets',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 20)),
+          );
+
+          final reg = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '6112',
+            color: '黑色',
+            size: 'M',
+            quantity: 5,
+          );
+
+          await _pumpMobileScreen(
+            tester,
+            service: service,
+            disableAnimations: true,
+          );
+
+          final manageBtnFinder = find.byKey(
+            const Key('mobile_manage_mode_button'),
+          );
+          final manageBtnSize = tester.getSize(manageBtnFinder);
+          expect(manageBtnSize.width, greaterThanOrEqualTo(44));
+          expect(manageBtnSize.height, greaterThanOrEqualTo(44));
+
+          await tester.tap(manageBtnFinder);
+          await tester.pumpAndSettle();
+
+          final doneButton = tester.widget<FilledButton>(manageBtnFinder);
+          final resolvedBg = doneButton.style?.backgroundColor?.resolve({});
+          final resolvedFg = doneButton.style?.foregroundColor?.resolve({});
+          expect(resolvedBg, AppTokens.light.brandFill);
+          expect(resolvedBg, isNot(AppTokens.light.destructiveFill));
+          expect(resolvedFg, AppTokens.light.onBrandFill);
+
+          final doneSize = tester.getSize(manageBtnFinder);
+          expect(doneSize.width, greaterThanOrEqualTo(44));
+          expect(doneSize.height, greaterThanOrEqualTo(48));
+
+          final styleDeleteFinder = find.byKey(
+            Key('mobile_style_delete_mode_btn_${reg.styleId}'),
+          );
+          final styleDeleteSize = tester.getSize(styleDeleteFinder);
+          expect(styleDeleteSize.width, greaterThanOrEqualTo(44));
+          expect(styleDeleteSize.height, greaterThanOrEqualTo(48));
+
+          final dragHandleFinder = find.byKey(
+            Key('mobile_style_drag_handle_${reg.styleId}'),
+          );
+          final dragHandleSize = tester.getSize(dragHandleFinder);
+          expect(dragHandleSize.width, greaterThanOrEqualTo(44));
+          expect(dragHandleSize.height, greaterThanOrEqualTo(44));
+        },
+      );
+
+      testWidgets(
+        'mobile Style cards use neutral surfaces, concentric radii, tabular numerals, and amber zero-stock badge in light and dark modes',
+        (tester) async {
+          for (final brightness in [Brightness.light, Brightness.dark]) {
+            final expectedTokens = brightness == Brightness.dark
+                ? AppTokens.dark
+                : AppTokens.light;
+            final db = createInMemoryTestDatabase();
+            addTearDown(db.close);
+            final service = InventoryService(
+              db: db,
+              deviceId: kTestDeviceId,
+              clock: FakeClock(DateTime.utc(2026, 12, 20)),
+            );
+
+            final nonZero = await service.registerStock(
+              warehouseId: WarehouseIds.warehouseA,
+              itemCode: '6112',
+              color: '黑色',
+              size: 'M',
+              quantity: 8,
+            );
+            final zero = await service.registerStock(
+              warehouseId: WarehouseIds.warehouseA,
+              itemCode: '6112',
+              color: '白色',
+              size: 'L',
+              quantity: 0,
+            );
+
+            await _pumpMobileScreen(
+              tester,
+              service: service,
+              brightness: brightness,
+            );
+
+            // Neutral canvas background on Scaffold.
+            final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+            expect(scaffold.backgroundColor, expectedTokens.canvas);
+
+            // Style card surface, concentric card radius (14), hairline border.
+            final card = tester.widget<Card>(
+              find.byKey(Key('mobile_style_card_${nonZero.styleId}')),
+            );
+            expect(card.color, expectedTokens.surface);
+            final shape = card.shape! as RoundedRectangleBorder;
+            expect(shape.borderRadius, AppRadius.cardBorder);
+            expect(shape.side.color, expectedTokens.hairlineBorder);
+
+            // Tabular numerals on style total & inline quantity input.
+            final totalText = tester.widget<Text>(
+              find.descendant(
+                of: find.byKey(Key('mobile_style_total_${nonZero.styleId}')),
+                matching: find.byType(Text),
+              ),
+            );
+            expect(
+              totalText.style?.fontFeatures,
+              contains(const FontFeature.tabularFigures()),
+            );
+            final qtyField = tester.widget<TextField>(
+              find.byKey(Key('mobile_sku_qty_input_${nonZero.skuId}')),
+            );
+            expect(
+              qtyField.style?.fontFeatures,
+              contains(const FontFeature.tabularFigures()),
+            );
+
+            // Amber zero-stock badge only on 0-qty SKU with chip radius (6).
+            final zeroBadgeFinder = find.byKey(
+              Key('mobile_sku_zero_stock_badge_${zero.skuId}'),
+            );
+            expect(zeroBadgeFinder, findsOneWidget);
+            expect(
+              find.byKey(Key('mobile_sku_zero_stock_badge_${nonZero.skuId}')),
+              findsNothing,
+            );
+            final badgeContainer = tester.widget<Container>(zeroBadgeFinder);
+            final badgeDecoration =
+                badgeContainer.decoration! as BoxDecoration;
+            expect(badgeDecoration.color, expectedTokens.warningTint);
+            expect(badgeDecoration.borderRadius, AppRadius.chipBorder);
+
+            final badgeText = tester.widget<Text>(
+              find.descendant(
+                of: zeroBadgeFinder,
+                matching: find.byType(Text),
+              ),
+            );
+            expect(badgeText.style?.color, expectedTokens.onWarningTint);
+
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pumpAndSettle();
+          }
+        },
+      );
+
+      testWidgets(
+        'inline On-Hand Quantity inputs and manage-mode drag handles expose accessible Semantics labels',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          try {
+            final db = createInMemoryTestDatabase();
+            addTearDown(db.close);
+            final service = InventoryService(
+              db: db,
+              deviceId: kTestDeviceId,
+              clock: FakeClock(DateTime.utc(2026, 12, 20)),
+            );
+
+            final reg = await service.registerStock(
+              warehouseId: WarehouseIds.warehouseA,
+              itemCode: '6112',
+              color: '黑色',
+              size: 'M',
+              quantity: 7,
+            );
+
+            await _pumpMobileScreen(
+              tester,
+              service: service,
+              disableAnimations: true,
+            );
+
+            final qtySemantics = tester.getSemantics(
+              find.byKey(Key('mobile_sku_qty_input_${reg.skuId}')),
+            );
+            expect(qtySemantics.label, contains('黑色'));
+            expect(qtySemantics.label, contains('M'));
+            expect(qtySemantics.label, contains('在库数量'));
+
+            // Enter manage mode and verify drag handle Semantics label.
+            await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+            await tester.pumpAndSettle();
+
+            final dragSemantics = tester.getSemantics(
+              find.byKey(Key('mobile_style_drag_handle_${reg.styleId}')),
+            );
+            expect(dragSemantics.label, contains('6112'));
+            expect(dragSemantics.label, contains('排序'));
+          } finally {
+            semantics.dispose();
+          }
+        },
+      );
+
+      testWidgets(
+        'empty-Warehouse state shows concise guiding copy aligned with bottom primary action while search-empty state remains distinct',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 20)),
+          );
+
+          await _pumpMobileScreen(tester, service: service);
+
+          // Empty-Warehouse state displays headline + guiding subtitle pointing to bottom CTA.
+          expect(find.text('当前仓库暂无库存记录'), findsOneWidget);
+          final subtitleFinder = find.byKey(
+            const Key('mobile_empty_inventory_subtitle'),
+          );
+          expect(subtitleFinder, findsOneWidget);
+          final subtitleText = tester.widget<Text>(subtitleFinder);
+          expect(subtitleText.data, contains('登记库存'));
+          expect(find.text('登记第一件库存'), findsNothing);
+          expect(find.textContaining('已完成离线数据库初始化'), findsNothing);
+          expect(
+            find.byKey(const Key('mobile_empty_clear_search_button')),
+            findsNothing,
+          );
+
+          // Search-empty state stays distinct and omits the empty-Warehouse guiding subtitle.
+          await tester.enterText(
+            find.byKey(const Key('mobile_search_field')),
+            'NOT-EXIST',
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('未找到匹配的库存记录'), findsOneWidget);
+          expect(subtitleFinder, findsNothing);
+          expect(
+            find.byKey(const Key('mobile_empty_clear_search_button')),
+            findsOneWidget,
           );
         },
       );

@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/core/theme/app_tokens.dart';
 import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
@@ -55,6 +57,12 @@ class WindowsInventoryScreen extends StatefulWidget {
 
 class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _screenFocusNode = FocusNode(
+    debugLabel: 'windows_inventory_screen',
+  );
+  final FocusNode _searchFocusNode = FocusNode(
+    debugLabel: 'desktop_search_field',
+  );
 
   List<Warehouse> _warehouses = const [];
   String? _activeWarehouseId;
@@ -90,6 +98,8 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     unawaited(_hostSyncSub?.cancel());
     _hostSyncSub = null;
     _searchController.dispose();
+    _searchFocusNode.dispose();
+    _screenFocusNode.dispose();
     super.dispose();
   }
 
@@ -435,27 +445,70 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     );
   }
 
+  void _focusAndSelectSearch() {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    _searchFocusNode.requestFocus();
+    _searchController.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _searchController.text.length,
+    );
+  }
+
+  void _handleRegisterShortcut() {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    if (_isLoading || _loadError != null) return;
+    unawaited(_openRegisterDialog());
+  }
+
+  void _handleEscapeShortcut() {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    if (_searchController.text.isNotEmpty) {
+      _clearSearch();
+      return;
+    }
+    final primaryFocus = FocusManager.instance.primaryFocus;
+    if (primaryFocus != null && primaryFocus != _screenFocusNode) {
+      _screenFocusNode.requestFocus();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final tokens = context.appTokens;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF5F7F6),
-      body: Column(
-        children: [
-          _buildTopBar(context, l10n, theme, colorScheme),
-          Expanded(
-            child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : _loadError != null
-                    ? Center(
-                        child: Text(l10n.localizeInventoryError(_loadError!)),
-                      )
-                    : _buildBody(context, l10n, theme, colorScheme),
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            _focusAndSelectSearch,
+        const SingleActivator(LogicalKeyboardKey.keyN, control: true):
+            _handleRegisterShortcut,
+        const SingleActivator(LogicalKeyboardKey.escape): _handleEscapeShortcut,
+      },
+      child: Focus(
+        focusNode: _screenFocusNode,
+        autofocus: true,
+        child: Scaffold(
+          backgroundColor: tokens.canvas,
+          body: Column(
+            children: [
+              _buildTopBar(context, l10n, theme, tokens),
+              Expanded(
+                child: _isLoading
+                    ? const Center(child: CircularProgressIndicator())
+                    : _loadError != null
+                        ? Center(
+                            child: Text(
+                              l10n.localizeInventoryError(_loadError!),
+                            ),
+                          )
+                        : _buildBody(context, l10n, theme, colorScheme, tokens),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -479,25 +532,29 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     BuildContext context,
     AppLocalizations l10n,
     ThemeData theme,
-    ColorScheme colorScheme,
+    AppTokens tokens,
   ) {
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final wideBreakpoint = 1060 * math.max(1.0, textScale);
+
     return Material(
-      color: colorScheme.surface,
+      color: tokens.surface,
       elevation: 0,
       child: Container(
         decoration: BoxDecoration(
           border: Border(
-            bottom: BorderSide(
-              color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-            ),
+            bottom: BorderSide(color: tokens.hairlineBorder),
           ),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xl,
+          vertical: AppSpacing.md,
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 1060;
-            final searchBox = _buildSearchField(l10n, colorScheme);
-            final actionButtons = _buildActionButtons(l10n);
+            final isWide = constraints.maxWidth >= wideBreakpoint;
+            final searchBox = _buildSearchField(l10n, tokens);
+            final actionButtons = _buildActionButtons(l10n, tokens);
 
             if (isWide) {
               final maxTabsWidth = math.min(constraints.maxWidth * 0.36, 460.0);
@@ -506,13 +563,13 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                   if (_warehouses.isNotEmpty) ...[
                     _buildWarehouseTabs(
                       l10n,
-                      colorScheme,
+                      tokens,
                       maxWidth: maxTabsWidth,
                     ),
-                    const SizedBox(width: 16),
+                    const SizedBox(width: AppSpacing.lg),
                   ],
                   Expanded(child: searchBox),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: AppSpacing.lg),
                   actionButtons,
                 ],
               );
@@ -522,21 +579,21 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
+                  spacing: AppSpacing.md,
+                  runSpacing: AppSpacing.sm,
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (_warehouses.isNotEmpty)
                       _buildWarehouseTabs(
                         l10n,
-                        colorScheme,
+                        tokens,
                         maxWidth: constraints.maxWidth,
                       ),
                     actionButtons,
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: AppSpacing.md),
                 searchBox,
               ],
             );
@@ -546,9 +603,27 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     );
   }
 
+  ButtonStyle _secondaryToolbarButtonStyle(
+    AppTokens tokens, {
+    Color? foregroundColor,
+    EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
+      horizontal: AppSpacing.md,
+      vertical: AppSpacing.sm,
+    ),
+  }) {
+    return TextButton.styleFrom(
+      foregroundColor: foregroundColor ?? tokens.primaryLabel,
+      visualDensity: VisualDensity.compact,
+      padding: padding,
+      shape: const RoundedRectangleBorder(
+        borderRadius: AppRadius.controlBorder,
+      ),
+    );
+  }
+
   Widget _buildWarehouseTabs(
     AppLocalizations l10n,
-    ColorScheme colorScheme, {
+    AppTokens tokens, {
     required double maxWidth,
   }) {
     return ConstrainedBox(
@@ -560,9 +635,9 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
             child: Container(
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
-                color:
-                    colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
-                borderRadius: BorderRadius.circular(10),
+                color: tokens.subtleFill,
+                borderRadius: AppRadius.controlBorder,
+                border: Border.all(color: tokens.hairlineBorder),
               ),
               child: SingleChildScrollView(
                 key: const Key('windows_warehouse_tabs_scroll'),
@@ -581,20 +656,18 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 6),
-          OutlinedButton.icon(
+          const SizedBox(width: AppSpacing.xs),
+          TextButton.icon(
             key: const Key('top_add_warehouse_button'),
             onPressed: _openAddWarehouseDialog,
             icon: const Icon(Icons.add, size: 16),
             label: Text(l10n.addWarehouseButton),
-            style: OutlinedButton.styleFrom(
-              visualDensity: VisualDensity.compact,
+            style: _secondaryToolbarButtonStyle(
+              tokens,
+              foregroundColor: tokens.secondaryLabel,
               padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 8,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.sm,
               ),
             ),
           ),
@@ -603,41 +676,55 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     );
   }
 
-  Widget _buildSearchField(AppLocalizations l10n, ColorScheme colorScheme) {
+  Widget _buildSearchField(
+    AppLocalizations l10n,
+    AppTokens tokens,
+  ) {
     final hasQuery = _searchController.text.isNotEmpty;
-    return SizedBox(
-      height: 40,
-      child: TextField(
-        key: const Key('desktop_search_field'),
-        controller: _searchController,
-        onChanged: _onSearchChanged,
-        decoration: InputDecoration(
-          hintText: l10n.searchHint,
-          prefixIcon: const Icon(Icons.search, size: 18),
-          suffixIcon: hasQuery
-              ? IconButton(
-                  key: const Key('desktop_search_clear'),
-                  onPressed: _clearSearch,
-                  tooltip: l10n.clearSearchTooltip,
-                  icon: const Icon(Icons.close, size: 18),
-                )
-              : null,
-          filled: true,
-          fillColor: colorScheme.surfaceContainerLow,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 8,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(
-              color: colorScheme.outlineVariant.withValues(alpha: 0.8),
+    final border = OutlineInputBorder(
+      borderRadius: AppRadius.controlBorder,
+      borderSide: BorderSide(color: tokens.hairlineBorder),
+    );
+    return Tooltip(
+      message: '${l10n.searchHint} (Ctrl+F)',
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 40),
+        child: TextField(
+          key: const Key('desktop_search_field'),
+          controller: _searchController,
+          focusNode: _searchFocusNode,
+          onChanged: _onSearchChanged,
+          decoration: InputDecoration(
+            hintText: l10n.searchHint,
+            isDense: true,
+            prefixIcon: Icon(
+              Icons.search,
+              size: 18,
+              color: tokens.secondaryLabel,
             ),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(
-              color: colorScheme.outlineVariant.withValues(alpha: 0.8),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 38,
+              minHeight: 38,
+            ),
+            suffixIcon: hasQuery
+                ? IconButton(
+                    key: const Key('desktop_search_clear'),
+                    onPressed: _clearSearch,
+                    tooltip: l10n.clearSearchTooltip,
+                    icon: const Icon(Icons.close, size: 18),
+                  )
+                : null,
+            filled: true,
+            fillColor: tokens.subtleFill,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: 10,
+            ),
+            border: border,
+            enabledBorder: border,
+            focusedBorder: OutlineInputBorder(
+              borderRadius: AppRadius.controlBorder,
+              borderSide: BorderSide(color: tokens.brandFill, width: 1.5),
             ),
           ),
         ),
@@ -645,33 +732,41 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     );
   }
 
-  Widget _buildActionButtons(AppLocalizations l10n) {
+  Widget _buildActionButtons(AppLocalizations l10n, AppTokens tokens) {
+    final secondaryStyle = _secondaryToolbarButtonStyle(tokens);
     return Wrap(
-      spacing: 8,
-      runSpacing: 8,
+      spacing: AppSpacing.xs,
+      runSpacing: AppSpacing.sm,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        FilledButton.icon(
-          key: const Key('top_register_button'),
-          onPressed: _openRegisterDialog,
-          icon: const Icon(Icons.add, size: 18),
-          label: Text(l10n.registerStockButton),
+        Tooltip(
+          message: '${l10n.registerStockButton} (Ctrl+N)',
+          child: FilledButton.icon(
+            key: const Key('top_register_button'),
+            onPressed: _openRegisterDialog,
+            icon: const Icon(Icons.add, size: 18),
+            label: Text(l10n.registerStockButton),
+          ),
         ),
-        OutlinedButton.icon(
+        const SizedBox(width: AppSpacing.xs),
+        TextButton.icon(
           key: const Key('top_export_button'),
           onPressed: _handleExportExcel,
+          style: secondaryStyle,
           icon: const Icon(Icons.table_view_outlined, size: 18),
           label: Text(l10n.exportExcelButton),
         ),
-        OutlinedButton.icon(
+        TextButton.icon(
           key: const Key('top_lan_sync_button'),
           onPressed: _handleLanSync,
+          style: secondaryStyle,
           icon: const Icon(Icons.sync_alt, size: 18),
           label: Text(l10n.lanSyncButton),
         ),
-        OutlinedButton.icon(
+        TextButton.icon(
           key: const Key('top_settings_button'),
           onPressed: _openSettings,
+          style: secondaryStyle,
           icon: Badge(
             key: (widget.updateController?.hasUnreadUpdateBadge ?? false)
                 ? const Key('windows_settings_update_badge')
@@ -722,6 +817,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     AppLocalizations l10n,
     ThemeData theme,
     ColorScheme colorScheme,
+    AppTokens tokens,
   ) {
     final hasQuery = _searchController.text.trim().isNotEmpty;
 
@@ -787,7 +883,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                     return _buildSummaryHeader(
                       l10n,
                       theme,
-                      colorScheme,
+                      tokens,
                       totalQuantity,
                     );
                   }
@@ -811,7 +907,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                 header: _buildSummaryHeader(
                   l10n,
                   theme,
-                  colorScheme,
+                  tokens,
                   totalQuantity,
                   bottomPadding: 12,
                 ),
@@ -827,15 +923,27 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                       detail,
                       dragHandle: ReorderableDragStartListener(
                         index: index,
-                        child: MouseRegion(
-                          cursor: SystemMouseCursors.grab,
-                          child: Padding(
-                            key: Key('style_drag_handle_${detail.style.id}'),
-                            padding: const EdgeInsets.all(4),
-                            child: Icon(
-                              Icons.drag_handle,
-                              size: 20,
-                              color: colorScheme.onSurfaceVariant,
+                        child: Tooltip(
+                          message: l10n.reorderStyleTooltip,
+                          excludeFromSemantics: true,
+                          child: Semantics(
+                            container: true,
+                            label: l10n.reorderStyleSemanticsLabel(
+                              detail.style.itemCode,
+                            ),
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.grab,
+                              child: Padding(
+                                key: Key(
+                                  'style_drag_handle_${detail.style.id}',
+                                ),
+                                padding: const EdgeInsets.all(4),
+                                child: Icon(
+                                  Icons.drag_handle,
+                                  size: 20,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -851,7 +959,7 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   Widget _buildSummaryHeader(
     AppLocalizations l10n,
     ThemeData theme,
-    ColorScheme colorScheme,
+    AppTokens tokens,
     int totalQuantity, {
     double bottomPadding = 0,
   }) {
@@ -859,9 +967,11 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
       padding: EdgeInsets.fromLTRB(4, 0, 4, bottomPadding),
       child: Text(
         l10n.warehouseSummaryLabel(_styles.length, totalQuantity),
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w500,
+        style: AppTypography.tabular(
+          theme.textTheme.bodySmall?.copyWith(
+            color: tokens.secondaryLabel,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ),
     );
@@ -899,35 +1009,51 @@ class _WarehouseTabButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final tokens = context.appTokens;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final isDark = theme.brightness == Brightness.dark;
+    const pillRadius = BorderRadius.all(
+      Radius.circular(AppRadius.control - 2),
+    );
 
-    return InkWell(
+    return Semantics(
       key: Key('warehouse_tab_${warehouse.id}'),
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? colorScheme.surface : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 4,
-                    offset: const Offset(0, 1),
-                  ),
-                ]
-              : null,
-        ),
-        child: Text(
-          warehouse.name,
-          style: theme.textTheme.labelLarge?.copyWith(
-            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-            color: isSelected
-                ? colorScheme.primary
-                : colorScheme.onSurfaceVariant,
+      button: true,
+      selected: isSelected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: pillRadius,
+        child: AnimatedContainer(
+          duration: disableAnimations
+              ? Duration.zero
+              : const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: BoxDecoration(
+            color: isSelected ? tokens.surface : Colors.transparent,
+            borderRadius: pillRadius,
+            border: isSelected
+                ? Border.all(
+                    color: tokens.hairlineBorder.withValues(
+                      alpha: isDark ? 0.9 : 0.7,
+                    ),
+                  )
+                : null,
+            boxShadow: isSelected && !isDark
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.06),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Text(
+            warehouse.name,
+            style: theme.textTheme.labelLarge?.copyWith(
+              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+              color: isSelected ? tokens.brandText : tokens.secondaryLabel,
+            ),
           ),
         ),
       ),

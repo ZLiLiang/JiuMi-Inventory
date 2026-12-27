@@ -1,0 +1,177 @@
+name: Build Windows Release
+
+on:
+  workflow_dispatch: {}
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-release:
+    name: Build & Verify Windows Release (Setup + Portable)
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter 3.50.3
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies and generate localizations
+        shell: pwsh
+        run: |
+          flutter config --enable-windows-desktop
+          flutter pub get
+          flutter gen-l10n
+
+      - name: Locate Inno Setup compiler
+        id: inno
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+
+          $candidates = @(
+            'C:\Program Files (x86)\Inno Setup 7\ISCC.exe',
+            'C:\Program Files\Inno Setup 7\ISCC.exe',
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          )
+          $cmd = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
+          if ($cmd) { $candidates += $cmd.Source }
+
+          $iscc = $null
+          foreach ($p in ($candidates | Select-Object -Unique)) {
+            if ($p -and (Test-Path $p -PathType Leaf)) {
+              $iscc = (Resolve-Path $p).Path
+              break
+            }
+          }
+          if (-not $iscc) {
+            throw 'ISCC.exe not found on windows-latest runner.'
+          }
+
+          Write-Host "Using ISCC: $iscc"
+          "iscc_path=$iscc" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Resolve version metadata
+        id: meta
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+
+          . .\scripts\release_common.ps1
+          if ($env:GITHUB_EVENT_NAME -eq 'release') {
+            $versionTag = $env:GITHUB_REF_NAME
+            $semVer = $versionTag -replace '^v', ''
+          } else {
+            $pubspecVer = Get-PubspecVersion -PubspecPath 'pubspec.yaml'
+            $semVer = $pubspecVer.SemVer
+            $versionTag = "v$semVer"
+          }
+
+          $setupExe = "JiuMi-Inventory-v$semVer-windows-x64-setup.exe"
+          $portableZip = "JiuMi-Inventory-v$semVer-windows-x64-portable.zip"
+          $checksums = 'SHA256SUMS-windows.txt'
+
+          "version_tag=$versionTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "semver=$semVer" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "setup_exe=$setupExe" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "portable_zip=$portableZip" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "checksums=$checksums" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+          Write-Host "Building Windows release: $versionTag ($semVer)"
+
+      - name: Build and verify Windows release packages
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+
+          & .\scripts\build_windows_release.ps1 `
+            -Version '${{ steps.meta.outputs.semver }}' `
+            -IsccPath '${{ steps.inno.outputs.iscc_path }}'
+
+      - name: Verify Windows artifacts and SHA256SUMS
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+
+          $setupPath = Join-Path 'dist' '${{ steps.meta.outputs.setup_exe }}'
+          $zipPath = Join-Path 'dist' '${{ steps.meta.outputs.portable_zip }}'
+          $sumsPath = Join-Path 'dist' '${{ steps.meta.outputs.checksums }}'
+
+          foreach ($f in @($setupPath, $zipPath, $sumsPath)) {
+            if (-not (Test-Path $f -PathType Leaf) -or (Get-Item $f).Length -le 0) {
+              throw "Expected non-empty artifact missing: $f"
+            }
+          }
+
+          $installerFlag = 'build\release\windows\installer_stage\portable.flag'
+          if (Test-Path $installerFlag) {
+            throw "Installer stage must not contain portable.flag: $installerFlag"
+          }
+
+          $expectedFiles = @(
+            '${{ steps.meta.outputs.setup_exe }}',
+            '${{ steps.meta.outputs.portable_zip }}'
+          )
+          $lines = @(Get-Content -Path $sumsPath -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })
+          if ($lines.Count -ne $expectedFiles.Count) {
+            throw "Expected $($expectedFiles.Count) checksum entries in $sumsPath, found $($lines.Count)"
+          }
+
+          $verified = @()
+          foreach ($line in $lines) {
+            if ($line -notmatch '^([0-9a-f]{64})\s+\*?(.+)$') {
+              throw "Malformed checksum line in ${sumsPath}: $line"
+            }
+            $expectedHash = $Matches[1]
+            $fileName = $Matches[2].Trim()
+            $actualHash = (Get-FileHash -Path (Join-Path 'dist' $fileName) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualHash -ne $expectedHash) {
+              throw "SHA-256 mismatch for ${fileName}: expected $expectedHash, got $actualHash"
+            }
+            $verified += $fileName
+          }
+
+          foreach ($name in $expectedFiles) {
+            if ($verified -notcontains $name) {
+              throw "Missing checksum entry for $name in $sumsPath"
+            }
+          }
+
+          Get-Content -Path $sumsPath -Encoding UTF8
+          Write-Host 'Windows release artifacts and SHA256SUMS verified.'
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: JiuMi-Inventory-${{ steps.meta.outputs.version_tag }}-windows-x64
+          path: |
+            dist/${{ steps.meta.outputs.setup_exe }}
+            dist/${{ steps.meta.outputs.portable_zip }}
+            dist/${{ steps.meta.outputs.checksums }}
+          retention-days: 30
+
+      - name: Attach Windows artifacts to published GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" `
+            "dist/${{ steps.meta.outputs.setup_exe }}" `
+            "dist/${{ steps.meta.outputs.portable_zip }}" `
+            "dist/${{ steps.meta.outputs.checksums }}" `
+            --clobber

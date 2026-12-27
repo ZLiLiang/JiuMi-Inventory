@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/app/app.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
+import 'package:jiumi_inventory/core/theme/app_theme.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
@@ -77,6 +79,8 @@ Future<void> _pumpDesktopScreen(
   required InventoryService service,
   LanSyncService? lanSyncService,
   Size surfaceSize = const Size(1280, 800),
+  ThemeMode themeMode = ThemeMode.light,
+  TextScaler? textScaler,
 }) async {
   _setDesktopSurface(tester, surfaceSize);
 
@@ -88,6 +92,15 @@ Future<void> _pumpDesktopScreen(
         AppLocalizations.delegate,
         ...GlobalMaterialLocalizations.delegates,
       ],
+      theme: AppTheme.light(platform: TargetPlatform.windows),
+      darkTheme: AppTheme.dark(platform: TargetPlatform.windows),
+      themeMode: themeMode,
+      builder: textScaler == null
+          ? null
+          : (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+              child: child!,
+            ),
       home: WindowsInventoryScreen(
         inventoryService: service,
         storageMode: StorageMode.windowsInstalled,
@@ -1638,6 +1651,262 @@ void main() {
           expect(
             tester.getTopLeft(cardS3).dy,
             lessThan(tester.getTopLeft(cardS2).dy),
+          );
+        },
+      );
+    });
+
+    group('desktop toolbar hierarchy, accessibility & keyboard workflow', () {
+      testWidgets(
+        'renders Register Stock as sole prominent FilledButton in top bar, uses lighter secondary actions, and applies token canvas background',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(db: db, deviceId: kTestDeviceId);
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '6112',
+            color: '黑色',
+            size: 'M',
+            quantity: 5,
+          );
+
+          await _pumpDesktopScreen(
+            tester,
+            service: service,
+            themeMode: ThemeMode.light,
+          );
+
+          // Scaffold uses neutral token canvas (not legacy #F5F7F6).
+          final lightScaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+          expect(lightScaffold.backgroundColor, AppTokens.light.canvas);
+
+          // Register Stock is the only FilledButton in the top bar (and on screen when inventory is non-empty).
+          expect(find.byType(FilledButton), findsOneWidget);
+          expect(
+            tester.widget(find.byKey(const Key('top_register_button'))),
+            isA<FilledButton>(),
+          );
+
+          // Secondary top-bar actions use lighter TextButton styling instead of OutlinedButton.
+          for (final key in const [
+            Key('top_export_button'),
+            Key('top_lan_sync_button'),
+            Key('top_settings_button'),
+            Key('top_add_warehouse_button'),
+          ]) {
+            expect(find.byKey(key), findsOneWidget);
+            expect(tester.widget(find.byKey(key)), isA<TextButton>());
+          }
+
+          // Dark appearance uses dark token canvas.
+          await _pumpDesktopScreen(
+            tester,
+            service: service,
+            themeMode: ThemeMode.dark,
+          );
+          final darkScaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+          expect(darkScaffold.backgroundColor, AppTokens.dark.canvas);
+        },
+      );
+
+      testWidgets(
+        'exposes button and selected Semantics on Warehouse tabs and updates selection state',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          try {
+            final db = createInMemoryTestDatabase();
+            addTearDown(db.close);
+            final service = InventoryService(db: db, deviceId: kTestDeviceId);
+
+            await _pumpDesktopScreen(tester, service: service);
+
+            final tabAFinder = find.byKey(
+              const Key('warehouse_tab_${WarehouseIds.warehouseA}'),
+            );
+            final tabBFinder = find.byKey(
+              const Key('warehouse_tab_${WarehouseIds.warehouseB}'),
+            );
+
+            expect(
+              tester.getSemantics(tabAFinder),
+              matchesSemantics(
+                label: '仓库 A',
+                isButton: true,
+                hasSelectedState: true,
+                isSelected: true,
+                isFocusable: true,
+                hasTapAction: true,
+                hasFocusAction: true,
+              ),
+            );
+            expect(
+              tester.getSemantics(tabBFinder),
+              matchesSemantics(
+                label: '仓库 B',
+                isButton: true,
+                hasSelectedState: true,
+                isSelected: false,
+                isFocusable: true,
+                hasTapAction: true,
+                hasFocusAction: true,
+              ),
+            );
+
+            // Switching to Warehouse B updates selected semantics cleanly.
+            await tester.tap(tabBFinder);
+            await tester.pumpAndSettle();
+
+            expect(
+              tester.getSemantics(tabAFinder),
+              matchesSemantics(
+                label: '仓库 A',
+                isButton: true,
+                hasSelectedState: true,
+                isSelected: false,
+                isFocusable: true,
+                hasTapAction: true,
+                hasFocusAction: true,
+              ),
+            );
+            expect(
+              tester.getSemantics(tabBFinder),
+              matchesSemantics(
+                label: '仓库 B',
+                isButton: true,
+                hasSelectedState: true,
+                isSelected: true,
+                isFocusable: true,
+                hasTapAction: true,
+                hasFocusAction: true,
+              ),
+            );
+          } finally {
+            semantics.dispose();
+          }
+        },
+      );
+
+      testWidgets(
+        'grows desktop search field without clipping or overflow under 2.0x text scaling',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(db: db, deviceId: kTestDeviceId);
+
+          // Wide desktop viewport at 2.0x text scale.
+          await _pumpDesktopScreen(
+            tester,
+            service: service,
+            surfaceSize: const Size(1440, 900),
+            textScaler: const TextScaler.linear(2.0),
+          );
+          expect(tester.takeException(), isNull);
+
+          final searchFinder = find.byKey(const Key('desktop_search_field'));
+          expect(searchFinder, findsOneWidget);
+          expect(tester.getSize(searchFinder).height, greaterThan(40));
+
+          // Narrow desktop viewport at 2.0x text scale.
+          await _pumpDesktopScreen(
+            tester,
+            service: service,
+            surfaceSize: const Size(820, 800),
+            textScaler: const TextScaler.linear(2.0),
+          );
+          expect(tester.takeException(), isNull);
+          expect(tester.getSize(searchFinder).height, greaterThan(40));
+        },
+      );
+
+      testWidgets(
+        'supports Ctrl+F, Esc, and Ctrl+N keyboard shortcuts and surfaces shortcut hints in tooltips',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(db: db, deviceId: kTestDeviceId);
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '6112',
+            color: '黑色',
+            size: 'M',
+            quantity: 5,
+          );
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '8801',
+            color: '白色',
+            size: 'L',
+            quantity: 3,
+          );
+
+          await _pumpDesktopScreen(tester, service: service);
+
+          // Tooltips surface keyboard shortcut hints.
+          final registerTooltip = tester.widget<Tooltip>(
+            find.ancestor(
+              of: find.byKey(const Key('top_register_button')),
+              matching: find.byType(Tooltip),
+            ),
+          );
+          expect(registerTooltip.message, contains('Ctrl+N'));
+
+          final searchTooltip = tester.widget<Tooltip>(
+            find.ancestor(
+              of: find.byKey(const Key('desktop_search_field')),
+              matching: find.byType(Tooltip),
+            ),
+          );
+          expect(searchTooltip.message, contains('Ctrl+F'));
+
+          Future<void> pressCtrlCombo(LogicalKeyboardKey key) async {
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+            await tester.sendKeyDownEvent(key);
+            await tester.sendKeyUpEvent(key);
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+            await tester.pumpAndSettle();
+          }
+
+          final searchFinder = find.byKey(const Key('desktop_search_field'));
+          TextField searchField() => tester.widget<TextField>(searchFinder);
+
+          // 1. Ctrl+F focuses desktop search field.
+          expect(searchField().focusNode?.hasFocus, isFalse);
+          await pressCtrlCombo(LogicalKeyboardKey.keyF);
+          expect(searchField().focusNode?.hasFocus, isTrue);
+
+          // Filter inventory and move cursor to end, then press Ctrl+F again to select all.
+          await tester.enterText(searchFinder, '6112');
+          await tester.pumpAndSettle();
+          expect(find.text('6112'), findsWidgets);
+          expect(find.text('8801'), findsNothing);
+
+          searchField().controller!.selection = const TextSelection.collapsed(
+            offset: 4,
+          );
+          await pressCtrlCombo(LogicalKeyboardKey.keyF);
+          expect(searchField().focusNode?.hasFocus, isTrue);
+          expect(
+            searchField().controller!.selection,
+            const TextSelection(baseOffset: 0, extentOffset: 4),
+          );
+
+          // 2. First Esc clears active search query and restores full list.
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(searchField().controller!.text, isEmpty);
+          expect(find.text('8801'), findsOneWidget);
+
+          // 3. Second Esc when search is empty dismisses input focus.
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(searchField().focusNode?.hasFocus, isFalse);
+
+          // 4. Ctrl+N opens the stock registration dialog even after Esc unfocused input.
+          await pressCtrlCombo(LogicalKeyboardKey.keyN);
+          expect(
+            find.byKey(const Key('register_item_code_field')),
+            findsOneWidget,
           );
         },
       );

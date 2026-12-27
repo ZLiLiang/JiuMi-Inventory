@@ -7,6 +7,7 @@ import 'package:jiumi_inventory/core/bootstrap/migration_guard.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/core/platform/platform_io.dart';
+import 'package:jiumi_inventory/core/theme/app_theme.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/features/migration/migration_blocked_screen.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
@@ -100,8 +101,6 @@ class JiuMiInventoryApp extends StatefulWidget {
   final ThemeMode themeMode;
   final PlatformIO platformIO;
 
-  static const _seedColor = Color(0xFF1F6F5F);
-
   @override
   State<JiuMiInventoryApp> createState() => _JiuMiInventoryAppState();
 }
@@ -139,20 +138,8 @@ class _JiuMiInventoryAppState extends State<JiuMiInventoryApp> {
       ],
       onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
       themeMode: widget.themeMode,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: JiuMiInventoryApp._seedColor,
-          brightness: Brightness.light,
-        ),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: JiuMiInventoryApp._seedColor,
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
       builder: (context, child) {
         return ValueListenableBuilder<UpdateController?>(
           valueListenable: _updateControllerNotifier,

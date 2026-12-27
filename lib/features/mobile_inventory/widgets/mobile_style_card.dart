@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:jiumi_inventory/core/theme/app_tokens.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -38,18 +39,17 @@ class MobileStyleCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final tokens = AppTokens.of(context);
     final style = detail.style;
 
     return Card(
       key: Key('mobile_style_card_${style.id}'),
       elevation: 0,
       margin: EdgeInsets.zero,
-      color: colorScheme.surface,
+      color: tokens.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-        ),
+        borderRadius: AppRadius.cardBorder,
+        side: BorderSide(color: tokens.hairlineBorder),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -62,14 +62,13 @@ class MobileStyleCard extends StatelessWidget {
               isManageMode ? 10 : 4,
               10,
             ),
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerLow,
-              border: Border(
-                bottom: BorderSide(
-                  color: colorScheme.outlineVariant.withValues(alpha: 0.5),
-                ),
-              ),
-            ),
+            decoration: detail.skus.isEmpty
+                ? null
+                : BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: tokens.hairlineBorder),
+                    ),
+                  ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -91,6 +90,7 @@ class MobileStyleCard extends StatelessWidget {
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.2,
+                              color: tokens.primaryLabel,
                             ),
                           ),
                           Container(
@@ -100,19 +100,18 @@ class MobileStyleCard extends StatelessWidget {
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: colorScheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(999),
+                              color: tokens.brandTint,
+                              borderRadius: AppRadius.pillBorder,
                             ),
                             child: Text(
                               l10n.styleTotalQuantityLabel(
                                 detail.totalQuantity,
                               ),
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: colorScheme.onPrimaryContainer,
-                                fontWeight: FontWeight.w600,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
+                              style: AppTypography.tabular(
+                                theme.textTheme.labelMedium?.copyWith(
+                                  color: tokens.onBrandTint,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ),
@@ -123,7 +122,7 @@ class MobileStyleCard extends StatelessWidget {
                         Text(
                           style.note!,
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
+                            color: tokens.secondaryLabel,
                           ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -141,7 +140,7 @@ class MobileStyleCard extends StatelessWidget {
                     style: FilledButton.styleFrom(
                       backgroundColor: colorScheme.error,
                       foregroundColor: colorScheme.onError,
-                      minimumSize: const Size(72, 40),
+                      minimumSize: const Size(72, 48),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       tapTargetSize: MaterialTapTargetSize.padded,
                     ),
@@ -202,7 +201,7 @@ class MobileStyleCard extends StatelessWidget {
                       height: 1,
                       indent: 14,
                       endIndent: 14,
-                      color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+                      color: tokens.hairlineBorder,
                     ),
                   _MobileSkuRow(
                     key: ValueKey(detail.skus[i].sku.id),
@@ -355,22 +354,20 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final tokens = AppTokens.of(context);
     final sku = widget.skuEntry.sku;
     final qty = widget.skuEntry.onHandQuantity;
     final isZero = qty == 0;
 
     return Container(
       key: Key('mobile_sku_row_${sku.id}'),
-      color: isZero
-          ? colorScheme.surfaceContainerLowest.withValues(alpha: 0.65)
-          : null,
       padding: const EdgeInsets.fromLTRB(6, 4, 10, 4),
       child: Row(
         children: [
           Expanded(
             child: InkWell(
               key: Key('mobile_sku_label_${sku.id}'),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: AppRadius.controlBorder,
               onTap: widget.isManageMode || widget.onEdit == null
                   ? null
                   : () => widget.onEdit!(widget.skuEntry),
@@ -390,27 +387,29 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
                         style: theme.textTheme.bodyLarge?.copyWith(
                           fontWeight: FontWeight.w500,
                           color: isZero
-                              ? colorScheme.onSurfaceVariant
-                              : colorScheme.onSurface,
+                              ? tokens.secondaryLabel
+                              : tokens.primaryLabel,
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                       if (isZero) ...[
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 4),
                         Container(
+                          key: Key('mobile_sku_zero_stock_badge_${sku.id}'),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
-                            vertical: 1,
+                            vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: colorScheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(4),
+                            color: tokens.warningTint,
+                            borderRadius: AppRadius.chipBorder,
                           ),
                           child: Text(
                             l10n.zeroStockBadge,
                             style: theme.textTheme.labelSmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
+                              color: tokens.onWarningTint,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
@@ -440,77 +439,88 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
             )
           else
             Container(
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+              decoration: BoxDecoration(
+                color: tokens.subtleFill,
+                borderRadius: AppRadius.controlBorder,
+                border: Border.all(color: tokens.hairlineBorder),
               ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  key: Key('mobile_sku_dec_${sku.id}'),
-                  onPressed:
-                      _isSaving || qty <= 0 ? null : () => _handleStep(-1),
-                  tooltip: l10n.decrementQtyTooltip,
-                  icon: const Icon(Icons.remove, size: 20),
-                  constraints: const BoxConstraints(
-                    minWidth: 48,
-                    minHeight: 48,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    key: Key('mobile_sku_dec_${sku.id}'),
+                    onPressed:
+                        _isSaving || qty <= 0 ? null : () => _handleStep(-1),
+                    tooltip: l10n.decrementQtyTooltip,
+                    icon: const Icon(Icons.remove, size: 20),
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    padding: EdgeInsets.zero,
                   ),
-                  padding: EdgeInsets.zero,
-                ),
-                SizedBox(
-                  width: 56,
-                  height: 48,
-                  child: Center(
-                    child: TextField(
-                      key: Key('mobile_sku_qty_input_${sku.id}'),
-                      controller: _controller,
-                      focusNode: _focusNode,
-                      enabled: !_isSaving,
-                      textAlign: TextAlign.center,
-                      textAlignVertical: TextAlignVertical.center,
-                      keyboardType: TextInputType.number,
-                      textInputAction: TextInputAction.done,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                      ],
-                      onSubmitted: (_) => _commitTypedQuantity(),
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                        color: isZero
-                            ? colorScheme.onSurfaceVariant
-                            : colorScheme.onSurface,
-                      ),
-                      decoration: const InputDecoration(
-                        isCollapsed: true,
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 12,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 56,
+                      maxWidth: 56,
+                      minHeight: 48,
+                    ),
+                    child: Center(
+                      child: Semantics(
+                        label: l10n.skuQuantityInputSemanticsLabel(
+                          sku.color,
+                          sku.size,
                         ),
-                        border: InputBorder.none,
+                        child: TextField(
+                          key: Key('mobile_sku_qty_input_${sku.id}'),
+                          controller: _controller,
+                          focusNode: _focusNode,
+                          enabled: !_isSaving,
+                          textAlign: TextAlign.center,
+                          textAlignVertical: TextAlignVertical.center,
+                          keyboardType: TextInputType.number,
+                          textInputAction: TextInputAction.done,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          onSubmitted: (_) => _commitTypedQuantity(),
+                          style: AppTypography.tabular(
+                            theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: isZero
+                                  ? tokens.secondaryLabel
+                                  : tokens.primaryLabel,
+                            ),
+                          ),
+                          decoration: const InputDecoration(
+                            isCollapsed: true,
+                            filled: false,
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 12,
+                            ),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-                IconButton(
-                  key: Key('mobile_sku_inc_${sku.id}'),
-                  onPressed: _isSaving ? null : () => _handleStep(1),
-                  tooltip: l10n.incrementQtyTooltip,
-                  icon: const Icon(Icons.add, size: 20),
-                  constraints: const BoxConstraints(
-                    minWidth: 48,
-                    minHeight: 48,
+                  IconButton(
+                    key: Key('mobile_sku_inc_${sku.id}'),
+                    onPressed: _isSaving ? null : () => _handleStep(1),
+                    tooltip: l10n.incrementQtyTooltip,
+                    icon: const Icon(Icons.add, size: 20),
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    padding: EdgeInsets.zero,
                   ),
-                  padding: EdgeInsets.zero,
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );
