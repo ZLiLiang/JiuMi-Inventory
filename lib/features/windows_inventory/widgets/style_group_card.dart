@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:jiumi_inventory/core/theme/app_tokens.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,95 +34,89 @@ class StyleGroupCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final tokens = AppTokens.of(context);
     final style = detail.style;
 
     return Card(
       key: Key('style_card_${style.id}'),
       elevation: 0,
       margin: EdgeInsets.zero,
-      color: colorScheme.surface,
+      clipBehavior: Clip.antiAlias,
+      color: tokens.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-        ),
+        borderRadius: AppRadius.cardBorder,
+        side: BorderSide(color: tokens.hairlineBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerLowest,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(13),
-              ),
-              border: Border(
-                bottom: BorderSide(
-                  color: colorScheme.outlineVariant.withValues(alpha: 0.5),
-                ),
-              ),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.xl,
+              vertical: AppSpacing.md,
             ),
             child: Row(
               children: [
                 if (dragHandle != null) ...[
                   dragHandle!,
-                  const SizedBox(width: 10),
+                  const SizedBox(width: AppSpacing.sm),
                 ],
                 Expanded(
                   child: Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 10,
-                    runSpacing: 6,
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.xs,
                     children: [
                       Text(
                         style.itemCode,
                         style: theme.textTheme.titleMedium?.copyWith(
+                          fontSize: 15,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.2,
+                          color: tokens.primaryLabel,
                         ),
                       ),
                       Container(
                         key: Key('style_total_${style.id}'),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
+                          horizontal: AppSpacing.md - 2,
                           vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          color: colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(999),
+                          color: tokens.brandTint,
+                          borderRadius: AppRadius.pillBorder,
                         ),
                         child: Text(
                           l10n.styleTotalQuantityLabel(detail.totalQuantity),
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: colorScheme.onPrimaryContainer,
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                          style: AppTypography.tabular(
+                            theme.textTheme.labelMedium?.copyWith(
+                              color: tokens.onBrandTint,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ),
                       if (style.note != null && style.note!.isNotEmpty)
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
+                            horizontal: AppSpacing.sm,
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: colorScheme.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(6),
+                            color: tokens.subtleFill,
+                            borderRadius: AppRadius.chipBorder,
                           ),
                           child: Text(
                             style.note!,
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
+                              color: tokens.secondaryLabel,
                             ),
                           ),
                         ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: AppSpacing.sm),
                 if (onAddToStyle != null)
                   TextButton.icon(
                     key: Key('style_add_${style.id}'),
@@ -129,6 +124,7 @@ class StyleGroupCard extends StatelessWidget {
                     icon: const Icon(Icons.add, size: 16),
                     label: Text(l10n.addToThisStyleButton),
                     style: TextButton.styleFrom(
+                      foregroundColor: tokens.brandText,
                       visualDensity: VisualDensity.compact,
                     ),
                   ),
@@ -137,7 +133,11 @@ class StyleGroupCard extends StatelessWidget {
                     key: Key('style_edit_${style.id}'),
                     onPressed: onEditStyle,
                     tooltip: l10n.editStyleTooltip,
-                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    icon: Icon(
+                      Icons.edit_outlined,
+                      size: 18,
+                      color: tokens.secondaryLabel,
+                    ),
                     visualDensity: VisualDensity.compact,
                   ),
                 if (onDeleteStyle != null)
@@ -148,26 +148,27 @@ class StyleGroupCard extends StatelessWidget {
                     icon: Icon(
                       Icons.delete_outline,
                       size: 18,
-                      color: colorScheme.error,
+                      color: tokens.destructiveText,
                     ),
                     visualDensity: VisualDensity.compact,
                   ),
               ],
             ),
           ),
-          if (detail.skus.isNotEmpty)
+          if (detail.skus.isNotEmpty) ...[
+            Divider(height: 1, thickness: 1, color: tokens.hairlineBorder),
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
               child: Column(
                 children: [
                   for (var i = 0; i < detail.skus.length; i++) ...[
                     if (i > 0)
                       Divider(
                         height: 1,
-                        indent: 20,
-                        endIndent: 20,
-                        color:
-                            colorScheme.outlineVariant.withValues(alpha: 0.4),
+                        thickness: 1,
+                        indent: AppSpacing.xl,
+                        endIndent: AppSpacing.xl,
+                        color: tokens.hairlineBorder,
                       ),
                     _SkuRow(
                       key: ValueKey(detail.skus[i].sku.id),
@@ -181,6 +182,7 @@ class StyleGroupCard extends StatelessWidget {
                 ],
               ),
             ),
+          ],
         ],
       ),
     );
@@ -214,6 +216,7 @@ class _SkuRowState extends State<_SkuRow> {
   late final FocusNode _focusNode;
   bool _isSaving = false;
   bool _suppressNextBlurCommit = false;
+  bool _isHovered = false;
 
   @override
   void initState() {
@@ -313,148 +316,189 @@ class _SkuRowState extends State<_SkuRow> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final tokens = AppTokens.of(context);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final sku = widget.skuEntry.sku;
     final qty = widget.skuEntry.onHandQuantity;
     final isZero = qty == 0;
+    final editIconColor = _isHovered
+        ? tokens.primaryLabel
+        : tokens.secondaryLabel.withValues(alpha: 0.65);
+    final deleteIconColor = _isHovered
+        ? tokens.destructiveText
+        : tokens.destructiveText.withValues(alpha: 0.65);
 
-    return Padding(
+    return MouseRegion(
       key: Key('sku_row_${sku.id}'),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    '${sku.color} · ${sku.size}',
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      fontWeight: FontWeight.w500,
-                      color: isZero
-                          ? colorScheme.onSurfaceVariant
-                          : colorScheme.onSurface,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (isZero) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
+      onEnter: (_) {
+        if (!_isHovered) setState(() => _isHovered = true);
+      },
+      onExit: (_) {
+        if (_isHovered) setState(() => _isHovered = false);
+      },
+      child: AnimatedContainer(
+        duration: disableAnimations
+            ? Duration.zero
+            : const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: _isHovered ? tokens.subtleFill : Colors.transparent,
+        ),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xl,
+          vertical: AppSpacing.sm,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
                     child: Text(
-                      l10n.zeroStockBadge,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
+                      '${sku.color} · ${sku.size}',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: isZero
+                            ? tokens.secondaryLabel
+                            : tokens.primaryLabel,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (isZero) ...[
+                    const SizedBox(width: AppSpacing.sm),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.warningTint,
+                        borderRadius: AppRadius.chipBorder,
+                      ),
+                      child: Text(
+                        l10n.zeroStockBadge,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: tokens.onWarningTint,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Container(
+              decoration: BoxDecoration(
+                color: _isHovered ? tokens.surface : tokens.subtleFill,
+                borderRadius: AppRadius.controlBorder,
+                border: Border.all(color: tokens.hairlineBorder),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    key: Key('sku_dec_${sku.id}'),
+                    onPressed:
+                        _isSaving || qty <= 0 ? null : () => _handleStep(-1),
+                    tooltip: l10n.decrementQtyTooltip,
+                    icon: const Icon(Icons.remove, size: 18),
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
+                    ),
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 68,
+                      maxWidth: 80,
+                      minHeight: 36,
+                    ),
+                    child: Semantics(
+                      label: '${sku.color} ${sku.size} ${l10n.quantityLabel}',
+                      child: TextField(
+                        key: Key('sku_qty_input_${sku.id}'),
+                        controller: _controller,
+                        focusNode: _focusNode,
+                        enabled: !_isSaving,
+                        textAlign: TextAlign.center,
+                        textAlignVertical: TextAlignVertical.center,
+                        keyboardType: TextInputType.number,
+                        textInputAction: TextInputAction.done,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        onSubmitted: (_) => _commitTypedQuantity(),
+                        style: AppTypography.tabular(
+                          theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: isZero
+                                ? tokens.secondaryLabel
+                                : tokens.primaryLabel,
+                          ),
+                        ),
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          filled: false,
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: AppSpacing.xs,
+                            vertical: AppSpacing.sm,
+                          ),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: Key('sku_inc_${sku.id}'),
+                    onPressed: _isSaving ? null : () => _handleStep(1),
+                    tooltip: l10n.incrementQtyTooltip,
+                    icon: const Icon(Icons.add, size: 18),
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
+                    ),
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
                   ),
                 ],
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Container(
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: colorScheme.outlineVariant.withValues(alpha: 0.7),
               ),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  key: Key('sku_dec_${sku.id}'),
-                  onPressed:
-                      _isSaving || qty <= 0 ? null : () => _handleStep(-1),
-                  tooltip: l10n.decrementQtyTooltip,
-                  icon: const Icon(Icons.remove, size: 18),
-                  constraints: const BoxConstraints(
-                    minWidth: 36,
-                    minHeight: 36,
-                  ),
-                  padding: EdgeInsets.zero,
-                  visualDensity: VisualDensity.compact,
+            if (widget.onEdit != null) ...[
+              const SizedBox(width: AppSpacing.sm),
+              IconButton(
+                key: Key('sku_edit_${sku.id}'),
+                onPressed: () => widget.onEdit!(widget.skuEntry),
+                tooltip: l10n.editSkuTooltip,
+                icon: Icon(
+                  Icons.edit_outlined,
+                  size: 17,
+                  color: editIconColor,
                 ),
-                SizedBox(
-                  width: 64,
-                  height: 36,
-                  child: TextField(
-                    key: Key('sku_qty_input_${sku.id}'),
-                    controller: _controller,
-                    focusNode: _focusNode,
-                    enabled: !_isSaving,
-                    textAlign: TextAlign.center,
-                    keyboardType: TextInputType.number,
-                    textInputAction: TextInputAction.done,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                    ],
-                    onSubmitted: (_) => _commitTypedQuantity(),
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: isZero
-                          ? colorScheme.onSurfaceVariant
-                          : colorScheme.onSurface,
-                    ),
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 8,
-                      ),
-                      border: InputBorder.none,
-                    ),
-                  ),
+                visualDensity: VisualDensity.compact,
+              ),
+            ],
+            if (widget.onDelete != null)
+              IconButton(
+                key: Key('sku_delete_${sku.id}'),
+                onPressed: () => widget.onDelete!(widget.skuEntry),
+                tooltip: l10n.deleteSkuTooltip,
+                icon: Icon(
+                  Icons.delete_outline,
+                  size: 17,
+                  color: deleteIconColor,
                 ),
-                IconButton(
-                  key: Key('sku_inc_${sku.id}'),
-                  onPressed: _isSaving ? null : () => _handleStep(1),
-                  tooltip: l10n.incrementQtyTooltip,
-                  icon: const Icon(Icons.add, size: 18),
-                  constraints: const BoxConstraints(
-                    minWidth: 36,
-                    minHeight: 36,
-                  ),
-                  padding: EdgeInsets.zero,
-                  visualDensity: VisualDensity.compact,
-                ),
-              ],
-            ),
-          ),
-          if (widget.onEdit != null) ...[
-            const SizedBox(width: 8),
-            IconButton(
-              key: Key('sku_edit_${sku.id}'),
-              onPressed: () => widget.onEdit!(widget.skuEntry),
-              tooltip: l10n.editSkuTooltip,
-              icon: const Icon(Icons.edit_outlined, size: 17),
-              visualDensity: VisualDensity.compact,
-            ),
+                visualDensity: VisualDensity.compact,
+              ),
           ],
-          if (widget.onDelete != null)
-            IconButton(
-              key: Key('sku_delete_${sku.id}'),
-              onPressed: () => widget.onDelete!(widget.skuEntry),
-              tooltip: l10n.deleteSkuTooltip,
-              icon: Icon(
-                Icons.delete_outline,
-                size: 17,
-                color: colorScheme.error,
-              ),
-              visualDensity: VisualDensity.compact,
-            ),
-        ],
+        ),
       ),
     );
   }
