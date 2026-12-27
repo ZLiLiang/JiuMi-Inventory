@@ -1134,6 +1134,14 @@ class AppLocalizationsZh extends AppLocalizations {
       '无法打开系统权限设置，请手动前往系统设置开启「允许安装未知应用」。';
 
   @override
+  String get reorderStyleTooltip => '拖动调整货号排序';
+
+  @override
+  String reorderStyleSemanticsLabel(String itemCode) {
+    return '拖动调整货号 $itemCode 排序';
+  }
+
+  @override
   String skuQuantityInputSemanticsLabel(String color, String size) {
     return '$color $size 在库数量';
   }

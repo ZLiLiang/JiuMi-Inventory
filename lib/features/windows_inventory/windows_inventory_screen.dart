@@ -827,15 +827,27 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
                       detail,
                       dragHandle: ReorderableDragStartListener(
                         index: index,
-                        child: MouseRegion(
-                          cursor: SystemMouseCursors.grab,
-                          child: Padding(
-                            key: Key('style_drag_handle_${detail.style.id}'),
-                            padding: const EdgeInsets.all(4),
-                            child: Icon(
-                              Icons.drag_handle,
-                              size: 20,
-                              color: colorScheme.onSurfaceVariant,
+                        child: Tooltip(
+                          message: l10n.reorderStyleTooltip,
+                          excludeFromSemantics: true,
+                          child: Semantics(
+                            container: true,
+                            label: l10n.reorderStyleSemanticsLabel(
+                              detail.style.itemCode,
+                            ),
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.grab,
+                              child: Padding(
+                                key: Key(
+                                  'style_drag_handle_${detail.style.id}',
+                                ),
+                                padding: const EdgeInsets.all(4),
+                                child: Icon(
+                                  Icons.drag_handle,
+                                  size: 20,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
                             ),
                           ),
                         ),
