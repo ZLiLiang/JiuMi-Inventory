@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:jiumi_inventory/core/theme/app_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Standard toast durations across mobile and desktop:
@@ -78,9 +79,42 @@ void showAppToast(
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
   messenger.hideCurrentSnackBar();
+
+  final colorScheme = theme.colorScheme;
+  final tokens = theme.extension<AppTokens>();
+  final errorBackground =
+      tokens?.destructiveTint ?? colorScheme.errorContainer;
+  final errorForeground =
+      tokens?.onDestructiveTint ?? colorScheme.onErrorContainer;
+  final errorBorderColor =
+      (tokens?.destructiveFill ?? colorScheme.error).withValues(alpha: 0.35);
+
   messenger.showSnackBar(
     SnackBar(
-      content: Text(message),
+      backgroundColor: isError ? errorBackground : null,
+      shape: isError
+          ? RoundedRectangleBorder(
+              borderRadius: AppRadius.controlBorder,
+              side: BorderSide(color: errorBorderColor),
+            )
+          : null,
+      content: isError
+          ? Row(
+              children: [
+                Icon(Icons.error_outline, size: 18, color: errorForeground),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    message,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: errorForeground,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : Text(message),
       action: action,
       behavior: SnackBarBehavior.floating,
       width: isMobilePlatform && MediaQuery.sizeOf(context).width < 700
@@ -114,6 +148,8 @@ class _TopToastBannerState extends State<_TopToastBanner>
   late final Animation<double> _opacity;
   late final Animation<Offset> _offset;
   Timer? _dismissTimer;
+  bool _hasStarted = false;
+  bool _disableAnimations = false;
 
   @override
   void initState() {
@@ -129,12 +165,32 @@ class _TopToastBannerState extends State<_TopToastBanner>
       end: Offset.zero,
     ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
 
-    _controller.forward();
     _dismissTimer = Timer(widget.duration, _beginDismiss);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    _disableAnimations = disableAnimations;
+    if (!_hasStarted) {
+      _hasStarted = true;
+      if (disableAnimations) {
+        _controller.value = 1.0;
+      } else {
+        _controller.forward();
+      }
+    } else if (disableAnimations && _controller.isAnimating) {
+      _controller.value = 1.0;
+    }
   }
 
   Future<void> _beginDismiss() async {
     if (!mounted) return;
+    if (_disableAnimations || MediaQuery.disableAnimationsOf(context)) {
+      widget.onDismissed();
+      return;
+    }
     await _controller.reverse();
     if (mounted) {
       widget.onDismissed();
@@ -152,65 +208,66 @@ class _TopToastBannerState extends State<_TopToastBanner>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final tokens = theme.extension<AppTokens>();
     final topInset = MediaQuery.paddingOf(context).top;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
 
     final backgroundColor = widget.isError
-        ? colorScheme.errorContainer
+        ? (tokens?.destructiveTint ?? colorScheme.errorContainer)
         : colorScheme.inverseSurface;
     final foregroundColor = widget.isError
-        ? colorScheme.onErrorContainer
+        ? (tokens?.onDestructiveTint ?? colorScheme.onErrorContainer)
         : colorScheme.onInverseSurface;
 
-    return Positioned(
-      top: topInset + 60,
-      left: 16,
-      right: 16,
-      child: IgnorePointer(
-        child: Center(
-          child: SlideTransition(
-            position: _offset,
-            child: FadeTransition(
-              opacity: _opacity,
-              child: Material(
-                color: backgroundColor,
-                elevation: 4,
-                shadowColor: Colors.black26,
-                borderRadius: BorderRadius.circular(999),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 9,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        widget.isError
-                            ? Icons.error_outline
-                            : Icons.check_circle_outline,
-                        size: 16,
-                        color: foregroundColor,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          widget.message,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: foregroundColor,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+    final pill = Material(
+      color: backgroundColor,
+      elevation: 4,
+      shadowColor: Colors.black26,
+      borderRadius: AppRadius.pillBorder,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 9,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              widget.isError
+                  ? Icons.error_outline
+                  : Icons.check_circle_outline,
+              size: 16,
+              color: foregroundColor,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                widget.message,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: foregroundColor,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
+    );
+
+    final content = disableAnimations
+        ? pill
+        : SlideTransition(
+            position: _offset,
+            child: FadeTransition(opacity: _opacity, child: pill),
+          );
+
+    return Positioned(
+      top: topInset + 60,
+      left: AppSpacing.lg,
+      right: AppSpacing.lg,
+      child: IgnorePointer(child: Center(child: content)),
     );
   }
 }
