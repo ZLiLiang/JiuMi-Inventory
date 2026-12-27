@@ -1,19 +1,11 @@
 {
   "skills": {
-    "impeccable": {
-      "commit": "6a5c946804d4429fbc04662917b5f1d1cd276be9",
-      "computedHash": "0634d05b0db7b63057386f22005717c2a4757426b2e719817d6092c738cb6cd2",
+    "apple-design": {
+      "commit": "1a49b2289d23e34be196334786c8d176827586a5",
+      "computedHash": "679e732073125978df4d9dac4c81d6dda4d40ae45c9841711749e647acb9a30f",
       "installMode": "copy",
-      "skillPath": ".agents/skills/impeccable/SKILL.md",
-      "source": "pbakaus/impeccable",
-      "sourceType": "github"
-    },
-    "ui-ux-pro-max": {
-      "commit": "a1f412b4217817b7a6425351b3e8611aa1c4489e",
-      "computedHash": "587e5d39a5acee5fa6405752bf4defa79c277e6a56b7e3febc64c700b8d606f1",
-      "installMode": "copy",
-      "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
-      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "skillPath": "SKILL.md",
+      "source": "dickwu/apple-design-skill",
       "sourceType": "github"
     }
   },
