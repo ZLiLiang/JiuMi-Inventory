@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:jiumi_inventory/core/theme/app_tokens.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
@@ -279,14 +280,25 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final tokens = AppTokens.of(context);
 
     return AlertDialog(
+      backgroundColor: tokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.cardBorder,
+        side: BorderSide(color: tokens.hairlineBorder),
+      ),
       title: Row(
         children: [
-          Icon(Icons.add_box_outlined, color: colorScheme.primary, size: 22),
-          const SizedBox(width: 8),
-          Text(l10n.registerDialogTitle),
+          Icon(Icons.add_box_outlined, color: tokens.brandText, size: 22),
+          const SizedBox(width: AppSpacing.sm),
+          Text(
+            l10n.registerDialogTitle,
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: tokens.primaryLabel,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
         ],
       ),
       content: SizedBox(
@@ -298,54 +310,101 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
             children: [
               if (_errorMessage != null) ...[
                 DialogErrorBanner(message: _errorMessage!),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
               ],
               if (_statusBanner != null) ...[
                 Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm + 2,
                   ),
-                  child: Text(
-                    _statusBanner!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onPrimaryContainer,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  decoration: BoxDecoration(
+                    color: tokens.successTint,
+                    borderRadius: AppRadius.controlBorder,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: Icon(
+                          Icons.check_circle_outline,
+                          size: 16,
+                          color: tokens.onSuccessTint,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          _statusBanner!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: tokens.onSuccessTint,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
               ],
               Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Text(
                     l10n.targetWarehouseLabel,
-                    style: theme.textTheme.labelLarge,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: tokens.secondaryLabel,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                  const SizedBox(width: 12),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final w in widget.warehouses)
-                        ChoiceChip(
-                          key: Key('register_warehouse_${w.id}'),
-                          label: Text(w.name),
-                          selected: w.id == _selectedWarehouseId,
-                          onSelected: (_) {
-                            setState(() {
-                              _selectedWarehouseId = w.id;
-                              _noteEditedManually = false;
-                            });
-                            _loadAllSuggestions();
-                            _syncNoteForItemCode(w.id, _itemCodeController.text);
-                          },
-                        ),
-                    ],
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children: [
+                        for (final w in widget.warehouses)
+                          ChoiceChip(
+                            key: Key('register_warehouse_${w.id}'),
+                            label: Text(w.name),
+                            selected: w.id == _selectedWarehouseId,
+                            selectedColor: tokens.brandTint,
+                            backgroundColor: tokens.subtleFill,
+                            side: BorderSide(
+                              color: w.id == _selectedWarehouseId
+                                  ? tokens.brandFill
+                                  : tokens.hairlineBorder,
+                            ),
+                            shape: const RoundedRectangleBorder(
+                              borderRadius: AppRadius.chipBorder,
+                            ),
+                            labelStyle: theme.textTheme.labelMedium?.copyWith(
+                              color: w.id == _selectedWarehouseId
+                                  ? tokens.onBrandTint
+                                  : tokens.primaryLabel,
+                              fontWeight: w.id == _selectedWarehouseId
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                            ),
+                            onSelected: (_) {
+                              setState(() {
+                                _selectedWarehouseId = w.id;
+                                _noteEditedManually = false;
+                              });
+                              _loadAllSuggestions();
+                              _syncNoteForItemCode(
+                                w.id,
+                                _itemCodeController.text,
+                              );
+                            },
+                          ),
+                      ],
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: AppSpacing.lg),
               TextField(
                 key: const Key('register_item_code_field'),
                 controller: _itemCodeController,
@@ -353,7 +412,6 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                 decoration: InputDecoration(
                   labelText: '${l10n.itemCodeLabel} *',
                   hintText: l10n.itemCodeHint,
-                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
@@ -363,7 +421,7 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                 keyPrefix: 'suggest_item_code_',
                 onSelected: _selectItemCodeSuggestion,
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: AppSpacing.md),
               TextField(
                 key: const Key('register_color_field'),
                 controller: _colorController,
@@ -371,7 +429,6 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                 decoration: InputDecoration(
                   labelText: '${l10n.colorLabel} *',
                   hintText: l10n.colorHint,
-                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
@@ -385,7 +442,7 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                   _onColorChanged,
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: AppSpacing.md),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -399,12 +456,11 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                       decoration: InputDecoration(
                         labelText: '${l10n.sizeLabel} *',
                         hintText: l10n.sizeHint,
-                        border: const OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: AppSpacing.md),
                   Expanded(
                     flex: 2,
                     child: TextField(
@@ -412,9 +468,9 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                       controller: _qtyController,
                       keyboardType: TextInputType.number,
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      style: AppTypography.tabular(theme.textTheme.bodyMedium),
                       decoration: InputDecoration(
                         labelText: '${l10n.quantityLabel} *',
-                        border: const OutlineInputBorder(),
                         isDense: true,
                       ),
                     ),
@@ -431,7 +487,7 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                   _onSizeChanged,
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: AppSpacing.md),
               TextField(
                 key: const Key('register_note_field'),
                 controller: _noteController,
@@ -442,13 +498,18 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                 decoration: InputDecoration(
                   labelText: l10n.noteLabel,
                   hintText: l10n.noteHint,
-                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
             ],
           ),
         ),
+      ),
+      actionsPadding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.sm,
+        AppSpacing.xl,
+        AppSpacing.lg,
       ),
       actions: [
         TextButton(

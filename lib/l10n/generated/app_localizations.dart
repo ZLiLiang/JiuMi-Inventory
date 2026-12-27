@@ -2054,6 +2054,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'无法打开系统权限设置，请手动前往系统设置开启「允许安装未知应用」。'**
   String get updateUnknownSourcesOpenSettingsFailedSnack;
+
+  /// No description provided for @reorderStyleTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'拖动调整货号排序'**
+  String get reorderStyleTooltip;
+
+  /// No description provided for @reorderStyleSemanticsLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'拖动调整货号 {itemCode} 排序'**
+  String reorderStyleSemanticsLabel(String itemCode);
+
+  /// Screen-reader semantics label for an inline SKU On-Hand Quantity input
+  ///
+  /// In zh, this message translates to:
+  /// **'{color} {size} 在库数量'**
+  String skuQuantityInputSemanticsLabel(String color, String size);
+
+  /// Concise empty-Warehouse guidance on mobile pointing to the bottom register stock primary button
+  ///
+  /// In zh, this message translates to:
+  /// **'点击下方「登记库存」，录入本仓库的首个货号与规格'**
+  String get mobileEmptyInventorySubtitle;
 }
 
 class _AppLocalizationsDelegate

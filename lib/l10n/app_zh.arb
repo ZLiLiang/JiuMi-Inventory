@@ -799,5 +799,30 @@
   "updateUnknownSourcesOpenSettingsButton": "前往系统设置",
   "updateUnknownSourcesReopenSettingsButton": "重新打开设置",
   "updateUnknownSourcesResumeInstallButton": "继续安装",
-  "updateUnknownSourcesOpenSettingsFailedSnack": "无法打开系统权限设置，请手动前往系统设置开启「允许安装未知应用」。"
+  "updateUnknownSourcesOpenSettingsFailedSnack": "无法打开系统权限设置，请手动前往系统设置开启「允许安装未知应用」。",
+  "reorderStyleTooltip": "拖动调整货号排序",
+  "reorderStyleSemanticsLabel": "拖动调整货号 {itemCode} 排序",
+  "@reorderStyleSemanticsLabel": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      }
+    }
+  },
+  "skuQuantityInputSemanticsLabel": "{color} {size} 在库数量",
+  "@skuQuantityInputSemanticsLabel": {
+    "description": "Screen-reader semantics label for an inline SKU On-Hand Quantity input",
+    "placeholders": {
+      "color": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "mobileEmptyInventorySubtitle": "点击下方「登记库存」，录入本仓库的首个货号与规格",
+  "@mobileEmptyInventorySubtitle": {
+    "description": "Concise empty-Warehouse guidance on mobile pointing to the bottom register stock primary button"
+  }
 }
