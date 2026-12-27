@@ -1132,4 +1132,17 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get updateUnknownSourcesOpenSettingsFailedSnack =>
       '无法打开系统权限设置，请手动前往系统设置开启「允许安装未知应用」。';
+
+  @override
+  String skuQuantityInputSemanticsLabel(String color, String size) {
+    return '$color $size 在库数量';
+  }
+
+  @override
+  String styleDragHandleSemanticsLabel(String itemCode) {
+    return '拖动排序货号 $itemCode';
+  }
+
+  @override
+  String get mobileEmptyInventorySubtitle => '点击下方「登记库存」，录入本仓库的首个货号与规格';
 }

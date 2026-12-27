@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/platform/clock.dart';
+import 'package:jiumi_inventory/core/theme/app_tokens.dart';
 import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
@@ -580,12 +581,13 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final tokens = AppTokens.of(context);
 
     return Scaffold(
-      backgroundColor: colorScheme.surfaceContainerLowest,
+      backgroundColor: tokens.canvas,
       body: Column(
         children: [
-          _buildTopHeader(context, l10n, theme, colorScheme),
+          _buildTopHeader(context, l10n, theme, colorScheme, tokens),
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
@@ -599,9 +601,9 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                           ),
                         ),
                       )
-                    : _buildBody(context, l10n, theme, colorScheme),
+                    : _buildBody(context, l10n, theme, colorScheme, tokens),
           ),
-          _buildBottomPrimaryBar(l10n, colorScheme),
+          _buildBottomPrimaryBar(l10n, tokens),
         ],
       ),
     );
@@ -612,18 +614,17 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     AppLocalizations l10n,
     ThemeData theme,
     ColorScheme colorScheme,
+    AppTokens tokens,
   ) {
     final activeWarehouse = _activeWarehouse;
 
     return Material(
-      color: colorScheme.surface,
+      color: tokens.surface,
       elevation: 0,
       child: Container(
         decoration: BoxDecoration(
           border: Border(
-            bottom: BorderSide(
-              color: colorScheme.outlineVariant.withValues(alpha: 0.6),
-            ),
+            bottom: BorderSide(color: tokens.hairlineBorder),
           ),
         ),
         child: SafeArea(
@@ -639,8 +640,8 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                       child: Tooltip(
                         message: l10n.warehouseSwitcherTooltip,
                         child: Material(
-                          color: colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(999),
+                          color: tokens.brandTint,
+                          borderRadius: AppRadius.pillBorder,
                           clipBehavior: Clip.antiAlias,
                           child: InkWell(
                             key: const Key('mobile_warehouse_switcher'),
@@ -693,10 +694,10 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                         key: const Key('mobile_manage_mode_button'),
                         onPressed: _toggleManageMode,
                         style: FilledButton.styleFrom(
-                          backgroundColor: colorScheme.error,
-                          foregroundColor: colorScheme.onError,
-                          minimumSize: const Size(52, 40),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          backgroundColor: colorScheme.primary,
+                          foregroundColor: colorScheme.onPrimary,
+                          minimumSize: const Size(52, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
                           tapTargetSize: MaterialTapTargetSize.padded,
                         ),
                         child: Text(l10n.mobileManageModeDoneButton),
@@ -706,8 +707,8 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                         key: const Key('mobile_manage_mode_button'),
                         onPressed: _toggleManageMode,
                         style: TextButton.styleFrom(
-                          minimumSize: const Size(52, 40),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          minimumSize: const Size(52, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
                           tapTargetSize: MaterialTapTargetSize.padded,
                         ),
                         child: Text(l10n.mobileManageModeButton),
@@ -834,23 +835,18 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                               ),
                             ),
                       filled: true,
-                      fillColor: colorScheme.surfaceContainerLow,
+                      fillColor: tokens.subtleFill,
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 14,
                         vertical: 12,
                       ),
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(
-                          color: colorScheme.outlineVariant,
-                        ),
+                        borderRadius: AppRadius.controlBorder,
+                        borderSide: BorderSide(color: tokens.hairlineBorder),
                       ),
                       enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(
-                          color:
-                              colorScheme.outlineVariant.withValues(alpha: 0.7),
-                        ),
+                        borderRadius: AppRadius.controlBorder,
+                        borderSide: BorderSide(color: tokens.hairlineBorder),
                       ),
                     ),
                   ),
@@ -896,7 +892,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
   Widget _buildSummaryHeader(
     AppLocalizations l10n,
     ThemeData theme,
-    ColorScheme colorScheme,
+    AppTokens tokens,
     int totalQuantity, {
     double bottomPadding = 0,
   }) {
@@ -904,9 +900,8 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       padding: EdgeInsets.fromLTRB(4, 0, 4, bottomPadding),
       child: Text(
         l10n.warehouseSummaryLabel(_styles.length, totalQuantity),
-        style: theme.textTheme.labelLarge?.copyWith(
-          color: colorScheme.onSurfaceVariant,
-          fontFeatures: const [FontFeature.tabularFigures()],
+        style: AppTypography.tabular(
+          theme.textTheme.labelLarge?.copyWith(color: tokens.secondaryLabel),
         ),
       ),
     );
@@ -935,6 +930,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     AppLocalizations l10n,
     ThemeData theme,
     ColorScheme colorScheme,
+    AppTokens tokens,
   ) {
     final hasQuery = _searchController.text.trim().isNotEmpty;
 
@@ -948,13 +944,14 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
               Icon(
                 hasQuery ? Icons.search_off_outlined : Icons.inventory_2_outlined,
                 size: 48,
-                color: colorScheme.onSurfaceVariant,
+                color: tokens.secondaryLabel,
               ),
               const SizedBox(height: 14),
               Text(
                 hasQuery ? l10n.emptySearchTitle : l10n.emptyInventoryTitle,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
+                  color: tokens.primaryLabel,
                 ),
                 textAlign: TextAlign.center,
               ),
@@ -965,6 +962,16 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                   onPressed: _clearSearch,
                   icon: const Icon(Icons.close, size: 18),
                   label: Text(l10n.clearSearchButton),
+                ),
+              ] else ...[
+                const SizedBox(height: 8),
+                Text(
+                  l10n.mobileEmptyInventorySubtitle,
+                  key: const Key('mobile_empty_inventory_subtitle'),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.secondaryLabel,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
               ],
             ],
@@ -988,7 +995,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
             suppressed: true,
             child: Material(
               elevation: 6,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: AppRadius.cardBorder,
               color: Colors.transparent,
               child: child,
             ),
@@ -997,7 +1004,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         header: _buildSummaryHeader(
           l10n,
           theme,
-          colorScheme,
+          tokens,
           totalQuantity,
           bottomPadding: 10,
         ),
@@ -1016,15 +1023,21 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                 detail,
                 dragHandle: ReorderableDragStartListener(
                   index: index,
-                  child: SizedBox(
-                    key: Key('mobile_style_drag_handle_${detail.style.id}'),
-                    width: 40,
-                    height: 40,
-                    child: Center(
-                      child: Icon(
-                        Icons.drag_handle,
-                        size: 22,
-                        color: colorScheme.onSurfaceVariant,
+                  child: Semantics(
+                    container: true,
+                    label: l10n.styleDragHandleSemanticsLabel(
+                      detail.style.itemCode,
+                    ),
+                    child: SizedBox(
+                      key: Key('mobile_style_drag_handle_${detail.style.id}'),
+                      width: 48,
+                      height: 48,
+                      child: Center(
+                        child: Icon(
+                          Icons.drag_handle,
+                          size: 22,
+                          color: tokens.secondaryLabel,
+                        ),
                       ),
                     ),
                   ),
@@ -1042,7 +1055,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       separatorBuilder: (_, index) => SizedBox(height: index == 0 ? 10 : 12),
       itemBuilder: (context, index) {
         if (index == 0) {
-          return _buildSummaryHeader(l10n, theme, colorScheme, totalQuantity);
+          return _buildSummaryHeader(l10n, theme, tokens, totalQuantity);
         }
 
         final detail = _styles[index - 1];
@@ -1053,17 +1066,15 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
 
   Widget _buildBottomPrimaryBar(
     AppLocalizations l10n,
-    ColorScheme colorScheme,
+    AppTokens tokens,
   ) {
     return Material(
-      color: colorScheme.surface,
+      color: tokens.surface,
       elevation: 0,
       child: Container(
         decoration: BoxDecoration(
           border: Border(
-            top: BorderSide(
-              color: colorScheme.outlineVariant.withValues(alpha: 0.6),
-            ),
+            top: BorderSide(color: tokens.hairlineBorder),
           ),
         ),
         child: SafeArea(
