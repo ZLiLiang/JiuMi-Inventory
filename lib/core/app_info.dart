@@ -6,16 +6,16 @@ class AppBuildInfo {
     required this.buildNumber,
   });
 
-  /// Canonical build version matching `pubspec.yaml` (`1.4.0+5`),
+  /// Canonical build version matching `pubspec.yaml` (`1.4.1+6`),
   /// overridable at build time via `--dart-define=APP_VERSION=...` and
   /// `--dart-define=APP_BUILD_NUMBER=...`.
   static const String currentSemver = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '1.4.0',
+    defaultValue: '1.4.1',
   );
   static const String currentBuildNumber = String.fromEnvironment(
     'APP_BUILD_NUMBER',
-    defaultValue: '5',
+    defaultValue: '6',
   );
 
   static const AppBuildInfo current = AppBuildInfo(
