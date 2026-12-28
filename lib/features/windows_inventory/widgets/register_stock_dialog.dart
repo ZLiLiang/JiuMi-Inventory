@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:jiumi_inventory/core/theme/app_tokens.dart';
+import 'package:jiumi_inventory/core/ui/ascii_uppercase_text_input_formatter.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
@@ -453,6 +454,9 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                       controller: _sizeController,
                       focusNode: _sizeFocusNode,
                       onChanged: _onSizeChanged,
+                      inputFormatters: const [
+                        AsciiUppercaseTextInputFormatter(),
+                      ],
                       decoration: InputDecoration(
                         labelText: '${l10n.sizeLabel} *',
                         hintText: l10n.sizeHint,

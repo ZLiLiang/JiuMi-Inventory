@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:jiumi_inventory/core/theme/app_tokens.dart';
+import 'package:jiumi_inventory/core/ui/ascii_uppercase_text_input_formatter.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/widgets/linked_dimension_sheet.dart';
@@ -331,6 +332,9 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
       controller: _sizeController,
       focusNode: _sizeFocusNode,
       textInputAction: TextInputAction.next,
+      inputFormatters: const [
+        AsciiUppercaseTextInputFormatter(),
+      ],
       decoration: InputDecoration(
         labelText: '${l10n.sizeLabel} *',
         hintText: l10n.sizeHint,

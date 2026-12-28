@@ -919,5 +919,119 @@ void main() {
         expect(find.text('在库 3'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'uppercases ASCII Size input live while preserving cursor position and Chinese IME composing',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 27)),
+        );
+        final warehouses = await service.listWarehouses();
+
+        await _pumpRegisterStockPage(
+          tester,
+          service: service,
+          warehouses: warehouses,
+        );
+
+        final sizeFinder = find.byKey(const Key('mobile_register_size_field'));
+        TextEditingController sizeController() =>
+            tester.widget<TextField>(sizeFinder).controller!;
+
+        await tester.enterText(sizeFinder, 'm');
+        await tester.pump();
+        expect(sizeController().text, 'M');
+
+        await tester.enterText(sizeFinder, '2xl');
+        await tester.pump();
+        expect(sizeController().text, '2XL');
+
+        await tester.enterText(sizeFinder, '160/84a');
+        await tester.pump();
+        expect(sizeController().text, '160/84A');
+
+        // Insert a lowercase letter in the middle and verify cursor does not jump.
+        await tester.tap(sizeFinder);
+        await tester.pump();
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: '2L',
+            selection: TextSelection.collapsed(offset: 1),
+          ),
+        );
+        await tester.pump();
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: '2xL',
+            selection: TextSelection.collapsed(offset: 2),
+          ),
+        );
+        await tester.pump();
+        expect(sizeController().text, '2XL');
+        expect(
+          sizeController().selection,
+          const TextSelection.collapsed(offset: 2),
+        );
+
+        // Active IME composing text (e.g. pinyin for 均码) must not be rewritten.
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: 'junma',
+            selection: TextSelection.collapsed(offset: 5),
+            composing: TextRange(start: 0, end: 5),
+          ),
+        );
+        await tester.pump();
+        expect(sizeController().text, 'junma');
+        expect(
+          sizeController().value.composing,
+          const TextRange(start: 0, end: 5),
+        );
+
+        // Committing Chinese text keeps it intact.
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: '均码',
+            selection: TextSelection.collapsed(offset: 2),
+          ),
+        );
+        await tester.pump();
+        expect(sizeController().text, '均码');
+
+        // Mixed ASCII + Chinese uppercases only ASCII letters and persists consistently.
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: 'm码',
+            selection: TextSelection.collapsed(offset: 2),
+          ),
+        );
+        await tester.pump();
+        expect(sizeController().text, 'M码');
+
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_item_code_field')),
+          '9001',
+        );
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_color_field')),
+          '黑色',
+        );
+        await tester.enterText(
+          find.byKey(const Key('mobile_register_qty_field')),
+          '4',
+        );
+        await tester.tap(find.byKey(const Key('mobile_register_save_return')));
+        await tester.pumpAndSettle();
+
+        final styles = await service.listActiveStyles(WarehouseIds.warehouseA);
+        expect(styles, hasLength(1));
+        expect(styles.single.skus.single.sku.size, 'M码');
+        expect(styles.single.skus.single.onHandQuantity, 4);
+      },
+    );
   });
 }
