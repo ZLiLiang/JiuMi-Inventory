@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/platform/clock.dart';
@@ -2905,6 +2906,66 @@ void main() {
             find.byKey(const Key('mobile_empty_clear_search_button')),
             findsOneWidget,
           );
+        },
+      );
+
+      testWidgets(
+        'warehouse switcher displays active warehouse name without truncation on 360dp phone viewport in normal and manage modes',
+        (tester) async {
+          final db = createInMemoryTestDatabase();
+          addTearDown(db.close);
+          final service = InventoryService(
+            db: db,
+            deviceId: kTestDeviceId,
+            clock: FakeClock(DateTime.utc(2026, 12, 20)),
+          );
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'K-360',
+            color: '黑色',
+            size: 'M',
+            quantity: 5,
+          );
+
+          await _pumpMobileScreen(
+            tester,
+            service: service,
+            surfaceSize: const Size(360, 800),
+          );
+
+          final switcherFinder = find.byKey(
+            const Key('mobile_warehouse_switcher'),
+          );
+          final labelFinder = find.descendant(
+            of: switcherFinder,
+            matching: find.text('仓库 A'),
+          );
+          expect(labelFinder, findsOneWidget);
+
+          final normalRenderBox = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: labelFinder,
+              matching: find.byType(RichText),
+            ),
+          );
+          expect(normalRenderBox.didExceedMaxLines, isFalse);
+          expect(tester.getSize(labelFinder).width, greaterThanOrEqualTo(40));
+
+          // Enter manage mode where top-right button becomes a FilledButton
+          // (MobileJiggleCard repeats continuously, so pump instead of settling).
+          await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+
+          final manageRenderBox = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: labelFinder,
+              matching: find.byType(RichText),
+            ),
+          );
+          expect(manageRenderBox.didExceedMaxLines, isFalse);
+          expect(tester.getSize(labelFinder).width, greaterThanOrEqualTo(40));
+          expect(tester.takeException(), isNull);
         },
       );
     });
