@@ -636,51 +636,57 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
               children: [
                 Row(
                   children: [
-                    Flexible(
-                      child: Tooltip(
-                        message: l10n.warehouseSwitcherTooltip,
-                        child: Material(
-                          color: tokens.brandTint,
-                          borderRadius: AppRadius.pillBorder,
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            key: const Key('mobile_warehouse_switcher'),
-                            onTap: _openWarehouseSwitcher,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 48),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 8,
+                    Expanded(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Tooltip(
+                          message: l10n.warehouseSwitcherTooltip,
+                          child: Material(
+                            color: tokens.brandTint,
+                            borderRadius: AppRadius.pillBorder,
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              key: const Key('mobile_warehouse_switcher'),
+                              onTap: _openWarehouseSwitcher,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: 48,
                                 ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.warehouse_outlined,
-                                      size: 18,
-                                      color: colorScheme.onPrimaryContainer,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(
-                                        activeWarehouse?.name ?? l10n.appTitle,
-                                        style:
-                                            theme.textTheme.titleSmall?.copyWith(
-                                          color: colorScheme.onPrimaryContainer,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.warehouse_outlined,
+                                        size: 18,
+                                        color: tokens.onBrandTint,
                                       ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Icon(
-                                      Icons.keyboard_arrow_down,
-                                      size: 20,
-                                      color: colorScheme.onPrimaryContainer,
-                                    ),
-                                  ],
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          activeWarehouse?.name ??
+                                              l10n.appTitle,
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                            color: tokens.onBrandTint,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Icon(
+                                        Icons.keyboard_arrow_down,
+                                        size: 20,
+                                        color: tokens.onBrandTint,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -688,7 +694,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                         ),
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     if (_isManageMode)
                       FilledButton(
                         key: const Key('mobile_manage_mode_button'),
