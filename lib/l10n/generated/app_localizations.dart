@@ -280,7 +280,7 @@ abstract class AppLocalizations {
   /// No description provided for @itemCodeHint.
   ///
   /// In zh, this message translates to:
-  /// **'例如：6112'**
+  /// **'如：6112'**
   String get itemCodeHint;
 
   /// No description provided for @colorLabel.
@@ -292,7 +292,7 @@ abstract class AppLocalizations {
   /// No description provided for @colorHint.
   ///
   /// In zh, this message translates to:
-  /// **'例如：黑色'**
+  /// **'如：黑色'**
   String get colorHint;
 
   /// No description provided for @sizeLabel.
@@ -304,7 +304,7 @@ abstract class AppLocalizations {
   /// No description provided for @sizeHint.
   ///
   /// In zh, this message translates to:
-  /// **'例如：M / XL / 均码'**
+  /// **'如：M / XL'**
   String get sizeHint;
 
   /// No description provided for @quantityLabel.
@@ -322,7 +322,7 @@ abstract class AppLocalizations {
   /// No description provided for @noteHint.
   ///
   /// In zh, this message translates to:
-  /// **'例如：十三行三楼档口'**
+  /// **'如：档口名 / 供应商'**
   String get noteHint;
 
   /// No description provided for @saveAndContinueButton.
@@ -2078,6 +2078,172 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'点击下方「登记库存」，录入本仓库的首个货号与规格'**
   String get mobileEmptyInventorySubtitle;
+
+  /// No description provided for @closeButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get closeButton;
+
+  /// No description provided for @linkedStyleSummaryCompact.
+  ///
+  /// In zh, this message translates to:
+  /// **'已关联 {colorCount} 色 · 共 {totalQuantity} 件'**
+  String linkedStyleSummaryCompact(int colorCount, int totalQuantity);
+
+  /// No description provided for @linkedStyleSummaryFull.
+  ///
+  /// In zh, this message translates to:
+  /// **'已关联：{colorCount} 色 · {skuCount} 规格 · 共 {totalQuantity} 件'**
+  String linkedStyleSummaryFull(
+    int colorCount,
+    int skuCount,
+    int totalQuantity,
+  );
+
+  /// No description provided for @linkedStyleNewBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'新货号'**
+  String get linkedStyleNewBadge;
+
+  /// No description provided for @linkedStyleNewHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'新货号（将新建款式）'**
+  String get linkedStyleNewHint;
+
+  /// No description provided for @linkedColorCountLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count}色'**
+  String linkedColorCountLabel(int count);
+
+  /// No description provided for @linkedSizeCountLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count}码'**
+  String linkedSizeCountLabel(int count);
+
+  /// No description provided for @linkedNoRecordLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'无记录'**
+  String get linkedNoRecordLabel;
+
+  /// No description provided for @linkedPickColorFirstLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'先选颜色'**
+  String get linkedPickColorFirstLabel;
+
+  /// No description provided for @linkedPickColorFirstShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'选色'**
+  String get linkedPickColorFirstShort;
+
+  /// No description provided for @linkedNewColorLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'新颜色'**
+  String get linkedNewColorLabel;
+
+  /// No description provided for @linkedNewColorShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'新色'**
+  String get linkedNewColorShort;
+
+  /// No description provided for @linkedNewStyleShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'新款'**
+  String get linkedNewStyleShort;
+
+  /// No description provided for @linkedColorPickerTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'{itemCode} 已有颜色'**
+  String linkedColorPickerTitle(String itemCode);
+
+  /// No description provided for @linkedColorPickerNewStyleTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'新货号 {itemCode}'**
+  String linkedColorPickerNewStyleTitle(String itemCode);
+
+  /// No description provided for @linkedColorPickerNoItemCodeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'未输入货号'**
+  String get linkedColorPickerNoItemCodeTitle;
+
+  /// No description provided for @linkedColorPickerEmptyNoItemCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先输入货号，再查看该货号在库颜色。'**
+  String get linkedColorPickerEmptyNoItemCode;
+
+  /// No description provided for @linkedColorPickerEmptyNewStyle.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前仓库暂无货号「{itemCode}」的颜色记录，请直接手动输入。'**
+  String linkedColorPickerEmptyNewStyle(String itemCode);
+
+  /// No description provided for @linkedColorSizesPreview.
+  ///
+  /// In zh, this message translates to:
+  /// **'已有码数：{sizes}'**
+  String linkedColorSizesPreview(String sizes);
+
+  /// No description provided for @linkedOnHandBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'在库 {count}'**
+  String linkedOnHandBadge(int count);
+
+  /// No description provided for @linkedSizePickerTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'{itemCode} · {color} 已有码数'**
+  String linkedSizePickerTitle(String itemCode, String color);
+
+  /// No description provided for @linkedSizePickerStyleOnlyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'{itemCode} 已有码数'**
+  String linkedSizePickerStyleOnlyTitle(String itemCode);
+
+  /// No description provided for @linkedSizePickerNoLinkedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无关联码数'**
+  String get linkedSizePickerNoLinkedTitle;
+
+  /// No description provided for @linkedSizePickerEmptyNoItemCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先输入货号与颜色，再查看当前仓库已有码数。'**
+  String get linkedSizePickerEmptyNoItemCode;
+
+  /// No description provided for @linkedSizePickerEmptyNewStyle.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前仓库暂无货号「{itemCode}」的码数记录，请直接手动输入。'**
+  String linkedSizePickerEmptyNewStyle(String itemCode);
+
+  /// No description provided for @linkedSizePickerEmptyNoColor.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先选择或输入「{itemCode}」的颜色，以查看该颜色在库码数。'**
+  String linkedSizePickerEmptyNoColor(String itemCode);
+
+  /// No description provided for @linkedSizePickerEmptyNewColor.
+  ///
+  /// In zh, this message translates to:
+  /// **'「{itemCode} · {color}」在当前仓库暂无已有码数，请直接手动输入新码数。'**
+  String linkedSizePickerEmptyNewColor(String itemCode, String color);
 }
 
 class _AppLocalizationsDelegate
