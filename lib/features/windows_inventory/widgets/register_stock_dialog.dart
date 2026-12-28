@@ -3,7 +3,7 @@ import 'package:jiumi_inventory/core/theme/app_tokens.dart';
 import 'package:jiumi_inventory/core/ui/ascii_uppercase_text_input_formatter.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
-import 'package:jiumi_inventory/features/mobile_inventory/widgets/linked_dimension_sheet.dart';
+import 'package:jiumi_inventory/features/shared/linked_dimension_picker.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/linked_dimension_popover.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
@@ -301,40 +301,28 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
     }
   }
 
+  LinkedPickerContext get _currentPickerContext => LinkedPickerContext(
+        linkedStyle: _linkedStyle,
+        currentItemCode: _itemCodeController.text,
+        currentColor: _colorController.text,
+        currentSize: _sizeController.text,
+      );
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final tokens = AppTokens.of(context);
 
-    final trimmedItemCode = _itemCodeController.text.trim();
-    final trimmedColor = _colorController.text.trim();
-    final linkedStyle = _linkedStyle;
-    final linkedColors = linkedStyle?.colors ?? const <LinkedColorSummary>[];
-    final linkedSizes = linkedStyle == null || trimmedColor.isEmpty
-        ? const <LinkedSizeEntry>[]
-        : linkedStyle.sizesForColor(trimmedColor);
-
-    final hasLinkedColors = linkedColors.isNotEmpty;
-    final colorTriggerLabel = hasLinkedColors
-        ? l10n.linkedColorCountLabel(linkedColors.length)
-        : (trimmedItemCode.isNotEmpty
-            ? l10n.linkedStyleNewBadge
-            : l10n.linkedNoRecordLabel);
-
-    final hasLinkedSizes = linkedSizes.isNotEmpty;
-    final String sizeTriggerLabel;
-    if (hasLinkedSizes) {
-      sizeTriggerLabel = l10n.linkedSizeCountLabel(linkedSizes.length);
-    } else if (linkedStyle != null && trimmedColor.isEmpty) {
-      sizeTriggerLabel = l10n.linkedPickColorFirstLabel;
-    } else if (linkedStyle != null && trimmedColor.isNotEmpty) {
-      sizeTriggerLabel = l10n.linkedNewColorLabel;
-    } else if (trimmedItemCode.isNotEmpty) {
-      sizeTriggerLabel = l10n.linkedStyleNewBadge;
-    } else {
-      sizeTriggerLabel = l10n.linkedNoRecordLabel;
-    }
+    final pickerContext = _currentPickerContext;
+    final trimmedItemCode = pickerContext.trimmedItemCode;
+    final linkedStyle = pickerContext.linkedStyle;
+    final linkedColors = pickerContext.linkedColors;
+    final hasLinkedColors = pickerContext.hasLinkedColors;
+    final hasLinkedSizes = pickerContext.hasLinkedSizes;
+    final colorTriggerLabel = pickerContext.colorTriggerLabel(l10n);
+    final sizeTriggerLabel =
+        pickerContext.sizeTriggerLabel(l10n, compact: false);
 
     return Actions(
       actions: {
@@ -533,9 +521,7 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                         width: constraints.maxWidth,
                         onDismiss: _closePopover,
                         child: DesktopLinkedColorPopover(
-                          linkedStyle: _linkedStyle,
-                          currentItemCode: _itemCodeController.text,
-                          currentColor: _colorController.text,
+                          pickerContext: _currentPickerContext,
                           onSelected: _selectLinkedColor,
                         ),
                       ),
@@ -583,10 +569,7 @@ class _RegisterStockDialogState extends State<RegisterStockDialog> {
                               width: constraints.maxWidth,
                               onDismiss: _closePopover,
                               child: DesktopLinkedSizePopover(
-                                linkedStyle: _linkedStyle,
-                                currentItemCode: _itemCodeController.text,
-                                currentColor: _colorController.text,
-                                currentSize: _sizeController.text,
+                                pickerContext: _currentPickerContext,
                                 onSelected: _selectLinkedSize,
                               ),
                             ),

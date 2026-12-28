@@ -110,10 +110,12 @@ class WarehouseDeleteSummary {
 class LinkedSizeEntry {
   const LinkedSizeEntry({
     required this.size,
+    required this.sizeNorm,
     required this.onHandQuantity,
   });
 
   final String size;
+  final String sizeNorm;
   final int onHandQuantity;
 }
 

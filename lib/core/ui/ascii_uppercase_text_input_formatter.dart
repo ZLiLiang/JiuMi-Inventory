@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:jiumi_inventory/domain/inventory/dimension_normalizer.dart';
 
 /// Converts ASCII lowercase letters (`a-z`) to uppercase (`A-Z`) in real time
 /// while skipping edits during an active IME composition range (e.g. Chinese
@@ -28,16 +29,6 @@ class AsciiUppercaseTextInputFormatter extends TextInputFormatter {
       return newValue;
     }
 
-    final buffer = StringBuffer();
-    for (var i = 0; i < text.length; i++) {
-      final unit = text.codeUnitAt(i);
-      if (unit >= 0x61 && unit <= 0x7A) {
-        buffer.writeCharCode(unit - 32);
-      } else {
-        buffer.writeCharCode(unit);
-      }
-    }
-
-    return newValue.copyWith(text: buffer.toString());
+    return newValue.copyWith(text: DimensionNormalizer.toAsciiUpperCase(text));
   }
 }

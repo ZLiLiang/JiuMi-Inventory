@@ -597,6 +597,7 @@ class InventoryService {
       sizesByColorNorm.putIfAbsent(colorNorm, () => []).add(
         LinkedSizeEntry(
           size: sku.size,
+          sizeNorm: sku.sizeNorm,
           onHandQuantity: entry.onHandQuantity,
         ),
       );

@@ -35,7 +35,7 @@ abstract final class DimensionNormalizer {
   /// display and deduplication.
   static NormalizedText normalizeItemCode(String raw) {
     final base = _normalizeBase(raw);
-    final upper = _toAsciiUpperCase(base);
+    final upper = toAsciiUpperCase(base);
     return NormalizedText(display: upper, norm: upper);
   }
 
@@ -46,7 +46,7 @@ abstract final class DimensionNormalizer {
     final base = _normalizeBase(raw);
     return NormalizedText(
       display: base,
-      norm: _toAsciiUpperCase(base),
+      norm: toAsciiUpperCase(base),
     );
   }
 
@@ -58,7 +58,7 @@ abstract final class DimensionNormalizer {
   /// into each other.
   static NormalizedText normalizeSize(String raw) {
     final base = _normalizeBase(raw);
-    final upper = _toAsciiUpperCase(base);
+    final upper = toAsciiUpperCase(base);
     return NormalizedText(display: upper, norm: upper);
   }
 
@@ -67,7 +67,7 @@ abstract final class DimensionNormalizer {
     final base = _normalizeBase(raw);
     return NormalizedText(
       display: base,
-      norm: _toAsciiUpperCase(base),
+      norm: toAsciiUpperCase(base),
     );
   }
 
@@ -81,7 +81,21 @@ abstract final class DimensionNormalizer {
   /// Normalizes a search or filter token for case-/width-/whitespace-insensitive
   /// comparisons.
   static String normalizeQueryToken(String raw) {
-    return _toAsciiUpperCase(_normalizeBase(raw));
+    return toAsciiUpperCase(_normalizeBase(raw));
+  }
+
+  /// Uppercases ASCII lowercase letters (`a-z` → `A-Z`) while leaving all
+  /// non-ASCII characters untouched.
+  static String toAsciiUpperCase(String input) {
+    final buffer = StringBuffer();
+    for (final codeUnit in input.codeUnits) {
+      if (codeUnit >= 0x61 && codeUnit <= 0x7A) {
+        buffer.writeCharCode(codeUnit - 32);
+      } else {
+        buffer.writeCharCode(codeUnit);
+      }
+    }
+    return buffer.toString();
   }
 
   static String _normalizeBase(String raw) {
@@ -98,18 +112,6 @@ abstract final class DimensionNormalizer {
       } else if (codeUnit >= 0xFF01 && codeUnit <= 0xFF5E) {
         // Fullwidth ASCII variants -> standard halfwidth ASCII.
         buffer.writeCharCode(codeUnit - 0xFEE0);
-      } else {
-        buffer.writeCharCode(codeUnit);
-      }
-    }
-    return buffer.toString();
-  }
-
-  static String _toAsciiUpperCase(String input) {
-    final buffer = StringBuffer();
-    for (final codeUnit in input.codeUnits) {
-      if (codeUnit >= 0x61 && codeUnit <= 0x7A) {
-        buffer.writeCharCode(codeUnit - 32);
       } else {
         buffer.writeCharCode(codeUnit);
       }

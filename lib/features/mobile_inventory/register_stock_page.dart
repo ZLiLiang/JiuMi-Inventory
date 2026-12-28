@@ -4,6 +4,7 @@ import 'package:jiumi_inventory/core/ui/ascii_uppercase_text_input_formatter.dar
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/widgets/linked_dimension_sheet.dart';
+import 'package:jiumi_inventory/features/shared/linked_dimension_picker.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
@@ -161,13 +162,18 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
     _onItemCodeChanged(suggestion.itemCode);
   }
 
+  LinkedPickerContext get _currentPickerContext => LinkedPickerContext(
+        linkedStyle: _linkedStyle,
+        currentItemCode: _itemCodeController.text,
+        currentColor: _colorController.text,
+        currentSize: _sizeController.text,
+      );
+
   Future<void> _openColorPicker() async {
     FocusScope.of(context).unfocus();
     final picked = await showLinkedColorSheet(
       context: context,
-      linkedStyle: _linkedStyle,
-      currentItemCode: _itemCodeController.text,
-      currentColor: _colorController.text,
+      pickerContext: _currentPickerContext,
     );
     if (!mounted || picked == null) return;
     _colorController.text = picked;
@@ -179,10 +185,7 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
     FocusScope.of(context).unfocus();
     final picked = await showLinkedSizeSheet(
       context: context,
-      linkedStyle: _linkedStyle,
-      currentItemCode: _itemCodeController.text,
-      currentColor: _colorController.text,
-      currentSize: _sizeController.text,
+      pickerContext: _currentPickerContext,
     );
     if (!mounted || picked == null) return;
     _sizeController.text = picked;
@@ -298,34 +301,15 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
 
     final isLargeText = MediaQuery.textScalerOf(context).scale(14) >= 19.0;
 
-    final trimmedItemCode = _itemCodeController.text.trim();
-    final trimmedColor = _colorController.text.trim();
-    final linkedStyle = _linkedStyle;
-    final linkedColors = linkedStyle?.colors ?? const <LinkedColorSummary>[];
-    final linkedSizes = linkedStyle == null || trimmedColor.isEmpty
-        ? const <LinkedSizeEntry>[]
-        : linkedStyle.sizesForColor(trimmedColor);
-
-    final hasLinkedColors = linkedColors.isNotEmpty;
-    final colorTriggerLabel = hasLinkedColors
-        ? l10n.linkedColorCountLabel(linkedColors.length)
-        : (trimmedItemCode.isNotEmpty
-            ? l10n.linkedStyleNewBadge
-            : l10n.linkedNoRecordLabel);
-
-    final hasLinkedSizes = linkedSizes.isNotEmpty;
-    final String sizeTriggerLabel;
-    if (hasLinkedSizes) {
-      sizeTriggerLabel = l10n.linkedSizeCountLabel(linkedSizes.length);
-    } else if (linkedStyle != null && trimmedColor.isEmpty) {
-      sizeTriggerLabel = l10n.linkedPickColorFirstShort;
-    } else if (linkedStyle != null && trimmedColor.isNotEmpty) {
-      sizeTriggerLabel = l10n.linkedNewColorShort;
-    } else if (trimmedItemCode.isNotEmpty) {
-      sizeTriggerLabel = l10n.linkedNewStyleShort;
-    } else {
-      sizeTriggerLabel = l10n.linkedNoRecordLabel;
-    }
+    final pickerContext = _currentPickerContext;
+    final trimmedItemCode = pickerContext.trimmedItemCode;
+    final linkedStyle = pickerContext.linkedStyle;
+    final linkedColors = pickerContext.linkedColors;
+    final hasLinkedColors = pickerContext.hasLinkedColors;
+    final hasLinkedSizes = pickerContext.hasLinkedSizes;
+    final colorTriggerLabel = pickerContext.colorTriggerLabel(l10n);
+    final sizeTriggerLabel =
+        pickerContext.sizeTriggerLabel(l10n, compact: true);
 
     final sizeField = TextField(
       key: const Key('mobile_register_size_field'),

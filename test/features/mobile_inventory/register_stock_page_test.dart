@@ -1033,5 +1033,60 @@ void main() {
         expect(styles.single.skus.single.onHandQuantity, 4);
       },
     );
+
+    testWidgets(
+      'shows 无记录 instead of 新货号 on Color trigger when an existing active Style has all SKUs soft-deleted',
+      (tester) async {
+        final db = createInMemoryTestDatabase();
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: FakeClock(DateTime.utc(2026, 12, 27)),
+        );
+        final registered = await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6300',
+          color: '白色',
+          size: 'M',
+          quantity: 4,
+        );
+        await service.softDeleteSku(registered.skuId);
+        final warehouses = await service.listWarehouses();
+
+        await _pumpRegisterStockPage(
+          tester,
+          service: service,
+          warehouses: warehouses,
+          initialItemCode: '6300',
+        );
+
+        expect(find.text('已关联 0 色 · 共 0 件'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('mobile_register_color_picker_trigger')),
+            matching: find.text('无记录'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('mobile_register_color_picker_trigger')),
+            matching: find.text('新货号'),
+          ),
+          findsNothing,
+        );
+
+        await tester.tap(
+          find.byKey(const Key('mobile_register_color_picker_trigger')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('当前仓库暂无货号「6300」的颜色记录，请直接手动输入。'),
+          findsOneWidget,
+        );
+        expect(find.text('白色'), findsNothing);
+      },
+    );
   });
 }
