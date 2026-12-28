@@ -109,19 +109,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get itemCodeLabel => '货号';
 
   @override
-  String get itemCodeHint => '例如：6112';
+  String get itemCodeHint => '如：6112';
 
   @override
   String get colorLabel => '颜色';
 
   @override
-  String get colorHint => '例如：黑色';
+  String get colorHint => '如：黑色';
 
   @override
   String get sizeLabel => '码数';
 
   @override
-  String get sizeHint => '例如：M / XL / 均码';
+  String get sizeHint => '如：M / XL';
 
   @override
   String get quantityLabel => '数量';
@@ -130,7 +130,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get noteLabel => '备注（可选）';
 
   @override
-  String get noteHint => '例如：十三行三楼档口';
+  String get noteHint => '如：档口名 / 供应商';
 
   @override
   String get saveAndContinueButton => '保存并继续记本款';
@@ -1148,4 +1148,117 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mobileEmptyInventorySubtitle => '点击下方「登记库存」，录入本仓库的首个货号与规格';
+
+  @override
+  String get closeButton => '关闭';
+
+  @override
+  String linkedStyleSummaryCompact(int colorCount, int totalQuantity) {
+    return '已关联 $colorCount 色 · 共 $totalQuantity 件';
+  }
+
+  @override
+  String linkedStyleSummaryFull(
+    int colorCount,
+    int skuCount,
+    int totalQuantity,
+  ) {
+    return '已关联：$colorCount 色 · $skuCount 规格 · 共 $totalQuantity 件';
+  }
+
+  @override
+  String get linkedStyleNewBadge => '新货号';
+
+  @override
+  String get linkedStyleNewHint => '新货号（将新建款式）';
+
+  @override
+  String linkedColorCountLabel(int count) {
+    return '$count色';
+  }
+
+  @override
+  String linkedSizeCountLabel(int count) {
+    return '$count码';
+  }
+
+  @override
+  String get linkedNoRecordLabel => '无记录';
+
+  @override
+  String get linkedPickColorFirstLabel => '先选颜色';
+
+  @override
+  String get linkedPickColorFirstShort => '选色';
+
+  @override
+  String get linkedNewColorLabel => '新颜色';
+
+  @override
+  String get linkedNewColorShort => '新色';
+
+  @override
+  String get linkedNewStyleShort => '新款';
+
+  @override
+  String linkedColorPickerTitle(String itemCode) {
+    return '$itemCode 已有颜色';
+  }
+
+  @override
+  String linkedColorPickerNewStyleTitle(String itemCode) {
+    return '新货号 $itemCode';
+  }
+
+  @override
+  String get linkedColorPickerNoItemCodeTitle => '未输入货号';
+
+  @override
+  String get linkedColorPickerEmptyNoItemCode => '请先输入货号，再查看该货号在库颜色。';
+
+  @override
+  String linkedColorPickerEmptyNewStyle(String itemCode) {
+    return '当前仓库暂无货号「$itemCode」的颜色记录，请直接手动输入。';
+  }
+
+  @override
+  String linkedColorSizesPreview(String sizes) {
+    return '已有码数：$sizes';
+  }
+
+  @override
+  String linkedOnHandBadge(int count) {
+    return '在库 $count';
+  }
+
+  @override
+  String linkedSizePickerTitle(String itemCode, String color) {
+    return '$itemCode · $color 已有码数';
+  }
+
+  @override
+  String linkedSizePickerStyleOnlyTitle(String itemCode) {
+    return '$itemCode 已有码数';
+  }
+
+  @override
+  String get linkedSizePickerNoLinkedTitle => '暂无关联码数';
+
+  @override
+  String get linkedSizePickerEmptyNoItemCode => '请先输入货号与颜色，再查看当前仓库已有码数。';
+
+  @override
+  String linkedSizePickerEmptyNewStyle(String itemCode) {
+    return '当前仓库暂无货号「$itemCode」的码数记录，请直接手动输入。';
+  }
+
+  @override
+  String linkedSizePickerEmptyNoColor(String itemCode) {
+    return '请先选择或输入「$itemCode」的颜色，以查看该颜色在库码数。';
+  }
+
+  @override
+  String linkedSizePickerEmptyNewColor(String itemCode, String color) {
+    return '「$itemCode · $color」在当前仓库暂无已有码数，请直接手动输入新码数。';
+  }
 }

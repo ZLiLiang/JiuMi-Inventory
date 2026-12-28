@@ -569,6 +569,96 @@ class InventoryService {
         .getSingleOrNull();
   }
 
+  /// Returns active linked Color and Size stock summaries for `(warehouseId, itemCode)`,
+  /// or `null` when no active Style matches in [warehouseId].
+  ///
+  /// Excludes Soft-Deleted Styles and SKUs while preserving zero-stock active SKUs.
+  Future<LinkedStyleStock?> getLinkedStyleStock({
+    required String warehouseId,
+    required String itemCode,
+  }) async {
+    final style = await findStyleByItemCode(
+      warehouseId: warehouseId,
+      itemCode: itemCode,
+    );
+    if (style == null) return null;
+
+    final skus = await _loadActiveSkusWithQuantities(style.id);
+
+    final colorDisplayByNorm = <String, String>{};
+    final sizesByColorNorm = <String, List<LinkedSizeEntry>>{};
+    final totalByColorNorm = <String, int>{};
+    var totalOnHand = 0;
+
+    for (final entry in skus) {
+      final sku = entry.sku;
+      final colorNorm = sku.colorNorm;
+      colorDisplayByNorm.putIfAbsent(colorNorm, () => sku.color);
+      sizesByColorNorm.putIfAbsent(colorNorm, () => []).add(
+        LinkedSizeEntry(
+          size: sku.size,
+          sizeNorm: sku.sizeNorm,
+          onHandQuantity: entry.onHandQuantity,
+        ),
+      );
+      totalByColorNorm[colorNorm] =
+          (totalByColorNorm[colorNorm] ?? 0) + entry.onHandQuantity;
+      totalOnHand += entry.onHandQuantity;
+    }
+
+    final colors = <LinkedColorSummary>[];
+    final unmodifiableSizesByColor = <String, List<LinkedSizeEntry>>{};
+    for (final mapEntry in sizesByColorNorm.entries) {
+      final colorNorm = mapEntry.key;
+      final sizeEntries = List<LinkedSizeEntry>.unmodifiable(mapEntry.value);
+      unmodifiableSizesByColor[colorNorm] = sizeEntries;
+
+      final uniqueSizes = <String>[];
+      final seenSizes = <String>{};
+      for (final sizeEntry in sizeEntries) {
+        if (seenSizes.add(sizeEntry.size)) {
+          uniqueSizes.add(sizeEntry.size);
+        }
+      }
+
+      colors.add(
+        LinkedColorSummary(
+          color: colorDisplayByNorm[colorNorm]!,
+          colorNorm: colorNorm,
+          sizes: List<String>.unmodifiable(uniqueSizes),
+          totalOnHandQuantity: totalByColorNorm[colorNorm] ?? 0,
+        ),
+      );
+    }
+
+    return LinkedStyleStock(
+      styleId: style.id,
+      itemCode: style.itemCode,
+      note: style.note,
+      totalSkuCount: skus.length,
+      totalOnHandQuantity: totalOnHand,
+      colors: List<LinkedColorSummary>.unmodifiable(colors),
+      sizesByColorNorm: Map<String, List<LinkedSizeEntry>>.unmodifiable(
+        unmodifiableSizesByColor,
+      ),
+    );
+  }
+
+  /// Returns natural-sorted existing active Sizes and On-Hand Quantities for
+  /// `(warehouseId, itemCode, color)`, or an empty list if none exist.
+  Future<List<LinkedSizeEntry>> listLinkedSizesForColor({
+    required String warehouseId,
+    required String itemCode,
+    required String color,
+  }) async {
+    final linked = await getLinkedStyleStock(
+      warehouseId: warehouseId,
+      itemCode: itemCode,
+    );
+    if (linked == null) return const [];
+    return linked.sizesForColor(color);
+  }
+
   /// Suggests recently used Item Codes in [warehouseId] (newest first).
   Future<List<StyleSuggestion>> suggestItemCodes({
     required String warehouseId,

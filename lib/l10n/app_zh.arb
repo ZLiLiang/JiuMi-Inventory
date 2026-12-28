@@ -80,14 +80,14 @@
   "registerDialogTitle": "登记库存",
   "targetWarehouseLabel": "目标仓库",
   "itemCodeLabel": "货号",
-  "itemCodeHint": "例如：6112",
+  "itemCodeHint": "如：6112",
   "colorLabel": "颜色",
-  "colorHint": "例如：黑色",
+  "colorHint": "如：黑色",
   "sizeLabel": "码数",
-  "sizeHint": "例如：M / XL / 均码",
+  "sizeHint": "如：M / XL",
   "quantityLabel": "数量",
   "noteLabel": "备注（可选）",
-  "noteHint": "例如：十三行三楼档口",
+  "noteHint": "如：档口名 / 供应商",
   "saveAndContinueButton": "保存并继续记本款",
   "saveAndReturnButton": "保存并返回",
   "cancelButton": "取消",
@@ -824,5 +824,145 @@
   "mobileEmptyInventorySubtitle": "点击下方「登记库存」，录入本仓库的首个货号与规格",
   "@mobileEmptyInventorySubtitle": {
     "description": "Concise empty-Warehouse guidance on mobile pointing to the bottom register stock primary button"
+  },
+  "closeButton": "关闭",
+  "linkedStyleSummaryCompact": "已关联 {colorCount} 色 · 共 {totalQuantity} 件",
+  "@linkedStyleSummaryCompact": {
+    "placeholders": {
+      "colorCount": {
+        "type": "int"
+      },
+      "totalQuantity": {
+        "type": "int"
+      }
+    }
+  },
+  "linkedStyleSummaryFull": "已关联：{colorCount} 色 · {skuCount} 规格 · 共 {totalQuantity} 件",
+  "@linkedStyleSummaryFull": {
+    "placeholders": {
+      "colorCount": {
+        "type": "int"
+      },
+      "skuCount": {
+        "type": "int"
+      },
+      "totalQuantity": {
+        "type": "int"
+      }
+    }
+  },
+  "linkedStyleNewBadge": "新货号",
+  "linkedStyleNewHint": "新货号（将新建款式）",
+  "linkedColorCountLabel": "{count}色",
+  "@linkedColorCountLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "linkedSizeCountLabel": "{count}码",
+  "@linkedSizeCountLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "linkedNoRecordLabel": "无记录",
+  "linkedPickColorFirstLabel": "先选颜色",
+  "linkedPickColorFirstShort": "选色",
+  "linkedNewColorLabel": "新颜色",
+  "linkedNewColorShort": "新色",
+  "linkedNewStyleShort": "新款",
+  "linkedColorPickerTitle": "{itemCode} 已有颜色",
+  "@linkedColorPickerTitle": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      }
+    }
+  },
+  "linkedColorPickerNewStyleTitle": "新货号 {itemCode}",
+  "@linkedColorPickerNewStyleTitle": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      }
+    }
+  },
+  "linkedColorPickerNoItemCodeTitle": "未输入货号",
+  "linkedColorPickerEmptyNoItemCode": "请先输入货号，再查看该货号在库颜色。",
+  "linkedColorPickerEmptyNewStyle": "当前仓库暂无货号「{itemCode}」的颜色记录，请直接手动输入。",
+  "@linkedColorPickerEmptyNewStyle": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      }
+    }
+  },
+  "linkedColorSizesPreview": "已有码数：{sizes}",
+  "@linkedColorSizesPreview": {
+    "placeholders": {
+      "sizes": {
+        "type": "String"
+      }
+    }
+  },
+  "linkedOnHandBadge": "在库 {count}",
+  "@linkedOnHandBadge": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "linkedSizePickerTitle": "{itemCode} · {color} 已有码数",
+  "@linkedSizePickerTitle": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      },
+      "color": {
+        "type": "String"
+      }
+    }
+  },
+  "linkedSizePickerStyleOnlyTitle": "{itemCode} 已有码数",
+  "@linkedSizePickerStyleOnlyTitle": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      }
+    }
+  },
+  "linkedSizePickerNoLinkedTitle": "暂无关联码数",
+  "linkedSizePickerEmptyNoItemCode": "请先输入货号与颜色，再查看当前仓库已有码数。",
+  "linkedSizePickerEmptyNewStyle": "当前仓库暂无货号「{itemCode}」的码数记录，请直接手动输入。",
+  "@linkedSizePickerEmptyNewStyle": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      }
+    }
+  },
+  "linkedSizePickerEmptyNoColor": "请先选择或输入「{itemCode}」的颜色，以查看该颜色在库码数。",
+  "@linkedSizePickerEmptyNoColor": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      }
+    }
+  },
+  "linkedSizePickerEmptyNewColor": "「{itemCode} · {color}」在当前仓库暂无已有码数，请直接手动输入新码数。",
+  "@linkedSizePickerEmptyNewColor": {
+    "placeholders": {
+      "itemCode": {
+        "type": "String"
+      },
+      "color": {
+        "type": "String"
+      }
+    }
   }
 }

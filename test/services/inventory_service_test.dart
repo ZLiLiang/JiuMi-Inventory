@@ -1817,5 +1817,171 @@ void main() {
         },
       );
     });
+
+    group('linked style stock (register stock picker)', () {
+      test(
+        'returns active style summary, color summaries, and natural-sorted sizes per color including zero-stock SKUs',
+        () async {
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '6100',
+            color: '白色',
+            size: 'L',
+            quantity: 0,
+            note: '十三行旺达',
+          );
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '6100',
+            color: '白色',
+            size: 'S',
+            quantity: 5,
+          );
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '6100',
+            color: '白色',
+            size: 'M',
+            quantity: 12,
+          );
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '6100',
+            color: '黑色',
+            size: 'XL',
+            quantity: 4,
+          );
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '6100',
+            color: '黑色',
+            size: 'M',
+            quantity: 6,
+          );
+
+          final linked = await service.getLinkedStyleStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '6100',
+          );
+          expect(linked, isNotNull);
+          expect(linked!.itemCode, '6100');
+          expect(linked.note, '十三行旺达');
+          expect(linked.totalSkuCount, 5);
+          expect(linked.totalOnHandQuantity, 27);
+
+          expect(linked.colors.map((c) => c.color).toList(), ['白色', '黑色']);
+          final white = linked.colors.firstWhere((c) => c.color == '白色');
+          expect(white.sizes, ['S', 'M', 'L']);
+          expect(white.totalOnHandQuantity, 17);
+
+          final black = linked.colors.firstWhere((c) => c.color == '黑色');
+          expect(black.sizes, ['M', 'XL']);
+          expect(black.totalOnHandQuantity, 10);
+
+          final whiteSizes = linked.sizesForColor('白色');
+          expect(whiteSizes.map((e) => e.size).toList(), ['S', 'M', 'L']);
+          expect(whiteSizes.map((e) => e.onHandQuantity).toList(), [5, 12, 0]);
+
+          final blackSizes = await service.listLinkedSizesForColor(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: '6100',
+            color: '黑色',
+          );
+          expect(blackSizes.map((e) => e.size).toList(), ['M', 'XL']);
+          expect(blackSizes.map((e) => e.onHandQuantity).toList(), [6, 4]);
+        },
+      );
+
+      test(
+        'excludes soft-deleted Styles and SKUs, preserves decremented zero-stock SKUs, normalizes itemCode/color, and isolates warehouses',
+        () async {
+          final whiteM = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'A100',
+            color: 'Red',
+            size: 'M',
+            quantity: 3,
+          );
+          final deletedSku = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'A100',
+            color: 'Red',
+            size: 'S',
+            quantity: 8,
+          );
+          await service.setSkuQuantity(skuId: whiteM.skuId, targetQuantity: 0);
+          await service.softDeleteSku(deletedSku.skuId);
+
+          // Same itemCode in Warehouse B must be completely isolated.
+          await service.registerStock(
+            warehouseId: WarehouseIds.warehouseB,
+            itemCode: 'A100',
+            color: 'Blue',
+            size: 'XL',
+            quantity: 99,
+          );
+
+          // Soft-deleted Style in Warehouse A must not be returned.
+          final deletedStyle = await service.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'DEL1',
+            color: '白色',
+            size: 'L',
+            quantity: 5,
+          );
+          await service.softDeleteStyle(deletedStyle.styleId);
+
+          // Case/fullwidth/whitespace-insensitive lookup for itemCode and color.
+          final linked = await service.getLinkedStyleStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: ' ａ１００ ',
+          );
+          expect(linked, isNotNull);
+          expect(linked!.totalSkuCount, 1);
+          expect(linked.totalOnHandQuantity, 0);
+          expect(linked.colors.map((c) => c.color).toList(), ['Red']);
+          expect(linked.colors.single.sizes, ['M']);
+          expect(linked.colors.single.totalOnHandQuantity, 0);
+
+          final normalizedSizes = linked.sizesForColor(' ｒｅｄ ');
+          expect(normalizedSizes.map((e) => e.size).toList(), ['M']);
+          expect(normalizedSizes.map((e) => e.onHandQuantity).toList(), [0]);
+
+          final viaMethod = await service.listLinkedSizesForColor(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'a100',
+            color: 'RED',
+          );
+          expect(viaMethod.map((e) => e.size).toList(), ['M']);
+          expect(viaMethod.map((e) => e.onHandQuantity).toList(), [0]);
+
+          // Unknown color, blank inputs, soft-deleted style, or other warehouse data.
+          expect(linked.sizesForColor('Blue'), isEmpty);
+          expect(linked.sizesForColor('   '), isEmpty);
+          expect(
+            await service.getLinkedStyleStock(
+              warehouseId: WarehouseIds.warehouseA,
+              itemCode: 'DEL1',
+            ),
+            isNull,
+          );
+          expect(
+            await service.getLinkedStyleStock(
+              warehouseId: WarehouseIds.warehouseA,
+              itemCode: '   ',
+            ),
+            isNull,
+          );
+          expect(
+            await service.listLinkedSizesForColor(
+              warehouseId: WarehouseIds.warehouseA,
+              itemCode: 'UNKNOWN',
+              color: 'Red',
+            ),
+            isEmpty,
+          );
+        },
+      );
+    });
   });
 }

@@ -1,7 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:jiumi_inventory/core/theme/app_tokens.dart';
+import 'package:jiumi_inventory/core/ui/ascii_uppercase_text_input_formatter.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/features/mobile_inventory/widgets/linked_dimension_sheet.dart';
+import 'package:jiumi_inventory/features/shared/linked_dimension_picker.dart';
 import 'package:jiumi_inventory/features/windows_inventory/widgets/dialog_components.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
@@ -52,8 +55,8 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
   final FocusNode _sizeFocusNode = FocusNode();
 
   List<StyleSuggestion> _itemCodeSuggestions = const [];
-  List<String> _colorSuggestions = const [];
-  List<String> _sizeSuggestions = const [];
+  LinkedStyleStock? _linkedStyle;
+  int _linkedLoadSeq = 0;
 
   bool _isSubmitting = false;
   bool _anySaved = false;
@@ -76,7 +79,8 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
     _noteController = TextEditingController(text: widget.initialNote ?? '');
     _noteAutoFilled =
         widget.initialNote != null && widget.initialNote!.isNotEmpty;
-    _loadAllSuggestions();
+    _loadItemCodeSuggestions();
+    _refreshLinkedStyle(_selectedWarehouseId, _itemCodeController.text);
   }
 
   @override
@@ -90,46 +94,42 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
     super.dispose();
   }
 
-  Future<void> _loadAllSuggestions() async {
+  Future<void> _loadItemCodeSuggestions() async {
     final warehouseId = _selectedWarehouseId;
-    final results = await Future.wait([
-      widget.inventoryService.suggestItemCodes(
-        warehouseId: warehouseId,
-        query: _itemCodeController.text,
-        limit: 8,
-      ),
-      widget.inventoryService.suggestColors(
-        warehouseId: warehouseId,
-        query: _colorController.text,
-        limit: 8,
-      ),
-      widget.inventoryService.suggestSizes(
-        warehouseId: warehouseId,
-        query: _sizeController.text,
-        limit: 8,
-      ),
-    ]);
-    if (!mounted || _selectedWarehouseId != warehouseId) return;
+    final query = _itemCodeController.text;
+    final suggestions = await widget.inventoryService.suggestItemCodes(
+      warehouseId: warehouseId,
+      query: query,
+      limit: 8,
+    );
+    if (!mounted ||
+        _selectedWarehouseId != warehouseId ||
+        _itemCodeController.text != query) {
+      return;
+    }
     setState(() {
-      _itemCodeSuggestions = results[0] as List<StyleSuggestion>;
-      _colorSuggestions = results[1] as List<String>;
-      _sizeSuggestions = results[2] as List<String>;
+      _itemCodeSuggestions = suggestions;
     });
   }
 
-  Future<void> _syncNoteForItemCode(String warehouseId, String itemCode) async {
-    final exactStyle = await widget.inventoryService.findStyleByItemCode(
+  Future<void> _refreshLinkedStyle(String warehouseId, String itemCode) async {
+    final seq = ++_linkedLoadSeq;
+    final linked = await widget.inventoryService.getLinkedStyleStock(
       warehouseId: warehouseId,
       itemCode: itemCode,
     );
     if (!mounted ||
+        seq != _linkedLoadSeq ||
         _selectedWarehouseId != warehouseId ||
         _itemCodeController.text != itemCode) {
       return;
     }
+    setState(() {
+      _linkedStyle = linked;
+    });
     if (_noteEditedManually) return;
-    if (exactStyle != null) {
-      _noteController.text = exactStyle.note ?? '';
+    if (linked != null) {
+      _noteController.text = linked.note ?? '';
       _noteAutoFilled = true;
     } else if (_noteAutoFilled) {
       _noteController.clear();
@@ -139,42 +139,14 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
 
   Future<void> _onItemCodeChanged(String value) async {
     final warehouseId = _selectedWarehouseId;
-    final suggestions = await widget.inventoryService.suggestItemCodes(
-      warehouseId: warehouseId,
-      query: value,
-      limit: 8,
-    );
-    if (!mounted || _selectedWarehouseId != warehouseId) return;
-    setState(() {
-      _itemCodeSuggestions = suggestions;
-    });
-    await _syncNoteForItemCode(warehouseId, value);
+    await Future.wait([
+      _loadItemCodeSuggestions(),
+      _refreshLinkedStyle(warehouseId, value),
+    ]);
   }
 
-  Future<void> _onColorChanged(String value) async {
-    final warehouseId = _selectedWarehouseId;
-    final suggestions = await widget.inventoryService.suggestColors(
-      warehouseId: warehouseId,
-      query: value,
-      limit: 8,
-    );
-    if (!mounted || _selectedWarehouseId != warehouseId) return;
-    setState(() {
-      _colorSuggestions = suggestions;
-    });
-  }
-
-  Future<void> _onSizeChanged(String value) async {
-    final warehouseId = _selectedWarehouseId;
-    final suggestions = await widget.inventoryService.suggestSizes(
-      warehouseId: warehouseId,
-      query: value,
-      limit: 8,
-    );
-    if (!mounted || _selectedWarehouseId != warehouseId) return;
-    setState(() {
-      _sizeSuggestions = suggestions;
-    });
+  void _onColorChanged(String _) {
+    setState(() {});
   }
 
   void _selectItemCodeSuggestion(StyleSuggestion suggestion) {
@@ -190,14 +162,35 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
     _onItemCodeChanged(suggestion.itemCode);
   }
 
-  void _selectDimensionSuggestion(
-    TextEditingController controller,
-    String value,
-    Future<void> Function(String) onChanged,
-  ) {
-    controller.text = value;
-    controller.selection = TextSelection.collapsed(offset: value.length);
-    onChanged(value);
+  LinkedPickerContext get _currentPickerContext => LinkedPickerContext(
+        linkedStyle: _linkedStyle,
+        currentItemCode: _itemCodeController.text,
+        currentColor: _colorController.text,
+        currentSize: _sizeController.text,
+      );
+
+  Future<void> _openColorPicker() async {
+    FocusScope.of(context).unfocus();
+    final picked = await showLinkedColorSheet(
+      context: context,
+      pickerContext: _currentPickerContext,
+    );
+    if (!mounted || picked == null) return;
+    _colorController.text = picked;
+    _colorController.selection = TextSelection.collapsed(offset: picked.length);
+    setState(() {});
+  }
+
+  Future<void> _openSizePicker() async {
+    FocusScope.of(context).unfocus();
+    final picked = await showLinkedSizeSheet(
+      context: context,
+      pickerContext: _currentPickerContext,
+    );
+    if (!mounted || picked == null) return;
+    _sizeController.text = picked;
+    _sizeController.selection = TextSelection.collapsed(offset: picked.length);
+    setState(() {});
   }
 
   Future<void> _submit({required bool continueSameStyle}) async {
@@ -264,7 +257,10 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
         _isSubmitting = false;
         _statusBanner = feedbackMessage;
       });
-      await _loadAllSuggestions();
+      await Future.wait([
+        _loadItemCodeSuggestions(),
+        _refreshLinkedStyle(_selectedWarehouseId, _itemCodeController.text),
+      ]);
       if (mounted) {
         _sizeFocusNode.requestFocus();
       }
@@ -279,9 +275,7 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
 
   Widget _buildSectionCard({
     required Key key,
-    required String title,
     required AppTokens tokens,
-    required ThemeData theme,
     required List<Widget> children,
   }) {
     return Container(
@@ -294,20 +288,7 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              title,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: tokens.secondaryLabel,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          ...children,
-        ],
+        children: children,
       ),
     );
   }
@@ -320,15 +301,35 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
 
     final isLargeText = MediaQuery.textScalerOf(context).scale(14) >= 19.0;
 
+    final pickerContext = _currentPickerContext;
+    final trimmedItemCode = pickerContext.trimmedItemCode;
+    final linkedStyle = pickerContext.linkedStyle;
+    final linkedColors = pickerContext.linkedColors;
+    final hasLinkedColors = pickerContext.hasLinkedColors;
+    final hasLinkedSizes = pickerContext.hasLinkedSizes;
+    final colorTriggerLabel = pickerContext.colorTriggerLabel(l10n);
+    final sizeTriggerLabel =
+        pickerContext.sizeTriggerLabel(l10n, compact: true);
+
     final sizeField = TextField(
       key: const Key('mobile_register_size_field'),
       controller: _sizeController,
       focusNode: _sizeFocusNode,
-      onChanged: _onSizeChanged,
       textInputAction: TextInputAction.next,
+      inputFormatters: const [
+        AsciiUppercaseTextInputFormatter(),
+      ],
       decoration: InputDecoration(
         labelText: '${l10n.sizeLabel} *',
         hintText: l10n.sizeHint,
+        suffixIconConstraints: const BoxConstraints(minHeight: 36),
+        suffixIcon: LinkedPickerTriggerButton(
+          key: const Key('mobile_register_size_picker_trigger'),
+          label: sizeTriggerLabel,
+          highlighted: hasLinkedSizes,
+          compact: true,
+          onPressed: _openSizePicker,
+        ),
       ),
     );
     final qtyField = TextField(
@@ -342,16 +343,6 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
       style: AppTypography.tabular(theme.textTheme.bodyLarge),
       decoration: InputDecoration(
         labelText: '${l10n.quantityLabel} *',
-      ),
-    );
-    final sizeSuggestionsStrip = SuggestionChipStrip<String>(
-      items: _sizeSuggestions,
-      labelBuilder: (s) => s,
-      keyPrefix: 'suggest_size_',
-      onSelected: (s) => _selectDimensionSuggestion(
-        _sizeController,
-        s,
-        _onSizeChanged,
       ),
     );
 
@@ -475,11 +466,15 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
                   ],
                   _buildSectionCard(
                     key: const Key('mobile_register_style_section'),
-                    title:
-                        '${l10n.targetWarehouseLabel} · ${l10n.itemCodeLabel}',
                     tokens: tokens,
-                    theme: theme,
                     children: [
+                      Text(
+                        l10n.targetWarehouseLabel,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: tokens.secondaryLabel,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
                       Wrap(
                         spacing: AppSpacing.sm,
                         runSpacing: AppSpacing.sm,
@@ -511,10 +506,11 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
                               onSelected: (_) {
                                 setState(() {
                                   _selectedWarehouseId = w.id;
+                                  _linkedStyle = null;
                                   _noteEditedManually = false;
                                 });
-                                _loadAllSuggestions();
-                                _syncNoteForItemCode(
+                                _loadItemCodeSuggestions();
+                                _refreshLinkedStyle(
                                   w.id,
                                   _itemCodeController.text,
                                 );
@@ -533,6 +529,30 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
                           hintText: l10n.itemCodeHint,
                         ),
                       ),
+                      if (linkedStyle != null || trimmedItemCode.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          linkedStyle != null
+                              ? l10n.linkedStyleSummaryCompact(
+                                  linkedColors.length,
+                                  linkedStyle.totalOnHandQuantity,
+                                )
+                              : l10n.linkedStyleNewBadge,
+                          key: const Key(
+                            'mobile_register_linked_style_summary',
+                          ),
+                          style: AppTypography.tabular(
+                            theme.textTheme.labelMedium?.copyWith(
+                              color: linkedStyle != null
+                                  ? tokens.brandText
+                                  : tokens.secondaryLabel,
+                              fontWeight: linkedStyle != null
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                      ],
                       SuggestionChipStrip<StyleSuggestion>(
                         items: _itemCodeSuggestions,
                         labelBuilder: (s) => s.itemCode,
@@ -544,10 +564,7 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
                   const SizedBox(height: AppSpacing.md),
                   _buildSectionCard(
                     key: const Key('mobile_register_sku_section'),
-                    title:
-                        '${l10n.colorLabel} · ${l10n.sizeLabel} · ${l10n.quantityLabel} · ${l10n.noteLabel}',
                     tokens: tokens,
-                    theme: theme,
                     children: [
                       TextField(
                         key: const Key('mobile_register_color_field'),
@@ -557,22 +574,22 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
                         decoration: InputDecoration(
                           labelText: '${l10n.colorLabel} *',
                           hintText: l10n.colorHint,
-                        ),
-                      ),
-                      SuggestionChipStrip<String>(
-                        items: _colorSuggestions,
-                        labelBuilder: (c) => c,
-                        keyPrefix: 'suggest_color_',
-                        onSelected: (c) => _selectDimensionSuggestion(
-                          _colorController,
-                          c,
-                          _onColorChanged,
+                          suffixIconConstraints: const BoxConstraints(
+                            minHeight: 36,
+                          ),
+                          suffixIcon: LinkedPickerTriggerButton(
+                            key: const Key(
+                              'mobile_register_color_picker_trigger',
+                            ),
+                            label: colorTriggerLabel,
+                            highlighted: hasLinkedColors,
+                            onPressed: _openColorPicker,
+                          ),
                         ),
                       ),
                       const SizedBox(height: AppSpacing.md),
                       if (isLargeText) ...[
                         sizeField,
-                        sizeSuggestionsStrip,
                         const SizedBox(height: AppSpacing.md),
                         qtyField,
                       ] else ...[
@@ -584,7 +601,6 @@ class _RegisterStockPageState extends State<RegisterStockPage> {
                             Expanded(flex: 2, child: qtyField),
                           ],
                         ),
-                        sizeSuggestionsStrip,
                       ],
                       const SizedBox(height: AppSpacing.md),
                       TextField(

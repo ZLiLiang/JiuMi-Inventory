@@ -56,10 +56,22 @@ void main() {
       expect(freeZh.norm, isNot(freeEn.norm));
     });
 
-    test('normalizes numeric and custom sizes without altering non-letter text', () {
+    test('uppercases ASCII letters in numeric and mixed sizes while preserving non-letter text', () {
       final numeric = DimensionNormalizer.normalizeSize('　１６５／８８ａ　');
-      expect(numeric.display, '165/88a');
+      expect(numeric.display, '165/88A');
       expect(numeric.norm, '165/88A');
+
+      final slashMixed = DimensionNormalizer.normalizeSize('160/84a');
+      expect(slashMixed.display, '160/84A');
+      expect(slashMixed.norm, '160/84A');
+
+      final zhMixed = DimensionNormalizer.normalizeSize(' m码 ');
+      expect(zhMixed.display, 'M码');
+      expect(zhMixed.norm, 'M码');
+
+      final numberedZhMixed = DimensionNormalizer.normalizeSize('  2xl加长 ');
+      expect(numberedZhMixed.display, '2XL加长');
+      expect(numberedZhMixed.norm, '2XL加长');
 
       final custom = DimensionNormalizer.normalizeSize('  加肥　加大 ');
       expect(custom.display, '加肥 加大');
