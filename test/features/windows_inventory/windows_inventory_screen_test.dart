@@ -366,9 +366,15 @@ void main() {
         expect(sizeField.controller!.text, '');
         expect(qtyField.controller!.text, '');
 
-        // History suggestion chip for size 'M' appears; tap it to merge-add 3 more.
-        expect(find.byKey(const Key('suggest_size_M')), findsOneWidget);
-        await tester.tap(find.byKey(const Key('suggest_size_M')));
+        // Linked size picker immediately reflects newly saved 'M'; pick it to merge-add 3 more.
+        expect(find.byKey(const Key('suggest_size_M')), findsNothing);
+        await tester.tap(find.byKey(const Key('register_size_picker_trigger')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('desktop_linked_size_option_M')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('desktop_linked_size_option_M')));
         await tester.pumpAndSettle();
         await tester.enterText(
           find.byKey(const Key('register_qty_field')),
@@ -726,6 +732,426 @@ void main() {
         expect(find.text('奶白 · 160/84A'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'register dialog removes external color/size chips, shows linked style summary, and auto-links colors and (itemCode, color)-filtered sizes in anchored popovers',
+      (tester) async {
+        final clock = FakeClock(DateTime.utc(2026, 5, 1, 10, 0));
+        final db = createInMemoryTestDatabase(clock: clock);
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: clock,
+        );
+
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6100',
+          color: '白色',
+          size: 'S',
+          quantity: 5,
+          note: '十三行旺达',
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6100',
+          color: '白色',
+          size: 'M',
+          quantity: 12,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6100',
+          color: '白色',
+          size: 'L',
+          quantity: 0,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6100',
+          color: '黑色',
+          size: 'M',
+          quantity: 6,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6100',
+          color: '黑色',
+          size: 'XL',
+          quantity: 4,
+        );
+
+        await _pumpDesktopScreen(tester, service: service);
+
+        await tester.tap(find.byKey(const Key('top_register_button')));
+        await tester.pumpAndSettle();
+
+        // Item Code suggestion chip remains; external Color/Size strips are gone.
+        expect(find.byKey(const Key('suggest_item_code_6100')), findsOneWidget);
+        expect(find.byKey(const Key('suggest_color_白色')), findsNothing);
+        expect(find.byKey(const Key('suggest_size_M')), findsNothing);
+
+        // Entering existing Item Code 6100 shows linked style summary & highlights Color trigger.
+        await tester.enterText(
+          find.byKey(const Key('register_item_code_field')),
+          '6100',
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('register_linked_style_summary')),
+          findsOneWidget,
+        );
+        expect(find.text('已关联：2 色 · 5 规格 · 共 27 件'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('register_color_picker_trigger')),
+            matching: find.text('2色'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('register_size_picker_trigger')),
+            matching: find.text('先选颜色'),
+          ),
+          findsOneWidget,
+        );
+
+        // Open anchored Color popover.
+        await tester.tap(find.byKey(const Key('register_color_picker_trigger')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('desktop_linked_color_popover')),
+          findsOneWidget,
+        );
+        expect(find.text('已有码数：S / M / L'), findsOneWidget);
+        expect(find.text('在库 17'), findsOneWidget);
+        expect(find.text('已有码数：M / XL'), findsOneWidget);
+        expect(find.text('在库 10'), findsOneWidget);
+
+        // Select 白色 -> fills field and closes popover.
+        await tester.tap(
+          find.byKey(const Key('desktop_linked_color_option_白色')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('desktop_linked_color_popover')),
+          findsNothing,
+        );
+        final colorField = tester.widget<TextField>(
+          find.byKey(const Key('register_color_field')),
+        );
+        expect(colorField.controller?.text, '白色');
+
+        // Size trigger updates to 3码 for (6100, 白色).
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('register_size_picker_trigger')),
+            matching: find.text('3码'),
+          ),
+          findsOneWidget,
+        );
+
+        // Open anchored Size popover -> strictly 白色's S/M/L (not XL from 黑色).
+        await tester.tap(find.byKey(const Key('register_size_picker_trigger')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('desktop_linked_size_popover')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('desktop_linked_size_option_S')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('desktop_linked_size_option_M')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('desktop_linked_size_option_L')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('desktop_linked_size_option_XL')),
+          findsNothing,
+        );
+
+        // Zero-stock warning badge on L.
+        final zeroBadgeFinder = find.byKey(
+          const Key('desktop_linked_zero_stock_badge_L'),
+        );
+        expect(zeroBadgeFinder, findsOneWidget);
+        final zeroBadge = tester.widget<Container>(zeroBadgeFinder);
+        final zeroDecoration = zeroBadge.decoration as BoxDecoration;
+        expect(zeroDecoration.color, AppTokens.light.warningTint);
+        final zeroText = tester.widget<Text>(
+          find.descendant(of: zeroBadgeFinder, matching: find.text('在库 0')),
+        );
+        expect(zeroText.style?.color, AppTokens.light.onWarningTint);
+
+        // Pick L -> fills size field and closes popover.
+        await tester.tap(find.byKey(const Key('desktop_linked_size_option_L')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('desktop_linked_size_popover')),
+          findsNothing,
+        );
+        final sizeField = tester.widget<TextField>(
+          find.byKey(const Key('register_size_field')),
+        );
+        expect(sizeField.controller?.text, 'L');
+
+        // Re-open Color popover -> 白色 has check mark; switch to 黑色 -> Size updates to 2码 (M, XL).
+        await tester.tap(find.byKey(const Key('register_color_picker_trigger')));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('desktop_linked_color_option_白色')),
+            matching: find.byIcon(Icons.check),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const Key('desktop_linked_color_option_黑色')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('register_size_picker_trigger')),
+            matching: find.text('2码'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('register_size_picker_trigger')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('desktop_linked_size_option_M')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('desktop_linked_size_option_XL')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('desktop_linked_size_option_S')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'register dialog popovers dismiss on outside click and Escape without closing dialog, isolate warehouses/new entries, never auto-open on typing, and refresh on save-and-continue',
+      (tester) async {
+        final clock = FakeClock(DateTime.utc(2026, 5, 1, 10, 0));
+        final db = createInMemoryTestDatabase(clock: clock);
+        addTearDown(db.close);
+        final service = InventoryService(
+          db: db,
+          deviceId: kTestDeviceId,
+          clock: clock,
+        );
+
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: '6100',
+          color: '白色',
+          size: 'M',
+          quantity: 5,
+        );
+        await service.registerStock(
+          warehouseId: WarehouseIds.warehouseB,
+          itemCode: '8801',
+          color: '米白',
+          size: 'L',
+          quantity: 4,
+        );
+
+        await _pumpDesktopScreen(tester, service: service);
+
+        await tester.tap(find.byKey(const Key('top_register_button')));
+        await tester.pumpAndSettle();
+
+        // 1. Empty Item Code -> muted "无记录" triggers and empty hints.
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('register_color_picker_trigger')),
+            matching: find.text('无记录'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('register_size_picker_trigger')),
+            matching: find.text('无记录'),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const Key('register_color_picker_trigger')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('desktop_linked_color_popover')),
+          findsOneWidget,
+        );
+        expect(find.text('请先输入货号，再查看该货号在库颜色。'), findsOneWidget);
+
+        // Dismiss via outside click -> popover closes, dialog stays open.
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('desktop_linked_color_popover')),
+          findsNothing,
+        );
+        expect(find.byKey(const Key('register_item_code_field')), findsOneWidget);
+
+        // 2. New Item Code 9999 -> shows new-style hint, never leaks 6100 or Warehouse B.
+        await tester.enterText(
+          find.byKey(const Key('register_item_code_field')),
+          '9999',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('新货号（将新建款式）'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('register_color_picker_trigger')),
+            matching: find.text('新货号'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('register_size_picker_trigger')),
+            matching: find.text('新货号'),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const Key('register_color_picker_trigger')));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('当前仓库暂无货号「9999」的颜色记录，请直接手动输入。'),
+          findsOneWidget,
+        );
+        expect(find.text('白色'), findsNothing);
+        expect(find.text('米白'), findsNothing);
+
+        // Dismiss via Escape key -> popover closes, dialog stays open.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('desktop_linked_color_popover')),
+          findsNothing,
+        );
+        expect(find.byKey(const Key('register_item_code_field')), findsOneWidget);
+
+        // 3. Existing Item Code 6100 with empty Color -> Size popover prompts to pick color first.
+        await tester.enterText(
+          find.byKey(const Key('register_item_code_field')),
+          '6100',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('register_size_picker_trigger')));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('请先选择或输入「6100」的颜色，以查看该颜色在库码数。'),
+          findsOneWidget,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+
+        // 4. Typing a new Color directly never auto-opens any popover; Size shows "新颜色" and empty hint.
+        await tester.enterText(
+          find.byKey(const Key('register_color_field')),
+          '藏青',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('desktop_linked_color_popover')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('desktop_linked_size_popover')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('register_size_picker_trigger')),
+            matching: find.text('新颜色'),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const Key('register_size_picker_trigger')));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('「6100 · 藏青」在当前仓库暂无已有码数，请直接手动输入新码数。'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('desktop_linked_size_option_M')),
+          findsNothing,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+
+        // 5. Warehouse isolation: switching to Warehouse B clears Warehouse A's 6100 linkage.
+        await tester.tap(
+          find.byKey(const Key('register_warehouse_${WarehouseIds.warehouseB}')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('新货号（将新建款式）'), findsOneWidget);
+
+        // Switch back to Warehouse A -> restores 6100 linkage.
+        await tester.tap(
+          find.byKey(const Key('register_warehouse_${WarehouseIds.warehouseA}')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('已关联：1 色 · 1 规格 · 共 5 件'), findsOneWidget);
+
+        // 6. Save & Continue immediately refreshes linked style summary and Size popover.
+        await tester.enterText(
+          find.byKey(const Key('register_size_field')),
+          'xl',
+        );
+        await tester.enterText(
+          find.byKey(const Key('register_qty_field')),
+          '3',
+        );
+        await tester.tap(find.byKey(const Key('register_save_continue_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('已关联：2 色 · 2 规格 · 共 8 件'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('register_color_picker_trigger')),
+            matching: find.text('2色'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('register_size_picker_trigger')),
+            matching: find.text('1码'),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const Key('register_size_picker_trigger')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('desktop_linked_size_option_XL')),
+          findsOneWidget,
+        );
+        expect(find.text('在库 3'), findsOneWidget);
+      },
+    );
+
 
     testWidgets(
       'drops stale async responses during fast warehouse switching and rapid search typing',

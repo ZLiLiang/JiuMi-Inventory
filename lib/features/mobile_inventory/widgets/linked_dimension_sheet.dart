@@ -12,12 +12,14 @@ class LinkedPickerTriggerButton extends StatelessWidget {
     required this.highlighted,
     required this.onPressed,
     this.compact = false,
+    this.isOpen = false,
   });
 
   final String label;
   final bool highlighted;
   final VoidCallback onPressed;
   final bool compact;
+  final bool isOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +64,9 @@ class LinkedPickerTriggerButton extends StatelessWidget {
                 ),
                 const SizedBox(width: 2),
                 Icon(
-                  Icons.keyboard_arrow_down,
+                  isOpen
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
                   size: 16,
                   color: foregroundColor,
                 ),
