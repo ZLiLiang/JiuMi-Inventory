@@ -29,8 +29,6 @@ class NormalizedText {
 /// notes for consistent display and case-/width-/whitespace-insensitive matching.
 abstract final class DimensionNormalizer {
   static final RegExp _whitespaceRun = RegExp(r'\s+');
-  static final RegExp _pureAsciiLetters = RegExp(r'^[A-Za-z]+$');
-  static final RegExp _numberedLetterSize = RegExp(r'^\d+[Xx]+[LlSs]$');
 
   /// Normalizes an Item Code: converts fullwidth characters to halfwidth,
   /// trims and collapses whitespace, and uppercases ASCII letters for both
@@ -53,18 +51,15 @@ abstract final class DimensionNormalizer {
   }
 
   /// Normalizes a Size: converts fullwidth characters to halfwidth, trims and
-  /// collapses whitespace, uppercases pure English letter sizes (e.g. `m` → `M`,
-  /// `xxl` → `XXL`, `f` → `F`) and numbered letter sizes (e.g. `2xl` → `2XL`),
-  /// while preserving native tag aliases (`XXL` vs `2XL`, `均码` vs `F`) without
-  /// rewriting them into each other.
+  /// collapses whitespace, and uppercases ASCII letters across pure letter,
+  /// numbered letter, and mixed formats (e.g. `m` → `M`, `2xl` → `2XL`,
+  /// `160/84a` → `160/84A`, `m码` → `M码`), while preserving non-ASCII text and
+  /// native tag aliases (`XXL` vs `2XL`, `均码` vs `F`) without rewriting them
+  /// into each other.
   static NormalizedText normalizeSize(String raw) {
     final base = _normalizeBase(raw);
     final upper = _toAsciiUpperCase(base);
-    final display =
-        (_pureAsciiLetters.hasMatch(base) || _numberedLetterSize.hasMatch(base))
-            ? upper
-            : base;
-    return NormalizedText(display: display, norm: upper);
+    return NormalizedText(display: upper, norm: upper);
   }
 
   /// Normalizes a Warehouse display name.

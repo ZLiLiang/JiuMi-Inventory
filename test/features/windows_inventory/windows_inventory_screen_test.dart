@@ -614,6 +614,120 @@ void main() {
     );
 
     testWidgets(
+      'register dialog uppercases ASCII Size input live while preserving cursor and Chinese IME composing',
+      (tester) async {
+        final clock = FakeClock(DateTime.utc(2026, 5, 1, 10, 0));
+        final db = createInMemoryTestDatabase(clock: clock);
+        addTearDown(db.close);
+
+        await _pumpDesktopApp(
+          tester,
+          session: AppSession(
+            database: db,
+            storageMode: StorageMode.windowsInstalled,
+            deviceId: kTestDeviceId,
+            clock: clock,
+          ),
+        );
+
+        await tester.tap(find.byKey(const Key('empty_register_first_button')));
+        await tester.pumpAndSettle();
+
+        final sizeFinder = find.byKey(const Key('register_size_field'));
+        TextEditingController sizeController() =>
+            tester.widget<TextField>(sizeFinder).controller!;
+
+        await tester.enterText(sizeFinder, 'm');
+        await tester.pump();
+        expect(sizeController().text, 'M');
+
+        await tester.enterText(sizeFinder, '2xl');
+        await tester.pump();
+        expect(sizeController().text, '2XL');
+
+        await tester.enterText(sizeFinder, '160/84a');
+        await tester.pump();
+        expect(sizeController().text, '160/84A');
+
+        // Insert a lowercase letter in the middle and verify cursor does not jump.
+        await tester.tap(sizeFinder);
+        await tester.pump();
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: '2L',
+            selection: TextSelection.collapsed(offset: 1),
+          ),
+        );
+        await tester.pump();
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: '2xL',
+            selection: TextSelection.collapsed(offset: 2),
+          ),
+        );
+        await tester.pump();
+        expect(sizeController().text, '2XL');
+        expect(
+          sizeController().selection,
+          const TextSelection.collapsed(offset: 2),
+        );
+
+        // Active IME composing text (e.g. pinyin for 均码) must not be rewritten.
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: 'junma',
+            selection: TextSelection.collapsed(offset: 5),
+            composing: TextRange(start: 0, end: 5),
+          ),
+        );
+        await tester.pump();
+        expect(sizeController().text, 'junma');
+        expect(
+          sizeController().value.composing,
+          const TextRange(start: 0, end: 5),
+        );
+
+        // Committing Chinese text keeps it intact.
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: '均码',
+            selection: TextSelection.collapsed(offset: 2),
+          ),
+        );
+        await tester.pump();
+        expect(sizeController().text, '均码');
+
+        // Mixed ASCII + Chinese uppercases only ASCII letters and persists consistently.
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: '160/84a',
+            selection: TextSelection.collapsed(offset: 7),
+          ),
+        );
+        await tester.pump();
+        expect(sizeController().text, '160/84A');
+
+        await tester.enterText(
+          find.byKey(const Key('register_item_code_field')),
+          '7701',
+        );
+        await tester.enterText(
+          find.byKey(const Key('register_color_field')),
+          '奶白',
+        );
+        await tester.enterText(
+          find.byKey(const Key('register_qty_field')),
+          '6',
+        );
+        await tester.tap(find.byKey(const Key('register_save_return_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('7701'), findsOneWidget);
+        expect(find.text('奶白 · 160/84A'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
       'drops stale async responses during fast warehouse switching and rapid search typing',
       (tester) async {
         final clock = FakeClock(DateTime.utc(2026, 5, 1, 10, 0));
