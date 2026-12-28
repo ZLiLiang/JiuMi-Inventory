@@ -29,15 +29,13 @@ class NormalizedText {
 /// notes for consistent display and case-/width-/whitespace-insensitive matching.
 abstract final class DimensionNormalizer {
   static final RegExp _whitespaceRun = RegExp(r'\s+');
-  static final RegExp _pureAsciiLetters = RegExp(r'^[A-Za-z]+$');
-  static final RegExp _numberedLetterSize = RegExp(r'^\d+[Xx]+[LlSs]$');
 
   /// Normalizes an Item Code: converts fullwidth characters to halfwidth,
   /// trims and collapses whitespace, and uppercases ASCII letters for both
   /// display and deduplication.
   static NormalizedText normalizeItemCode(String raw) {
     final base = _normalizeBase(raw);
-    final upper = _toAsciiUpperCase(base);
+    final upper = toAsciiUpperCase(base);
     return NormalizedText(display: upper, norm: upper);
   }
 
@@ -48,23 +46,20 @@ abstract final class DimensionNormalizer {
     final base = _normalizeBase(raw);
     return NormalizedText(
       display: base,
-      norm: _toAsciiUpperCase(base),
+      norm: toAsciiUpperCase(base),
     );
   }
 
   /// Normalizes a Size: converts fullwidth characters to halfwidth, trims and
-  /// collapses whitespace, uppercases pure English letter sizes (e.g. `m` → `M`,
-  /// `xxl` → `XXL`, `f` → `F`) and numbered letter sizes (e.g. `2xl` → `2XL`),
-  /// while preserving native tag aliases (`XXL` vs `2XL`, `均码` vs `F`) without
-  /// rewriting them into each other.
+  /// collapses whitespace, and uppercases ASCII letters across pure letter,
+  /// numbered letter, and mixed formats (e.g. `m` → `M`, `2xl` → `2XL`,
+  /// `160/84a` → `160/84A`, `m码` → `M码`), while preserving non-ASCII text and
+  /// native tag aliases (`XXL` vs `2XL`, `均码` vs `F`) without rewriting them
+  /// into each other.
   static NormalizedText normalizeSize(String raw) {
     final base = _normalizeBase(raw);
-    final upper = _toAsciiUpperCase(base);
-    final display =
-        (_pureAsciiLetters.hasMatch(base) || _numberedLetterSize.hasMatch(base))
-            ? upper
-            : base;
-    return NormalizedText(display: display, norm: upper);
+    final upper = toAsciiUpperCase(base);
+    return NormalizedText(display: upper, norm: upper);
   }
 
   /// Normalizes a Warehouse display name.
@@ -72,7 +67,7 @@ abstract final class DimensionNormalizer {
     final base = _normalizeBase(raw);
     return NormalizedText(
       display: base,
-      norm: _toAsciiUpperCase(base),
+      norm: toAsciiUpperCase(base),
     );
   }
 
@@ -86,7 +81,21 @@ abstract final class DimensionNormalizer {
   /// Normalizes a search or filter token for case-/width-/whitespace-insensitive
   /// comparisons.
   static String normalizeQueryToken(String raw) {
-    return _toAsciiUpperCase(_normalizeBase(raw));
+    return toAsciiUpperCase(_normalizeBase(raw));
+  }
+
+  /// Uppercases ASCII lowercase letters (`a-z` → `A-Z`) while leaving all
+  /// non-ASCII characters untouched.
+  static String toAsciiUpperCase(String input) {
+    final buffer = StringBuffer();
+    for (final codeUnit in input.codeUnits) {
+      if (codeUnit >= 0x61 && codeUnit <= 0x7A) {
+        buffer.writeCharCode(codeUnit - 32);
+      } else {
+        buffer.writeCharCode(codeUnit);
+      }
+    }
+    return buffer.toString();
   }
 
   static String _normalizeBase(String raw) {
@@ -103,18 +112,6 @@ abstract final class DimensionNormalizer {
       } else if (codeUnit >= 0xFF01 && codeUnit <= 0xFF5E) {
         // Fullwidth ASCII variants -> standard halfwidth ASCII.
         buffer.writeCharCode(codeUnit - 0xFEE0);
-      } else {
-        buffer.writeCharCode(codeUnit);
-      }
-    }
-    return buffer.toString();
-  }
-
-  static String _toAsciiUpperCase(String input) {
-    final buffer = StringBuffer();
-    for (final codeUnit in input.codeUnits) {
-      if (codeUnit >= 0x61 && codeUnit <= 0x7A) {
-        buffer.writeCharCode(codeUnit - 32);
       } else {
         buffer.writeCharCode(codeUnit);
       }

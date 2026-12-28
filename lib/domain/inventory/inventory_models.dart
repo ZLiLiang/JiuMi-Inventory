@@ -1,4 +1,5 @@
 import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/domain/inventory/dimension_normalizer.dart';
 
 /// Outcome of a minimalist stock registration via `InventoryService.registerStock`.
 class RegisterStockResult {
@@ -103,4 +104,62 @@ class WarehouseDeleteSummary {
   final String warehouseName;
   final int activeStyleCount;
   final int totalOnHandQuantity;
+}
+
+/// Existing active Size and its On-Hand Quantity under a `(Style, Color)` pair.
+class LinkedSizeEntry {
+  const LinkedSizeEntry({
+    required this.size,
+    required this.sizeNorm,
+    required this.onHandQuantity,
+  });
+
+  final String size;
+  final String sizeNorm;
+  final int onHandQuantity;
+}
+
+/// Summary of an existing active Color under a linked Style.
+class LinkedColorSummary {
+  const LinkedColorSummary({
+    required this.color,
+    required this.colorNorm,
+    required this.sizes,
+    required this.totalOnHandQuantity,
+  });
+
+  final String color;
+  final String colorNorm;
+  final List<String> sizes;
+  final int totalOnHandQuantity;
+}
+
+/// Active Style stock snapshot scoped to `(warehouseId, itemCode)` for
+/// auto-linked Color and Size pickers during stock registration.
+class LinkedStyleStock {
+  const LinkedStyleStock({
+    required this.styleId,
+    required this.itemCode,
+    required this.note,
+    required this.totalSkuCount,
+    required this.totalOnHandQuantity,
+    required this.colors,
+    required this.sizesByColorNorm,
+  });
+
+  final String styleId;
+  final String itemCode;
+  final String? note;
+  final int totalSkuCount;
+  final int totalOnHandQuantity;
+  final List<LinkedColorSummary> colors;
+  final Map<String, List<LinkedSizeEntry>> sizesByColorNorm;
+
+  /// Returns natural-sorted existing Sizes for [color] using the repository's
+  /// standard Color normalization, or an empty list if none exist.
+  List<LinkedSizeEntry> sizesForColor(String color) {
+    final norm = DimensionNormalizer.normalizeColor(color).norm;
+    if (norm.isEmpty) return const [];
+    return sizesByColorNorm[norm] ?? const [];
+  }
 }

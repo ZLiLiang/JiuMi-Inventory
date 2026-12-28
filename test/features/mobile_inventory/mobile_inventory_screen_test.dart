@@ -565,8 +565,14 @@ void main() {
         );
         expect(noteField.controller?.text, '万佳三楼');
 
-        // Tap color suggestion chip & enter new size XL
-        await tester.tap(find.byKey(const Key('suggest_color_卡其')));
+        // Pick linked color via Bottom Sheet & enter new size XL
+        await tester.tap(
+          find.byKey(const Key('mobile_register_color_picker_trigger')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('mobile_linked_color_option_卡其')),
+        );
         await tester.pumpAndSettle();
         await tester.enterText(
           find.byKey(const Key('mobile_register_size_field')),
