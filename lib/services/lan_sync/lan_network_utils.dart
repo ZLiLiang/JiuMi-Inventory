@@ -77,3 +77,45 @@ int _ipv4Priority(InternetAddress addr) {
   if (raw[0] == 172 && raw[1] >= 16 && raw[1] <= 31) return 2;
   return 10;
 }
+
+/// Computes deduplicated `/24` directed broadcast addresses for active RFC1918
+/// IPv4 addresses alongside the limited broadcast fallback (`255.255.255.255`).
+List<InternetAddress> buildLocalLanBroadcastTargets(
+  Iterable<InternetAddress> localAddresses,
+) {
+  final seen = <String>{};
+  final targets = <InternetAddress>[];
+  for (final addr in localAddresses) {
+    if (addr.type != InternetAddressType.IPv4 || addr.isLoopback) continue;
+    if (!isPrivateOrLoopbackAddress(addr)) continue;
+    final raw = addr.rawAddress;
+    if (raw.length != 4) continue;
+    final directed = '${raw[0]}.${raw[1]}.${raw[2]}.255';
+    if (seen.add(directed)) {
+      targets.add(InternetAddress(directed));
+    }
+  }
+  const limitedBroadcast = '255.255.255.255';
+  if (seen.add(limitedBroadcast)) {
+    targets.add(InternetAddress(limitedBroadcast));
+  }
+  return targets;
+}
+
+/// Discovers active RFC1918 subnet-directed broadcast targets plus limited
+/// broadcast (`255.255.255.255`) for LAN UDP peer discovery.
+Future<List<InternetAddress>> discoverLocalLanBroadcastAddresses() async {
+  try {
+    final interfaces = await NetworkInterface.list(
+      type: InternetAddressType.IPv4,
+      includeLoopback: false,
+      includeLinkLocal: false,
+    );
+    final localAddresses = <InternetAddress>[
+      for (final iface in interfaces) ...iface.addresses,
+    ];
+    return buildLocalLanBroadcastTargets(localAddresses);
+  } on SocketException {
+    return [InternetAddress('255.255.255.255')];
+  }
+}

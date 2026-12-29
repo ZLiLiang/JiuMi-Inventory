@@ -25,6 +25,9 @@ class InMemoryPeerIO extends FakePlatformIO {
 
 class NoopDiscoveryTransport implements LanDiscoveryTransport {
   @override
+  bool get isResponderRunning => false;
+
+  @override
   Future<void> startResponder({required LanDiscoveryHostInfo hostInfo}) async {}
 
   @override

@@ -180,7 +180,8 @@ class _BootstrapGate extends StatefulWidget {
   State<_BootstrapGate> createState() => _BootstrapGateState();
 }
 
-class _BootstrapGateState extends State<_BootstrapGate> {
+class _BootstrapGateState extends State<_BootstrapGate>
+    with WidgetsBindingObserver {
   AppSession? _boundSession;
   AppDatabase? _activeDatabase;
   InventoryService? _inventoryService;
@@ -193,10 +194,27 @@ class _BootstrapGateState extends State<_BootstrapGate> {
   int _sessionEpoch = 0;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ownedLanSyncService?.dispose();
     _ownedUpdateController?.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_isMobile) {
+      final service = _boundSession?.lanSyncService ?? _ownedLanSyncService;
+      if (service != null) {
+        unawaited(_ensureBackgroundHostRunning(service));
+      }
+    }
   }
 
   void _publishUpdateController(UpdateController? controller) {
@@ -326,7 +344,7 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     final resolvedLanSyncService =
         session.lanSyncService ?? _ownedLanSyncService;
     if (!_isMobile && resolvedLanSyncService != null) {
-      unawaited(_autoStartBackgroundHost(resolvedLanSyncService));
+      unawaited(_ensureBackgroundHostRunning(resolvedLanSyncService));
     }
     if (session.exportService == null) {
       _ownedExportService = ExportService(
@@ -339,11 +357,11 @@ class _BootstrapGateState extends State<_BootstrapGate> {
     }
   }
 
-  Future<void> _autoStartBackgroundHost(LanSyncService service) async {
+  Future<void> _ensureBackgroundHostRunning(LanSyncService service) async {
     try {
-      await service.startHost();
+      await service.ensureHostRunning();
     } catch (_) {
-      // Offline or unavailable local LAN must never block Windows app startup.
+      // Offline or unavailable local LAN must never block Windows app startup or resume.
     }
   }
 
