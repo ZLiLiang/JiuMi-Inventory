@@ -65,17 +65,20 @@ class LanSyncClient {
   }
 
   Future<LanSyncSummary> syncWithPeer(SyncPeerRecord peer) async {
-    final trimmedHost = _validateLanHost(peer.lastHost, peer.lastPort);
+    final effectivePeer =
+        await peerStore.findPeer(peer.peerDeviceId) ?? peer;
+    final trimmedHost =
+        _validateLanHost(effectivePeer.lastHost, effectivePeer.lastPort);
     final handshakeBody = <String, Object?>{
       'peerDeviceId': deviceId,
       'peerName': deviceName,
-      'pairToken': peer.pairToken,
+      'pairToken': effectivePeer.pairToken,
     };
 
     try {
       return await _performSync(
         host: trimmedHost,
-        port: peer.lastPort,
+        port: effectivePeer.lastPort,
         handshakeBody: handshakeBody,
       );
     } on LanSyncException catch (e) {
@@ -85,7 +88,7 @@ class LanSyncClient {
       }
 
       final discovered = await discoveryTransport!.discoverPeer(
-        targetDeviceId: peer.peerDeviceId,
+        targetDeviceId: effectivePeer.peerDeviceId,
         timeout: discoveryTimeout,
       );
       if (discovered == null) {
@@ -99,7 +102,8 @@ class LanSyncClient {
         throw e;
       }
 
-      if (discoveredHost == trimmedHost && discovered.port == peer.lastPort) {
+      if (discoveredHost == trimmedHost &&
+          discovered.port == effectivePeer.lastPort) {
         rethrow;
       }
 
@@ -151,6 +155,22 @@ class LanSyncClient {
           remoteSchemaVersion: remoteSchemaVersion,
         );
       }
+
+      // Persist the freshly negotiated token and host endpoint immediately after
+      // handshake so an interruption during /sync/exchange never leaves the
+      // client with a stale token. Preserve lastSyncedAtUtc until exchange succeeds.
+      final existingPeer = await peerStore.findPeer(hostDeviceId);
+      await peerStore.upsertPeer(
+        SyncPeerRecord(
+          peerDeviceId: hostDeviceId,
+          displayName: hostName,
+          lastHost: host,
+          lastPort: port,
+          pairToken: pairToken,
+          tokenExpiresAtUtc: tokenExpiresAtUtc,
+          lastSyncedAtUtc: existingPeer?.lastSyncedAtUtc,
+        ),
+      );
 
       // 2. Export local snapshot and exchange
       final localSnapshot = await _mergeEngine.exportSnapshot();

@@ -119,10 +119,13 @@ class _LanSyncPageState extends State<LanSyncPage> {
       _loadPeers();
     });
     _loadPeers();
-    if (widget.defaultToHostTab && _hostSession == null) {
+    if (widget.defaultToHostTab) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _hostSession == null) {
+        if (!mounted) return;
+        if (_hostSession == null) {
           unawaited(_startHost());
+        } else {
+          unawaited(_refreshHostHealth());
         }
       });
     }
@@ -229,6 +232,22 @@ class _LanSyncPageState extends State<LanSyncPage> {
     );
   }
 
+  Future<void> _refreshHostHealth() async {
+    try {
+      final session = await widget.lanSyncService.ensureHostRunning();
+      if (!mounted) return;
+      if (_hostSession?.host != session.host ||
+          _hostSession?.port != session.port ||
+          _hostSession?.pairCode != session.pairCode) {
+        setState(() {
+          _hostSession = session;
+        });
+      }
+    } catch (_) {
+      // Keep the existing host UI intact on transient health-check errors.
+    }
+  }
+
   Future<void> _startHost() async {
     if (_isStartingHost) return;
     setState(() {
@@ -236,7 +255,7 @@ class _LanSyncPageState extends State<LanSyncPage> {
       _errorMessage = null;
     });
     try {
-      final session = await widget.lanSyncService.startHost();
+      final session = await widget.lanSyncService.ensureHostRunning();
       if (!mounted) return;
       setState(() {
         _hostSession = session;

@@ -11,6 +11,7 @@ class LanSyncProtocol {
   static const String discoveryMagic = 'jiumi_lan_sync_discover';
   static const Duration defaultDiscoveryTimeout = Duration(milliseconds: 1200);
   static const Duration defaultTokenTtl = Duration(days: 365);
+  static const Duration tokenRenewalThreshold = Duration(days: 30);
   static final RegExp pairCodePattern = RegExp(r'^\d{6}$');
 }
 

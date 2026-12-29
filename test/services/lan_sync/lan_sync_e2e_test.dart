@@ -10,9 +10,11 @@ import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_client.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_merge_engine.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_server.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
 import 'package:path/path.dart' as p;
 import 'package:shelf/shelf.dart';
+import 'package:shelf/shelf_io.dart' as shelf_io;
 
 import '../../support/fake_clock.dart';
 import '../../support/test_database.dart';
@@ -804,12 +806,12 @@ void main() {
       final reconnectSummary = await clientB.syncWithPeer(initialPeer);
       expect(reconnectSummary.receivedCount, greaterThan(0));
 
-      // Verify sliding renewal extended expiry to (now + 365 days) and rotated the token.
+      // Verify sliding renewal extended expiry to (now + 365 days) while reusing the valid token.
       final renewedPeer = (await peerStoreB.listPeers()).single;
       final expectedRenewedExpiry =
           clockA.nowUtcEpochMs() + const Duration(days: 365).inMilliseconds;
       expect(renewedPeer.tokenExpiresAtUtc, expectedRenewedExpiry);
-      expect(renewedPeer.pairToken, isNot(initialPeer.pairToken));
+      expect(renewedPeer.pairToken, initialPeer.pairToken);
 
       // 3) Advance another 200 days (400 days total since initial pair) -> still valid due to sliding renewal!
       clockA.advance(const Duration(days: 200));
@@ -820,6 +822,360 @@ void main() {
       await peerStoreB.removePeer(renewedPeer.peerDeviceId);
       expect(await peerStoreB.listPeers(), isEmpty);
     });
+
+    test(
+      'rotates token near expiration while honoring previous grace token if handshake response is dropped',
+      () async {
+        final session = await serverA.start(
+          bindAddress: InternetAddress.loopbackIPv4,
+          port: 0,
+          advertisedHost: '127.0.0.1',
+        );
+
+        await clientB.syncWithPairCode(
+          host: session.host,
+          port: session.port,
+          pairCode: session.pairCode,
+        );
+        final initialPeer = (await peerStoreB.listPeers()).single;
+
+        // Advance to within the renewal threshold (e.g. 345 days elapsed, 20 days left).
+        clockA.advance(const Duration(days: 345));
+        clockB.advance(const Duration(days: 345));
+
+        // Simulate a handshake whose HTTP response is lost before the client persists it.
+        final handler = serverA.buildHandler(
+          remoteAddressResolver: (_) => InternetAddress.loopbackIPv4,
+        );
+        final droppedResp = await handler(
+          Request(
+            'POST',
+            Uri.parse('http://127.0.0.1/sync/handshake'),
+            body: jsonEncode({
+              'peerDeviceId': '22222222-2222-4222-8222-222222222222',
+              'peerName': 'Android-Phone',
+              'pairToken': initialPeer.pairToken,
+            }),
+          ),
+        );
+        expect(droppedResp.statusCode, 200);
+        final droppedBody =
+            jsonDecode(await droppedResp.readAsString()) as Map<String, dynamic>;
+        final rotatedToken = droppedBody['pairToken'] as String;
+        expect(rotatedToken, isNot(initialPeer.pairToken));
+
+        // Client still holds initialPeer.pairToken; next sync must succeed via grace token
+        // and converge onto rotatedToken.
+        final recovered = await clientB.syncWithPeer(initialPeer);
+        expect(recovered.peerDeviceId, '11111111-1111-4111-8111-111111111111');
+
+        final updatedPeer = (await peerStoreB.listPeers()).single;
+        expect(updatedPeer.pairToken, rotatedToken);
+
+        // Once rotatedToken was confirmed on /sync/exchange, the old grace token is revoked.
+        final revokedResp = await handler(
+          Request(
+            'POST',
+            Uri.parse('http://127.0.0.1/sync/handshake'),
+            body: jsonEncode({
+              'peerDeviceId': '22222222-2222-4222-8222-222222222222',
+              'peerName': 'Android-Phone',
+              'pairToken': initialPeer.pairToken,
+            }),
+          ),
+        );
+        expect(revokedResp.statusCode, 401);
+      },
+    );
+
+    test(
+      'persists rotated token immediately after handshake even if /sync/exchange fails, preserving lastSyncedAtUtc until exchange succeeds',
+      () async {
+        // Start serverA purely to generate a valid active pairCode and handler.
+        final session = await serverA.start(
+          bindAddress: InternetAddress.loopbackIPv4,
+          port: 0,
+          advertisedHost: '127.0.0.1',
+        );
+        final innerHandler = serverA.buildHandler(
+          remoteAddressResolver: (_) => InternetAddress.loopbackIPv4,
+        );
+
+        var failNextExchange = false;
+        final proxyServer = await shelf_io.serve(
+          (Request req) async {
+            if (failNextExchange && req.url.path == 'sync/exchange') {
+              failNextExchange = false;
+              return Response.internalServerError(body: '{"error":"dropped"}');
+            }
+            return innerHandler(req);
+          },
+          InternetAddress.loopbackIPv4,
+          0,
+        );
+        addTearDown(() => proxyServer.close(force: true));
+
+        // 1) Initial pairing through proxy succeeds cleanly.
+        await clientB.syncWithPairCode(
+          host: '127.0.0.1',
+          port: proxyServer.port,
+          pairCode: session.pairCode,
+        );
+        final initialPeer = (await peerStoreB.listPeers()).single;
+        final initialSyncedAt = initialPeer.lastSyncedAtUtc;
+        expect(initialSyncedAt, isNotNull);
+
+        // 2) Advance to near-expiration so server rotates token on handshake,
+        //    and inject a failure on /sync/exchange.
+        clockA.advance(const Duration(days: 345));
+        clockB.advance(const Duration(days: 345));
+        failNextExchange = true;
+
+        await expectLater(
+          () => clientB.syncWithPeer(initialPeer),
+          throwsA(isA<LanSyncException>()),
+        );
+
+        // Client MUST have persisted the rotated token immediately after handshake,
+        // while keeping lastSyncedAtUtc unchanged because exchange failed.
+        final afterFailedExchange = (await peerStoreB.listPeers()).single;
+        expect(afterFailedExchange.pairToken, isNot(initialPeer.pairToken));
+        expect(afterFailedExchange.lastSyncedAtUtc, initialSyncedAt);
+
+        // 3) Retry sync -> succeeds cleanly (no 401) and updates lastSyncedAtUtc.
+        clockA.advance(const Duration(minutes: 1));
+        clockB.advance(const Duration(minutes: 1));
+        await inventoryA.registerStock(
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'RECOVER-1',
+          color: '黑色',
+          size: 'M',
+          quantity: 6,
+        );
+
+        final retrySummary = await clientB.syncWithPeer(afterFailedExchange);
+        expect(retrySummary.receivedCount, greaterThan(0));
+
+        final afterRetry = (await peerStoreB.listPeers()).single;
+        expect(afterRetry.lastSyncedAtUtc, greaterThan(initialSyncedAt!));
+      },
+    );
+
+    test(
+      'coalesces concurrent syncWithPeer calls in LanSyncService into a single handshake and exchange',
+      () async {
+        final session = await serverA.start(
+          bindAddress: InternetAddress.loopbackIPv4,
+          port: 0,
+          advertisedHost: '127.0.0.1',
+        );
+        final innerHandler = serverA.buildHandler(
+          remoteAddressResolver: (_) => InternetAddress.loopbackIPv4,
+        );
+
+        var handshakeCount = 0;
+        var exchangeCount = 0;
+        final countingServer = await shelf_io.serve(
+          (Request req) async {
+            if (req.url.path == 'sync/handshake') {
+              handshakeCount++;
+              await Future<void>.delayed(const Duration(milliseconds: 60));
+            } else if (req.url.path == 'sync/exchange') {
+              exchangeCount++;
+              await Future<void>.delayed(const Duration(milliseconds: 60));
+            }
+            return innerHandler(req);
+          },
+          InternetAddress.loopbackIPv4,
+          0,
+        );
+        addTearDown(() => countingServer.close(force: true));
+
+        final clientService = LanSyncService(
+          db: tempB.db,
+          deviceId: '22222222-2222-4222-8222-222222222222',
+          deviceName: 'Android-Phone',
+          peerStore: peerStoreB,
+          clock: clockB,
+        );
+        addTearDown(clientService.dispose);
+
+        await clientService.syncWithPairCode(
+          host: '127.0.0.1',
+          port: countingServer.port,
+          pairCode: session.pairCode,
+        );
+        final peer = (await clientService.listRememberedPeers()).single;
+
+        handshakeCount = 0;
+        exchangeCount = 0;
+
+        // Fire three overlapping syncWithPeer calls (simulating auto-sync + quick sync + page sync).
+        final results = await Future.wait([
+          clientService.syncWithPeer(peer),
+          clientService.syncWithPeer(peer),
+          clientService.syncWithPeer(peer),
+        ]);
+
+        expect(results, hasLength(3));
+        expect(handshakeCount, 1);
+        expect(exchangeCount, 1);
+      },
+    );
+
+    test(
+      'handles concurrent syncs from multiple paired mobile devices without clobbering host peerStore',
+      () async {
+        final session = await serverA.start(
+          bindAddress: InternetAddress.loopbackIPv4,
+          port: 0,
+          advertisedHost: '127.0.0.1',
+        );
+
+        final clockC = FakeClock(DateTime.utc(2026, 12, 15, 10, 0, 0));
+        final tempC = await createTempFileTestDatabase(
+          deviceId: '33333333-3333-4333-8333-333333333333',
+          clock: clockC,
+        );
+        addTearDown(tempC.dispose);
+        await tempC.db.listWarehouses();
+
+        final peerStoreC = SyncPeerStore(
+          filePath: p.join(tempC.directory.path, 'sync_peers.json'),
+        );
+        final clientC = LanSyncClient(
+          db: tempC.db,
+          deviceId: '33333333-3333-4333-8333-333333333333',
+          deviceName: 'Android-Phone-2',
+          peerStore: peerStoreC,
+          clock: clockC,
+        );
+
+        // Pair both phones concurrently against the same desktop host.
+        await Future.wait([
+          clientB.syncWithPairCode(
+            host: session.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+          clientC.syncWithPairCode(
+            host: session.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        ]);
+
+        final peerB = (await peerStoreB.listPeers()).single;
+        final peerC = (await peerStoreC.listPeers()).single;
+
+        // Both phones can immediately sync concurrently using their remembered tokens.
+        final results = await Future.wait([
+          clientB.syncWithPeer(peerB),
+          clientC.syncWithPeer(peerC),
+        ]);
+        expect(results, hasLength(2));
+      },
+    );
+
+    test(
+      'ensureHostRunning recovers from offline startup, dead UDP responder, and changed LAN IP',
+      () async {
+        String? currentIp;
+        final bus = _InMemoryDiscoveryBus();
+        final discoveryEndpoint = bus.createEndpoint();
+
+        final hostService = LanSyncService(
+          db: tempA.db,
+          deviceId: '11111111-1111-4111-8111-111111111111',
+          deviceName: 'Windows-PC',
+          peerStore: peerStoreA,
+          clock: clockA,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostPreferredPort: 0,
+          localIpResolver: () async => currentIp,
+          discoveryTransport: discoveryEndpoint,
+        );
+        addTearDown(hostService.dispose);
+
+        // 1) Initially offline -> ensureHostRunning throws localNetworkUnavailable.
+        await expectLater(
+          () => hostService.ensureHostRunning(),
+          throwsA(
+            isA<LanSyncException>().having(
+              (e) => e.code,
+              'code',
+              LanSyncErrorCode.localNetworkUnavailable,
+            ),
+          ),
+        );
+        expect(hostService.isHosting, isFalse);
+
+        // 2) Network comes online -> ensureHostRunning starts host & responder.
+        currentIp = '127.0.0.1';
+        final session1 = await hostService.ensureHostRunning();
+        expect(hostService.isHosting, isTrue);
+        expect(session1.host, '127.0.0.1');
+        expect(discoveryEndpoint.isResponderRunning, isTrue);
+
+        // 3) Simulate UDP responder dying (e.g., OS sleep) -> ensureHostRunning revives it.
+        await discoveryEndpoint.stopResponder();
+        expect(discoveryEndpoint.isResponderRunning, isFalse);
+
+        final sessionAfterResponderRecovery =
+            await hostService.ensureHostRunning();
+        expect(discoveryEndpoint.isResponderRunning, isTrue);
+        expect(sessionAfterResponderRecovery.host, '127.0.0.1');
+        expect(sessionAfterResponderRecovery.port, session1.port);
+
+        // 4) Local LAN IP changes -> ensureHostRunning refreshes session host & QR payload.
+        currentIp = '127.0.0.2';
+        final session2 = await hostService.ensureHostRunning();
+        expect(session2.host, '127.0.0.2');
+        expect(session2.qrPayload.host, '127.0.0.2');
+        expect(session2.pairCode, session1.pairCode);
+        expect(discoveryEndpoint.isResponderRunning, isTrue);
+      },
+    );
+
+    test(
+      'ensureHostRunning restarts HTTP server when health probe reports stale socket with unchanged IP',
+      () async {
+        var healthy = true;
+        final serverWithProbe = LanSyncServer(
+          db: tempA.db,
+          deviceId: '11111111-1111-4111-8111-111111111111',
+          deviceName: 'Windows-PC',
+          peerStore: peerStoreA,
+          clock: clockA,
+          localIpResolver: () async => '127.0.0.1',
+          httpHealthCheck: (_) async => healthy,
+        );
+        addTearDown(serverWithProbe.dispose);
+
+        final session1 = await serverWithProbe.ensureHostRunning(
+          bindAddress: InternetAddress.loopbackIPv4,
+          preferredPort: 0,
+        );
+
+        // Simulate stale/dead HTTP socket after OS sleep while IP stays 127.0.0.1.
+        healthy = false;
+        final session2 = await serverWithProbe.ensureHostRunning(
+          bindAddress: InternetAddress.loopbackIPv4,
+          preferredPort: 0,
+        );
+        expect(session2.host, '127.0.0.1');
+        expect(session2.pairCode, session1.pairCode);
+
+        // Verify the restarted HTTP server accepts real pairing and sync traffic.
+        healthy = true;
+        final summary = await clientB.syncWithPairCode(
+          host: '127.0.0.1',
+          port: session2.port,
+          pairCode: session2.pairCode,
+        );
+        expect(summary.peerDeviceId, '11111111-1111-4111-8111-111111111111');
+      },
+    );
   });
 
   group('LAN auto-discovery IP/port change recovery', () {
@@ -1028,6 +1384,9 @@ class _InMemoryDiscoveryEndpoint implements LanDiscoveryTransport {
   String? _registeredDeviceId;
 
   @override
+  bool get isResponderRunning => _registeredDeviceId != null;
+
+  @override
   Future<void> startResponder({required LanDiscoveryHostInfo hostInfo}) async {
     _registeredDeviceId = hostInfo.deviceId;
     _bus._hosts[hostInfo.deviceId] = LanDiscoveryAnnouncement(
@@ -1062,6 +1421,9 @@ class _FixedAnnouncementDiscoveryTransport implements LanDiscoveryTransport {
   _FixedAnnouncementDiscoveryTransport(this._announcement);
 
   final LanDiscoveryAnnouncement _announcement;
+
+  @override
+  bool get isResponderRunning => false;
 
   @override
   Future<void> startResponder({required LanDiscoveryHostInfo hostInfo}) async {}
