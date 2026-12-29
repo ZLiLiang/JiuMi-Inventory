@@ -83,6 +83,8 @@ class UdpLanDiscoveryTransport implements LanDiscoveryTransport {
   RawDatagramSocket? _responderSocket;
   StreamSubscription<RawSocketEvent>? _responderSub;
   LanDiscoveryHostInfo? _activeHostInfo;
+  Future<void>? _startingResponderFuture;
+  int _responderEpoch = 0;
 
   @override
   bool get isResponderRunning => _responderSocket != null;
@@ -93,7 +95,23 @@ class UdpLanDiscoveryTransport implements LanDiscoveryTransport {
     if (_responderSocket != null) {
       return;
     }
+    if (_startingResponderFuture != null) {
+      return _startingResponderFuture!;
+    }
 
+    final epoch = _responderEpoch;
+    final future = _bindResponder(epoch);
+    _startingResponderFuture = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_startingResponderFuture, future)) {
+        _startingResponderFuture = null;
+      }
+    }
+  }
+
+  Future<void> _bindResponder(int epoch) async {
     final bindAddr = bindAddress ?? InternetAddress.anyIPv4;
     final socket = responderSocketBinder != null
         ? await responderSocketBinder!(bindAddr, discoveryPort)
@@ -102,6 +120,11 @@ class UdpLanDiscoveryTransport implements LanDiscoveryTransport {
             discoveryPort,
             reuseAddress: true,
           );
+    if (epoch != _responderEpoch || _activeHostInfo == null) {
+      socket.close();
+      return;
+    }
+
     _responderSocket = socket;
     _responderSub = socket.listen(
       (event) {
@@ -149,6 +172,7 @@ class UdpLanDiscoveryTransport implements LanDiscoveryTransport {
 
   @override
   Future<void> stopResponder() async {
+    _responderEpoch++;
     _activeHostInfo = null;
     final sub = _responderSub;
     _responderSub = null;

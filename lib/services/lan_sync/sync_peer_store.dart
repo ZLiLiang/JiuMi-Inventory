@@ -38,6 +38,21 @@ class _IssuedTokenRecord {
   final String? previousToken;
   final int? previousTokenExpiresAtUtc;
 
+  bool matchesActiveToken(String candidate, int nowUtcMs) =>
+      token == candidate && nowUtcMs <= expiresAtUtc;
+
+  bool matchesPreviousToken(String candidate, int nowUtcMs) =>
+      previousToken == candidate &&
+      previousTokenExpiresAtUtc != null &&
+      nowUtcMs <= previousTokenExpiresAtUtc!;
+
+  _IssuedTokenRecord withoutPreviousToken() => _IssuedTokenRecord(
+        peerDeviceId: peerDeviceId,
+        displayName: displayName,
+        token: token,
+        expiresAtUtc: expiresAtUtc,
+      );
+
   Map<String, Object?> toJson() => {
         'peerDeviceId': peerDeviceId,
         'displayName': displayName,
@@ -245,7 +260,7 @@ class SyncPeerStore {
       final state = await _load();
       for (final entry in state.issuedTokens) {
         if (entry.peerDeviceId != peerDeviceId) continue;
-        if (entry.token == token && nowUtcMs <= entry.expiresAtUtc) {
+        if (entry.matchesActiveToken(token, nowUtcMs)) {
           return IssuedTokenLookup(
             peerDeviceId: entry.peerDeviceId,
             displayName: entry.displayName,
@@ -254,9 +269,7 @@ class SyncPeerStore {
             matchedPreviousToken: false,
           );
         }
-        if (entry.previousToken == token &&
-            entry.previousTokenExpiresAtUtc != null &&
-            nowUtcMs <= entry.previousTokenExpiresAtUtc!) {
+        if (entry.matchesPreviousToken(token, nowUtcMs)) {
           return IssuedTokenLookup(
             peerDeviceId: entry.peerDeviceId,
             displayName: entry.displayName,
@@ -295,12 +308,7 @@ class SyncPeerStore {
             entry.token == token &&
             entry.previousToken != null) {
           changed = true;
-          return _IssuedTokenRecord(
-            peerDeviceId: entry.peerDeviceId,
-            displayName: entry.displayName,
-            token: entry.token,
-            expiresAtUtc: entry.expiresAtUtc,
-          );
+          return entry.withoutPreviousToken();
         }
         return entry;
       }).toList(growable: false);
@@ -323,12 +331,8 @@ class SyncPeerStore {
     return _synchronized(() async {
       final state = await _load();
       for (final entry in state.issuedTokens) {
-        if (entry.token == token && nowUtcMs <= entry.expiresAtUtc) {
-          return entry.peerDeviceId;
-        }
-        if (entry.previousToken == token &&
-            entry.previousTokenExpiresAtUtc != null &&
-            nowUtcMs <= entry.previousTokenExpiresAtUtc!) {
+        if (entry.matchesActiveToken(token, nowUtcMs) ||
+            entry.matchesPreviousToken(token, nowUtcMs)) {
           return entry.peerDeviceId;
         }
       }

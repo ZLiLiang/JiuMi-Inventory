@@ -43,8 +43,10 @@ class LanSyncServer {
     Clock? clock,
     Future<String?> Function()? localIpResolver,
     this.discoveryTransport,
+    Future<bool> Function(HttpServer server)? httpHealthCheck,
   })  : _clock = clock ?? const SystemClock(),
         _localIpResolver = localIpResolver ?? discoverLocalLanIpv4,
+        _httpHealthCheck = httpHealthCheck ?? _defaultHttpServerHealthCheck,
         _mergeEngine = LanSyncMergeEngine(
           db: db,
           deviceId: deviceId,
@@ -61,6 +63,7 @@ class LanSyncServer {
   final Clock _clock;
   final Future<String?> Function() _localIpResolver;
   final LanDiscoveryTransport? discoveryTransport;
+  final Future<bool> Function(HttpServer server) _httpHealthCheck;
   final LanSyncMergeEngine _mergeEngine;
 
   final StreamController<LanSyncSummary> _syncCompletedController =
@@ -71,8 +74,8 @@ class LanSyncServer {
   HttpServer? _httpServer;
   LanSyncHostSession? _session;
   String? _activePairCode;
-  Future<LanSyncHostSession>? _startingFuture;
-  Future<LanSyncHostSession>? _ensuringFuture;
+  Future<LanSyncHostSession>? _lifecycleTransitionFuture;
+  int _lifecycleEpoch = 0;
   bool _disposed = false;
 
   Stream<LanSyncSummary> get onSyncCompleted => _syncCompletedController.stream;
@@ -93,25 +96,27 @@ class LanSyncServer {
     if (_disposed) {
       throw StateError('LanSyncServer has been disposed');
     }
+    if (_lifecycleTransitionFuture != null) {
+      return _lifecycleTransitionFuture!;
+    }
     if (_httpServer != null && _session != null) {
       return _session!;
     }
-    if (_startingFuture != null) {
-      return _startingFuture!;
-    }
 
+    final epoch = _lifecycleEpoch;
     final future = _startInternal(
       bindAddress: bindAddress,
       port: port,
       preferredPort: preferredPort,
       advertisedHost: advertisedHost,
+      epoch: epoch,
     );
-    _startingFuture = future;
+    _lifecycleTransitionFuture = future;
     try {
       return await future;
     } finally {
-      if (identical(_startingFuture, future)) {
-        _startingFuture = null;
+      if (identical(_lifecycleTransitionFuture, future)) {
+        _lifecycleTransitionFuture = null;
       }
     }
   }
@@ -119,7 +124,7 @@ class LanSyncServer {
   /// Verifies that the HTTP server and UDP discovery responder are alive and
   /// bound to the current local LAN IPv4 address. Starts the host if it is not
   /// running, restarts the UDP responder if it died, or refreshes the host
-  /// session when the local LAN IP changed (e.g., after sleep or Wi-Fi switch).
+  /// session when the HTTP socket is unhealthy or the local LAN IP changed.
   Future<LanSyncHostSession> ensureHostRunning({
     InternetAddress? bindAddress,
     int? port,
@@ -129,25 +134,24 @@ class LanSyncServer {
     if (_disposed) {
       throw StateError('LanSyncServer has been disposed');
     }
-    if (_ensuringFuture != null) {
-      return _ensuringFuture!;
-    }
-    if (_startingFuture != null) {
-      return _startingFuture!;
+    if (_lifecycleTransitionFuture != null) {
+      return _lifecycleTransitionFuture!;
     }
 
+    final epoch = _lifecycleEpoch;
     final future = _ensureHostRunningInternal(
       bindAddress: bindAddress,
       port: port,
       preferredPort: preferredPort,
       advertisedHost: advertisedHost,
+      epoch: epoch,
     );
-    _ensuringFuture = future;
+    _lifecycleTransitionFuture = future;
     try {
       return await future;
     } finally {
-      if (identical(_ensuringFuture, future)) {
-        _ensuringFuture = null;
+      if (identical(_lifecycleTransitionFuture, future)) {
+        _lifecycleTransitionFuture = null;
       }
     }
   }
@@ -157,29 +161,30 @@ class LanSyncServer {
     int? port,
     int? preferredPort,
     String? advertisedHost,
+    required int epoch,
   }) async {
     if (_httpServer == null || _session == null) {
-      return start(
+      return _startInternal(
         bindAddress: bindAddress,
         port: port,
         preferredPort: preferredPort,
         advertisedHost: advertisedHost,
+        epoch: epoch,
       );
     }
 
     final resolvedIp = advertisedHost ?? await _localIpResolver();
-    if (_disposed) {
-      throw StateError('LanSyncServer has been disposed');
-    }
+    _assertTransitionActive(epoch);
 
     final currentSession = _session;
     final currentServer = _httpServer;
     if (currentSession == null || currentServer == null) {
-      return start(
+      return _startInternal(
         bindAddress: bindAddress,
         port: port,
         preferredPort: preferredPort,
         advertisedHost: resolvedIp ?? advertisedHost,
+        epoch: epoch,
       );
     }
 
@@ -187,26 +192,36 @@ class LanSyncServer {
       return currentSession;
     }
 
+    final httpAlive = await _httpHealthCheck(currentServer);
+    _assertTransitionActive(epoch);
+
     final ipChanged = resolvedIp.trim() != currentSession.host;
     final responderDown =
         discoveryTransport != null && !discoveryTransport!.isResponderRunning;
 
-    if (ipChanged) {
+    if (ipChanged || !httpAlive) {
       final preservedCode = _activePairCode;
       _httpServer = null;
       _session = null;
       await discoveryTransport?.stopResponder();
       await currentServer.close(force: true);
-      if (_disposed) {
-        throw StateError('LanSyncServer has been disposed');
+      if (_disposed || epoch != _lifecycleEpoch) {
+        _emitHostSession(null);
+        throw StateError('LanSyncServer was stopped');
       }
-      return _startInternal(
-        bindAddress: bindAddress,
-        port: port,
-        preferredPort: preferredPort,
-        advertisedHost: resolvedIp.trim(),
-        preservedPairCode: preservedCode,
-      );
+      try {
+        return await _startInternal(
+          bindAddress: bindAddress,
+          port: port,
+          preferredPort: preferredPort,
+          advertisedHost: resolvedIp.trim(),
+          preservedPairCode: preservedCode,
+          epoch: epoch,
+        );
+      } catch (_) {
+        _emitHostSession(null);
+        rethrow;
+      }
     }
 
     if (responderDown) {
@@ -224,17 +239,46 @@ class LanSyncServer {
     return currentSession;
   }
 
+  void _assertTransitionActive(int epoch) {
+    if (_disposed) {
+      throw StateError('LanSyncServer has been disposed');
+    }
+    if (epoch != _lifecycleEpoch) {
+      throw StateError('LanSyncServer was stopped');
+    }
+  }
+
+  static Future<bool> _defaultHttpServerHealthCheck(HttpServer server) async {
+    Socket? probe;
+    try {
+      final targetAddress = server.address == InternetAddress.anyIPv4
+          ? InternetAddress.loopbackIPv4
+          : server.address;
+      probe = await Socket.connect(
+        targetAddress,
+        server.port,
+        timeout: const Duration(milliseconds: 250),
+      );
+      return true;
+    } on SocketException {
+      return false;
+    } on TimeoutException {
+      return false;
+    } finally {
+      probe?.destroy();
+    }
+  }
+
   Future<LanSyncHostSession> _startInternal({
     InternetAddress? bindAddress,
     int? port,
     int? preferredPort,
     String? advertisedHost,
     String? preservedPairCode,
+    required int epoch,
   }) async {
     final hostIp = advertisedHost ?? await _localIpResolver();
-    if (_disposed) {
-      throw StateError('LanSyncServer has been disposed');
-    }
+    _assertTransitionActive(epoch);
     if (hostIp == null || hostIp.trim().isEmpty) {
       throw const LanSyncException(LanSyncErrorCode.localNetworkUnavailable);
     }
@@ -257,9 +301,9 @@ class LanSyncServer {
       }
     }
 
-    if (_disposed) {
+    if (_disposed || epoch != _lifecycleEpoch) {
       await server.close(force: true);
-      throw StateError('LanSyncServer has been disposed');
+      _assertTransitionActive(epoch);
     }
 
     _activePairCode = preservedPairCode ?? _generatePairCode();
@@ -289,10 +333,15 @@ class LanSyncServer {
         protocolVersion: LanSyncProtocol.protocolVersion,
       ),
     );
-    if (_disposed) {
+    if (_disposed || epoch != _lifecycleEpoch) {
       await discoveryTransport?.stopResponder();
       await server.close(force: true);
-      throw StateError('LanSyncServer has been disposed');
+      if (identical(_httpServer, server)) {
+        _httpServer = null;
+        _session = null;
+        _activePairCode = null;
+      }
+      _assertTransitionActive(epoch);
     }
     _emitHostSession(_session);
     return _session!;
@@ -346,6 +395,7 @@ class LanSyncServer {
   }
 
   Future<void> stop() async {
+    _lifecycleEpoch++;
     final server = _httpServer;
     final hadSession = _session != null || server != null;
     _httpServer = null;

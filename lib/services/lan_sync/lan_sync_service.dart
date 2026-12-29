@@ -61,8 +61,7 @@ class LanSyncService {
   final LanSyncClient _client;
   StreamSubscription<LanSyncSummary>? _hostSyncSubscription;
   Future<void>? _clientSyncQueue;
-  String? _activePeerSyncId;
-  Future<LanSyncSummary>? _activePeerSyncFuture;
+  final Map<String, Future<LanSyncSummary>> _inFlightPeerSyncs = {};
 
   Stream<LanSyncSummary> get onHostSyncCompleted => _server.onSyncCompleted;
 
@@ -136,18 +135,23 @@ class LanSyncService {
     Future<LanSyncSummary> Function() action, {
     String? coalescePeerDeviceId,
   }) {
-    if (coalescePeerDeviceId != null &&
-        _activePeerSyncId == coalescePeerDeviceId &&
-        _activePeerSyncFuture != null) {
-      return _activePeerSyncFuture!;
+    if (coalescePeerDeviceId != null) {
+      final existing = _inFlightPeerSyncs[coalescePeerDeviceId];
+      if (existing != null) {
+        return existing;
+      }
     }
 
     final previous = _clientSyncQueue;
     final queueDone = Completer<void>();
     _clientSyncQueue = queueDone.future;
 
-    late final Future<LanSyncSummary> managedFuture;
-    Future<LanSyncSummary> run() async {
+    final resultCompleter = Completer<LanSyncSummary>();
+    if (coalescePeerDeviceId != null) {
+      _inFlightPeerSyncs[coalescePeerDeviceId] = resultCompleter.future;
+    }
+
+    Future<void> run() async {
       try {
         if (previous != null) {
           await previous;
@@ -156,12 +160,16 @@ class LanSyncService {
         if (summary.receivedCount > 0) {
           _onDataMutated?.call();
         }
-        return summary;
+        resultCompleter.complete(summary);
+      } catch (error, stackTrace) {
+        resultCompleter.completeError(error, stackTrace);
       } finally {
         if (coalescePeerDeviceId != null &&
-            identical(_activePeerSyncFuture, managedFuture)) {
-          _activePeerSyncId = null;
-          _activePeerSyncFuture = null;
+            identical(
+              _inFlightPeerSyncs[coalescePeerDeviceId],
+              resultCompleter.future,
+            )) {
+          _inFlightPeerSyncs.remove(coalescePeerDeviceId);
         }
         if (identical(_clientSyncQueue, queueDone.future)) {
           _clientSyncQueue = null;
@@ -172,14 +180,8 @@ class LanSyncService {
       }
     }
 
-    managedFuture = run();
-
-    if (coalescePeerDeviceId != null) {
-      _activePeerSyncId = coalescePeerDeviceId;
-      _activePeerSyncFuture = managedFuture;
-    }
-
-    return managedFuture;
+    unawaited(run());
+    return resultCompleter.future;
   }
 
   Future<void> dispose() async {

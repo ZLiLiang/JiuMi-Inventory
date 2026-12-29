@@ -1136,6 +1136,46 @@ void main() {
         expect(discoveryEndpoint.isResponderRunning, isTrue);
       },
     );
+
+    test(
+      'ensureHostRunning restarts HTTP server when health probe reports stale socket with unchanged IP',
+      () async {
+        var healthy = true;
+        final serverWithProbe = LanSyncServer(
+          db: tempA.db,
+          deviceId: '11111111-1111-4111-8111-111111111111',
+          deviceName: 'Windows-PC',
+          peerStore: peerStoreA,
+          clock: clockA,
+          localIpResolver: () async => '127.0.0.1',
+          httpHealthCheck: (_) async => healthy,
+        );
+        addTearDown(serverWithProbe.dispose);
+
+        final session1 = await serverWithProbe.ensureHostRunning(
+          bindAddress: InternetAddress.loopbackIPv4,
+          preferredPort: 0,
+        );
+
+        // Simulate stale/dead HTTP socket after OS sleep while IP stays 127.0.0.1.
+        healthy = false;
+        final session2 = await serverWithProbe.ensureHostRunning(
+          bindAddress: InternetAddress.loopbackIPv4,
+          preferredPort: 0,
+        );
+        expect(session2.host, '127.0.0.1');
+        expect(session2.pairCode, session1.pairCode);
+
+        // Verify the restarted HTTP server accepts real pairing and sync traffic.
+        healthy = true;
+        final summary = await clientB.syncWithPairCode(
+          host: '127.0.0.1',
+          port: session2.port,
+          pairCode: session2.pairCode,
+        );
+        expect(summary.peerDeviceId, '11111111-1111-4111-8111-111111111111');
+      },
+    );
   });
 
   group('LAN auto-discovery IP/port change recovery', () {
