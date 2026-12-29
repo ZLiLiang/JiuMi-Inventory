@@ -4,6 +4,12 @@ on:
   workflow_dispatch: {}
   release:
     types: [published]
+  workflow_call:
+    inputs:
+      release_tag:
+        description: 'GitHub Release tag (e.g. v1.5.2) to build and attach artifacts to'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -39,10 +45,15 @@ jobs:
 
       - name: Resolve version metadata
         id: meta
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
         shell: bash
         run: |
           set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
+          if [ -n "${INPUT_RELEASE_TAG}" ]; then
+            VERSION_TAG="${INPUT_RELEASE_TAG}"
+            SEMVER="${VERSION_TAG#v}"
+          elif [ "${GITHUB_EVENT_NAME}" = "release" ]; then
             VERSION_TAG="${GITHUB_REF_NAME}"
             SEMVER="${VERSION_TAG#v}"
           else
@@ -157,12 +168,13 @@ jobs:
           retention-days: 30
 
       - name: Attach Android artifacts to published GitHub Release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ inputs.release_tag || github.event.release.tag_name }}
         shell: bash
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" \
+          gh release upload "${TARGET_TAG}" \
             "dist/${{ steps.meta.outputs.apk_arm64 }}" \
             "dist/${{ steps.meta.outputs.apk_armv7 }}" \
             "dist/${{ steps.meta.outputs.checksums }}" \
