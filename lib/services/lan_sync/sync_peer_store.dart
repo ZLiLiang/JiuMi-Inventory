@@ -1,7 +1,25 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:jiumi_inventory/core/platform/platform_io.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
+
+/// Result of looking up a host-issued pairing token for a peer device.
+class IssuedTokenLookup {
+  const IssuedTokenLookup({
+    required this.peerDeviceId,
+    required this.displayName,
+    required this.activeToken,
+    required this.activeExpiresAtUtc,
+    required this.matchedPreviousToken,
+  });
+
+  final String peerDeviceId;
+  final String displayName;
+  final String activeToken;
+  final int activeExpiresAtUtc;
+  final bool matchedPreviousToken;
+}
 
 class _IssuedTokenRecord {
   const _IssuedTokenRecord({
@@ -9,18 +27,26 @@ class _IssuedTokenRecord {
     required this.displayName,
     required this.token,
     required this.expiresAtUtc,
+    this.previousToken,
+    this.previousTokenExpiresAtUtc,
   });
 
   final String peerDeviceId;
   final String displayName;
   final String token;
   final int expiresAtUtc;
+  final String? previousToken;
+  final int? previousTokenExpiresAtUtc;
 
   Map<String, Object?> toJson() => {
         'peerDeviceId': peerDeviceId,
         'displayName': displayName,
         'token': token,
         'expiresAtUtc': expiresAtUtc,
+        if (previousToken != null && previousTokenExpiresAtUtc != null) ...{
+          'previousToken': previousToken,
+          'previousTokenExpiresAtUtc': previousTokenExpiresAtUtc,
+        },
       };
 
   static _IssuedTokenRecord? fromJson(Object? raw) {
@@ -29,6 +55,8 @@ class _IssuedTokenRecord {
     final displayName = raw['displayName'];
     final token = raw['token'];
     final expiresAtUtc = raw['expiresAtUtc'];
+    final rawPreviousToken = raw['previousToken'];
+    final rawPreviousExpires = raw['previousTokenExpiresAtUtc'];
     if (peerDeviceId is! String ||
         peerDeviceId.isEmpty ||
         displayName is! String ||
@@ -37,11 +65,16 @@ class _IssuedTokenRecord {
         expiresAtUtc is! int) {
       return null;
     }
+    final hasValidPrevious = rawPreviousToken is String &&
+        rawPreviousToken.isNotEmpty &&
+        rawPreviousExpires is int;
     return _IssuedTokenRecord(
       peerDeviceId: peerDeviceId,
       displayName: displayName,
       token: token,
       expiresAtUtc: expiresAtUtc,
+      previousToken: hasValidPrevious ? rawPreviousToken : null,
+      previousTokenExpiresAtUtc: hasValidPrevious ? rawPreviousExpires : null,
     );
   }
 }
@@ -67,38 +100,79 @@ class SyncPeerStore {
   final String filePath;
   final PlatformIO platformIO;
 
-  Future<List<SyncPeerRecord>> listPeers() async {
-    final state = await _load();
-    final sorted = List<SyncPeerRecord>.of(state.peers)
-      ..sort((a, b) => (b.lastSyncedAtUtc ?? 0).compareTo(a.lastSyncedAtUtc ?? 0));
-    return sorted;
+  Future<void>? _lockTail;
+
+  Future<T> _synchronized<T>(Future<T> Function() action) async {
+    final previous = _lockTail;
+    final completer = Completer<void>();
+    _lockTail = completer.future;
+    try {
+      if (previous != null) {
+        await previous;
+      }
+      return await action();
+    } finally {
+      if (identical(_lockTail, completer.future)) {
+        _lockTail = null;
+      }
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    }
   }
 
-  Future<void> upsertPeer(SyncPeerRecord record) async {
-    final state = await _load();
-    final updatedPeers = state.peers
-        .where((p) => p.peerDeviceId != record.peerDeviceId)
-        .toList(growable: true)
-      ..add(record);
-    await _save(
-      _PeerStoreState(
-        peers: updatedPeers,
-        issuedTokens: state.issuedTokens,
-      ),
-    );
+  Future<List<SyncPeerRecord>> listPeers() {
+    return _synchronized(() async {
+      final state = await _load();
+      final sorted = List<SyncPeerRecord>.of(state.peers)
+        ..sort(
+          (a, b) => (b.lastSyncedAtUtc ?? 0).compareTo(a.lastSyncedAtUtc ?? 0),
+        );
+      return sorted;
+    });
   }
 
-  Future<void> removePeer(String peerDeviceId) async {
-    final state = await _load();
-    final updatedPeers = state.peers
-        .where((p) => p.peerDeviceId != peerDeviceId)
-        .toList(growable: false);
-    await _save(
-      _PeerStoreState(
-        peers: updatedPeers,
-        issuedTokens: state.issuedTokens,
-      ),
-    );
+  Future<SyncPeerRecord?> findPeer(String peerDeviceId) {
+    return _synchronized(() async {
+      final state = await _load();
+      for (final peer in state.peers) {
+        if (peer.peerDeviceId == peerDeviceId) {
+          return peer;
+        }
+      }
+      return null;
+    });
+  }
+
+  Future<void> upsertPeer(SyncPeerRecord record) {
+    return _synchronized(() async {
+      final state = await _load();
+      final updatedPeers = state.peers
+          .where((p) => p.peerDeviceId != record.peerDeviceId)
+          .toList(growable: true)
+        ..add(record);
+      await _save(
+        _PeerStoreState(
+          peers: updatedPeers,
+          issuedTokens: state.issuedTokens,
+        ),
+      );
+    });
+  }
+
+  Future<void> removePeer(String peerDeviceId) {
+    return _synchronized(() async {
+      final state = await _load();
+      final updatedPeers = state.peers
+          .where((p) => p.peerDeviceId != peerDeviceId)
+          .toList(growable: false);
+      await _save(
+        _PeerStoreState(
+          peers: updatedPeers,
+          issuedTokens: state.issuedTokens,
+        ),
+      );
+    });
   }
 
   Future<void> saveIssuedToken({
@@ -106,25 +180,94 @@ class SyncPeerStore {
     required String displayName,
     required String token,
     required int expiresAtUtc,
-  }) async {
-    final state = await _load();
-    final updatedTokens = state.issuedTokens
-        .where((t) => t.peerDeviceId != peerDeviceId)
-        .toList(growable: true)
-      ..add(
-        _IssuedTokenRecord(
-          peerDeviceId: peerDeviceId,
-          displayName: displayName,
-          token: token,
-          expiresAtUtc: expiresAtUtc,
+    int? nowUtcMs,
+    bool retainPreviousAsGrace = false,
+  }) {
+    return _synchronized(() async {
+      final state = await _load();
+      _IssuedTokenRecord? existing;
+      for (final entry in state.issuedTokens) {
+        if (entry.peerDeviceId == peerDeviceId) {
+          existing = entry;
+          break;
+        }
+      }
+
+      String? previousToken;
+      int? previousTokenExpiresAtUtc;
+      if (retainPreviousAsGrace && existing != null) {
+        if (existing.token != token) {
+          final previousStillValid =
+              nowUtcMs == null || nowUtcMs <= existing.expiresAtUtc;
+          if (previousStillValid) {
+            previousToken = existing.token;
+            previousTokenExpiresAtUtc = existing.expiresAtUtc;
+          }
+        } else if (existing.previousToken != null &&
+            existing.previousTokenExpiresAtUtc != null) {
+          final previousStillValid = nowUtcMs == null ||
+              nowUtcMs <= existing.previousTokenExpiresAtUtc!;
+          if (previousStillValid) {
+            previousToken = existing.previousToken;
+            previousTokenExpiresAtUtc = existing.previousTokenExpiresAtUtc;
+          }
+        }
+      }
+
+      final updatedTokens = state.issuedTokens
+          .where((t) => t.peerDeviceId != peerDeviceId)
+          .toList(growable: true)
+        ..add(
+          _IssuedTokenRecord(
+            peerDeviceId: peerDeviceId,
+            displayName: displayName,
+            token: token,
+            expiresAtUtc: expiresAtUtc,
+            previousToken: previousToken,
+            previousTokenExpiresAtUtc: previousTokenExpiresAtUtc,
+          ),
+        );
+      await _save(
+        _PeerStoreState(
+          peers: state.peers,
+          issuedTokens: updatedTokens,
         ),
       );
-    await _save(
-      _PeerStoreState(
-        peers: state.peers,
-        issuedTokens: updatedTokens,
-      ),
-    );
+    });
+  }
+
+  Future<IssuedTokenLookup?> lookupIssuedToken({
+    required String peerDeviceId,
+    required String token,
+    required int nowUtcMs,
+  }) {
+    return _synchronized(() async {
+      final state = await _load();
+      for (final entry in state.issuedTokens) {
+        if (entry.peerDeviceId != peerDeviceId) continue;
+        if (entry.token == token && nowUtcMs <= entry.expiresAtUtc) {
+          return IssuedTokenLookup(
+            peerDeviceId: entry.peerDeviceId,
+            displayName: entry.displayName,
+            activeToken: entry.token,
+            activeExpiresAtUtc: entry.expiresAtUtc,
+            matchedPreviousToken: false,
+          );
+        }
+        if (entry.previousToken == token &&
+            entry.previousTokenExpiresAtUtc != null &&
+            nowUtcMs <= entry.previousTokenExpiresAtUtc!) {
+          return IssuedTokenLookup(
+            peerDeviceId: entry.peerDeviceId,
+            displayName: entry.displayName,
+            activeToken: entry.token,
+            activeExpiresAtUtc: entry.expiresAtUtc,
+            matchedPreviousToken: true,
+          );
+        }
+      }
+      return null;
+    });
   }
 
   Future<bool> verifyIssuedToken({
@@ -132,43 +275,82 @@ class SyncPeerStore {
     required String token,
     required int nowUtcMs,
   }) async {
-    final state = await _load();
-    for (final entry in state.issuedTokens) {
-      if (entry.peerDeviceId == peerDeviceId &&
-          entry.token == token &&
-          nowUtcMs <= entry.expiresAtUtc) {
-        return true;
+    final lookup = await lookupIssuedToken(
+      peerDeviceId: peerDeviceId,
+      token: token,
+      nowUtcMs: nowUtcMs,
+    );
+    return lookup != null;
+  }
+
+  Future<void> confirmIssuedToken({
+    required String peerDeviceId,
+    required String token,
+  }) {
+    return _synchronized(() async {
+      final state = await _load();
+      var changed = false;
+      final updatedTokens = state.issuedTokens.map((entry) {
+        if (entry.peerDeviceId == peerDeviceId &&
+            entry.token == token &&
+            entry.previousToken != null) {
+          changed = true;
+          return _IssuedTokenRecord(
+            peerDeviceId: entry.peerDeviceId,
+            displayName: entry.displayName,
+            token: entry.token,
+            expiresAtUtc: entry.expiresAtUtc,
+          );
+        }
+        return entry;
+      }).toList(growable: false);
+
+      if (changed) {
+        await _save(
+          _PeerStoreState(
+            peers: state.peers,
+            issuedTokens: updatedTokens,
+          ),
+        );
       }
-    }
-    return false;
+    });
   }
 
   Future<String?> findPeerByIssuedToken({
     required String token,
     required int nowUtcMs,
-  }) async {
-    final state = await _load();
-    for (final entry in state.issuedTokens) {
-      if (entry.token == token && nowUtcMs <= entry.expiresAtUtc) {
-        return entry.peerDeviceId;
+  }) {
+    return _synchronized(() async {
+      final state = await _load();
+      for (final entry in state.issuedTokens) {
+        if (entry.token == token && nowUtcMs <= entry.expiresAtUtc) {
+          return entry.peerDeviceId;
+        }
+        if (entry.previousToken == token &&
+            entry.previousTokenExpiresAtUtc != null &&
+            nowUtcMs <= entry.previousTokenExpiresAtUtc!) {
+          return entry.peerDeviceId;
+        }
       }
-    }
-    return null;
+      return null;
+    });
   }
 
-  Future<String?> findPeerDisplayName(String peerDeviceId) async {
-    final state = await _load();
-    for (final entry in state.issuedTokens) {
-      if (entry.peerDeviceId == peerDeviceId) {
-        return entry.displayName;
+  Future<String?> findPeerDisplayName(String peerDeviceId) {
+    return _synchronized(() async {
+      final state = await _load();
+      for (final entry in state.issuedTokens) {
+        if (entry.peerDeviceId == peerDeviceId) {
+          return entry.displayName;
+        }
       }
-    }
-    for (final peer in state.peers) {
-      if (peer.peerDeviceId == peerDeviceId) {
-        return peer.displayName;
+      for (final peer in state.peers) {
+        if (peer.peerDeviceId == peerDeviceId) {
+          return peer.displayName;
+        }
       }
-    }
-    return null;
+      return null;
+    });
   }
 
   Future<_PeerStoreState> _load() async {

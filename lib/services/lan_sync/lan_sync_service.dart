@@ -60,6 +60,9 @@ class LanSyncService {
   final LanSyncServer _server;
   final LanSyncClient _client;
   StreamSubscription<LanSyncSummary>? _hostSyncSubscription;
+  Future<void>? _clientSyncQueue;
+  String? _activePeerSyncId;
+  Future<LanSyncSummary>? _activePeerSyncFuture;
 
   Stream<LanSyncSummary> get onHostSyncCompleted => _server.onSyncCompleted;
 
@@ -84,6 +87,15 @@ class LanSyncService {
     );
   }
 
+  Future<LanSyncHostSession> ensureHostRunning({int? port, int? preferredPort}) {
+    return _server.ensureHostRunning(
+      bindAddress: hostBindAddress,
+      port: port,
+      preferredPort: preferredPort ?? hostPreferredPort,
+      advertisedHost: hostAdvertisedIp,
+    );
+  }
+
   LanSyncHostSession? regeneratePairCode() => _server.regeneratePairCode();
 
   Future<void> stopHost() => _server.stop();
@@ -92,37 +104,82 @@ class LanSyncService {
     required String host,
     required int port,
     required String pairCode,
-  }) async {
-    final summary = await _client.syncWithPairCode(
-      host: host,
-      port: port,
-      pairCode: pairCode,
+  }) {
+    return _enqueueClientSync(
+      () => _client.syncWithPairCode(
+        host: host,
+        port: port,
+        pairCode: pairCode,
+      ),
     );
-    if (summary.receivedCount > 0) {
-      _onDataMutated?.call();
-    }
-    return summary;
   }
 
-  Future<LanSyncSummary> syncWithQrPayload(String rawQr) async {
+  Future<LanSyncSummary> syncWithQrPayload(String rawQr) {
     final parsed = LanSyncQrPayload.parse(rawQr);
-    final summary = await _client.syncWithPairCode(
-      host: parsed.host,
-      port: parsed.port,
-      pairCode: parsed.pairCode,
+    return _enqueueClientSync(
+      () => _client.syncWithPairCode(
+        host: parsed.host,
+        port: parsed.port,
+        pairCode: parsed.pairCode,
+      ),
     );
-    if (summary.receivedCount > 0) {
-      _onDataMutated?.call();
-    }
-    return summary;
   }
 
-  Future<LanSyncSummary> syncWithPeer(SyncPeerRecord peer) async {
-    final summary = await _client.syncWithPeer(peer);
-    if (summary.receivedCount > 0) {
-      _onDataMutated?.call();
+  Future<LanSyncSummary> syncWithPeer(SyncPeerRecord peer) {
+    return _enqueueClientSync(
+      () => _client.syncWithPeer(peer),
+      coalescePeerDeviceId: peer.peerDeviceId,
+    );
+  }
+
+  Future<LanSyncSummary> _enqueueClientSync(
+    Future<LanSyncSummary> Function() action, {
+    String? coalescePeerDeviceId,
+  }) {
+    if (coalescePeerDeviceId != null &&
+        _activePeerSyncId == coalescePeerDeviceId &&
+        _activePeerSyncFuture != null) {
+      return _activePeerSyncFuture!;
     }
-    return summary;
+
+    final previous = _clientSyncQueue;
+    final queueDone = Completer<void>();
+    _clientSyncQueue = queueDone.future;
+
+    late final Future<LanSyncSummary> managedFuture;
+    Future<LanSyncSummary> run() async {
+      try {
+        if (previous != null) {
+          await previous;
+        }
+        final summary = await action();
+        if (summary.receivedCount > 0) {
+          _onDataMutated?.call();
+        }
+        return summary;
+      } finally {
+        if (coalescePeerDeviceId != null &&
+            identical(_activePeerSyncFuture, managedFuture)) {
+          _activePeerSyncId = null;
+          _activePeerSyncFuture = null;
+        }
+        if (identical(_clientSyncQueue, queueDone.future)) {
+          _clientSyncQueue = null;
+        }
+        if (!queueDone.isCompleted) {
+          queueDone.complete();
+        }
+      }
+    }
+
+    managedFuture = run();
+
+    if (coalescePeerDeviceId != null) {
+      _activePeerSyncId = coalescePeerDeviceId;
+      _activePeerSyncFuture = managedFuture;
+    }
+
+    return managedFuture;
   }
 
   Future<void> dispose() async {

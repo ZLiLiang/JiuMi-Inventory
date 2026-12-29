@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_network_utils.dart';
 
 void main() {
   group('UdpLanDiscoveryTransport', () {
@@ -138,6 +139,181 @@ void main() {
         ),
       );
       expect(responseForPrivate, isNotNull);
+    });
+
+    test('computes RFC1918 /24 subnet-directed broadcast targets alongside limited broadcast',
+        () {
+      final targets = buildLocalLanBroadcastTargets([
+        InternetAddress('192.168.1.23'),
+        InternetAddress('192.168.1.99'),
+        InternetAddress('10.0.5.42'),
+        InternetAddress('172.16.8.9'),
+        InternetAddress('127.0.0.1'),
+        InternetAddress('8.8.8.8'),
+      ]);
+
+      expect(
+        targets.map((a) => a.address).toList(),
+        [
+          '192.168.1.255',
+          '10.0.5.255',
+          '172.16.8.255',
+          '255.255.255.255',
+        ],
+      );
+    });
+
+    test('retransmits probe packets within timeout window and succeeds after initial packet loss',
+        () async {
+      final responderSocket = await RawDatagramSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(responderSocket.close);
+
+      var receivedProbes = 0;
+      const hostInfo = LanDiscoveryHostInfo(
+        deviceId: 'host-retry-001',
+        deviceName: 'Windows-Retry',
+        port: 45890,
+        protocolVersion: LanSyncProtocol.protocolVersion,
+      );
+
+      final sub = responderSocket.listen((event) {
+        if (event != RawSocketEvent.read) return;
+        final datagram = responderSocket.receive();
+        if (datagram == null) return;
+        receivedProbes++;
+        // Drop the first probe to simulate Wi-Fi UDP packet loss.
+        if (receivedProbes == 1) return;
+        final reply = UdpLanDiscoveryTransport.buildResponseForProbe(
+          senderAddress: datagram.address,
+          data: datagram.data,
+          hostInfo: hostInfo,
+        );
+        if (reply != null) {
+          responderSocket.send(reply, datagram.address, datagram.port);
+        }
+      });
+      addTearDown(sub.cancel);
+
+      final clientTransport = UdpLanDiscoveryTransport(
+        discoveryPort: responderSocket.port,
+        bindAddress: InternetAddress.loopbackIPv4,
+        broadcastAddress: InternetAddress.loopbackIPv4,
+        probeAttempts: 3,
+      );
+
+      final found = await clientTransport.discoverPeer(
+        targetDeviceId: 'host-retry-001',
+        timeout: const Duration(milliseconds: 600),
+      );
+
+      expect(found, isNotNull);
+      expect(found!.deviceId, 'host-retry-001');
+      expect(found.port, 45890);
+      expect(receivedProbes, greaterThanOrEqualTo(2));
+    });
+
+    test('fans out probes across multiple resolved broadcast targets and ignores non-private targets',
+        () async {
+      final probe = await RawDatagramSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final testUdpPort = probe.port;
+      probe.close();
+
+      final hostTransport = UdpLanDiscoveryTransport(
+        discoveryPort: testUdpPort,
+        bindAddress: InternetAddress.loopbackIPv4,
+        broadcastAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(hostTransport.stopResponder);
+
+      await hostTransport.startResponder(
+        hostInfo: const LanDiscoveryHostInfo(
+          deviceId: 'host-multi-001',
+          deviceName: 'Windows-Multi',
+          port: 45890,
+          protocolVersion: LanSyncProtocol.protocolVersion,
+        ),
+      );
+
+      final clientTransport = UdpLanDiscoveryTransport(
+        discoveryPort: testUdpPort,
+        bindAddress: InternetAddress.loopbackIPv4,
+        broadcastTargetsResolver: () async => [
+          // Public address must be filtered out; loopback must still receive probe.
+          InternetAddress('8.8.8.8'),
+          InternetAddress.loopbackIPv4,
+        ],
+      );
+
+      final found = await clientTransport.discoverPeer(
+        targetDeviceId: 'host-multi-001',
+        timeout: const Duration(milliseconds: 600),
+      );
+      expect(found, isNotNull);
+      expect(found!.deviceId, 'host-multi-001');
+    });
+
+    test('clears responder state when underlying UDP socket closes and allows transparent restart',
+        () async {
+      final probe = await RawDatagramSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final testUdpPort = probe.port;
+      probe.close();
+
+      RawDatagramSocket? lastBoundSocket;
+      final hostTransport = UdpLanDiscoveryTransport(
+        discoveryPort: testUdpPort,
+        bindAddress: InternetAddress.loopbackIPv4,
+        broadcastAddress: InternetAddress.loopbackIPv4,
+        responderSocketBinder: (address, port) async {
+          final socket = await RawDatagramSocket.bind(
+            address,
+            port,
+            reuseAddress: true,
+          );
+          lastBoundSocket = socket;
+          return socket;
+        },
+      );
+      final clientTransport = UdpLanDiscoveryTransport(
+        discoveryPort: testUdpPort,
+        bindAddress: InternetAddress.loopbackIPv4,
+        broadcastAddress: InternetAddress.loopbackIPv4,
+      );
+      addTearDown(hostTransport.stopResponder);
+
+      const hostInfo = LanDiscoveryHostInfo(
+        deviceId: 'host-recover-001',
+        deviceName: 'Windows-Recover',
+        port: 45890,
+        protocolVersion: LanSyncProtocol.protocolVersion,
+      );
+
+      await hostTransport.startResponder(hostInfo: hostInfo);
+      expect(hostTransport.isResponderRunning, isTrue);
+
+      // Simulate OS closing the UDP socket after sleep/network reset.
+      lastBoundSocket!.close();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(hostTransport.isResponderRunning, isFalse);
+
+      // Transparent restart rebinds and answers probes again.
+      await hostTransport.startResponder(hostInfo: hostInfo);
+      expect(hostTransport.isResponderRunning, isTrue);
+
+      final found = await clientTransport.discoverPeer(
+        targetDeviceId: 'host-recover-001',
+        timeout: const Duration(milliseconds: 600),
+      );
+      expect(found, isNotNull);
+      expect(found!.deviceId, 'host-recover-001');
     });
   });
 }

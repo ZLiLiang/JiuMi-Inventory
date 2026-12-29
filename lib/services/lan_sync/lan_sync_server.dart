@@ -72,6 +72,7 @@ class LanSyncServer {
   LanSyncHostSession? _session;
   String? _activePairCode;
   Future<LanSyncHostSession>? _startingFuture;
+  Future<LanSyncHostSession>? _ensuringFuture;
   bool _disposed = false;
 
   Stream<LanSyncSummary> get onSyncCompleted => _syncCompletedController.stream;
@@ -115,11 +116,120 @@ class LanSyncServer {
     }
   }
 
+  /// Verifies that the HTTP server and UDP discovery responder are alive and
+  /// bound to the current local LAN IPv4 address. Starts the host if it is not
+  /// running, restarts the UDP responder if it died, or refreshes the host
+  /// session when the local LAN IP changed (e.g., after sleep or Wi-Fi switch).
+  Future<LanSyncHostSession> ensureHostRunning({
+    InternetAddress? bindAddress,
+    int? port,
+    int? preferredPort,
+    String? advertisedHost,
+  }) async {
+    if (_disposed) {
+      throw StateError('LanSyncServer has been disposed');
+    }
+    if (_ensuringFuture != null) {
+      return _ensuringFuture!;
+    }
+    if (_startingFuture != null) {
+      return _startingFuture!;
+    }
+
+    final future = _ensureHostRunningInternal(
+      bindAddress: bindAddress,
+      port: port,
+      preferredPort: preferredPort,
+      advertisedHost: advertisedHost,
+    );
+    _ensuringFuture = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_ensuringFuture, future)) {
+        _ensuringFuture = null;
+      }
+    }
+  }
+
+  Future<LanSyncHostSession> _ensureHostRunningInternal({
+    InternetAddress? bindAddress,
+    int? port,
+    int? preferredPort,
+    String? advertisedHost,
+  }) async {
+    if (_httpServer == null || _session == null) {
+      return start(
+        bindAddress: bindAddress,
+        port: port,
+        preferredPort: preferredPort,
+        advertisedHost: advertisedHost,
+      );
+    }
+
+    final resolvedIp = advertisedHost ?? await _localIpResolver();
+    if (_disposed) {
+      throw StateError('LanSyncServer has been disposed');
+    }
+
+    final currentSession = _session;
+    final currentServer = _httpServer;
+    if (currentSession == null || currentServer == null) {
+      return start(
+        bindAddress: bindAddress,
+        port: port,
+        preferredPort: preferredPort,
+        advertisedHost: resolvedIp ?? advertisedHost,
+      );
+    }
+
+    if (resolvedIp == null || resolvedIp.trim().isEmpty) {
+      return currentSession;
+    }
+
+    final ipChanged = resolvedIp.trim() != currentSession.host;
+    final responderDown =
+        discoveryTransport != null && !discoveryTransport!.isResponderRunning;
+
+    if (ipChanged) {
+      final preservedCode = _activePairCode;
+      _httpServer = null;
+      _session = null;
+      await discoveryTransport?.stopResponder();
+      await currentServer.close(force: true);
+      if (_disposed) {
+        throw StateError('LanSyncServer has been disposed');
+      }
+      return _startInternal(
+        bindAddress: bindAddress,
+        port: port,
+        preferredPort: preferredPort,
+        advertisedHost: resolvedIp.trim(),
+        preservedPairCode: preservedCode,
+      );
+    }
+
+    if (responderDown) {
+      await _startDiscoveryResponderSafe(
+        LanDiscoveryHostInfo(
+          deviceId: deviceId,
+          deviceName: deviceName,
+          host: currentSession.host,
+          port: currentSession.port,
+          protocolVersion: LanSyncProtocol.protocolVersion,
+        ),
+      );
+    }
+
+    return currentSession;
+  }
+
   Future<LanSyncHostSession> _startInternal({
     InternetAddress? bindAddress,
     int? port,
     int? preferredPort,
     String? advertisedHost,
+    String? preservedPairCode,
   }) async {
     final hostIp = advertisedHost ?? await _localIpResolver();
     if (_disposed) {
@@ -152,7 +262,7 @@ class LanSyncServer {
       throw StateError('LanSyncServer has been disposed');
     }
 
-    _activePairCode = _generatePairCode();
+    _activePairCode = preservedPairCode ?? _generatePairCode();
     _httpServer = server;
 
     final qrPayload = LanSyncQrPayload(
@@ -309,31 +419,49 @@ class LanSyncServer {
       return _jsonResponse(HttpStatus.badRequest, {'error': 'invalid_peer'});
     }
 
+    final trimmedPeerId = peerDeviceId.trim();
+    final trimmedPeerName = peerName.trim();
     final now = _clock.nowUtcEpochMs();
-    var authorized = false;
+    final expiresAtUtc = now + LanSyncProtocol.defaultTokenTtl.inMilliseconds;
+    String? issuedToken;
 
     if (pairCode is String && pairCode.trim().isNotEmpty) {
-      authorized =
-          _activePairCode != null && pairCode.trim() == _activePairCode;
+      if (_activePairCode != null && pairCode.trim() == _activePairCode) {
+        issuedToken = '${_uuid.v4()}-${_uuid.v4()}';
+      }
     } else if (pairToken is String && pairToken.trim().isNotEmpty) {
-      authorized = await peerStore.verifyIssuedToken(
-        peerDeviceId: peerDeviceId.trim(),
+      final lookup = await peerStore.lookupIssuedToken(
+        peerDeviceId: trimmedPeerId,
         token: pairToken.trim(),
         nowUtcMs: now,
       );
+      if (lookup != null) {
+        if (lookup.matchedPreviousToken) {
+          // Client missed the rotated handshake response; re-deliver the active token
+          // while preserving the grace token until /sync/exchange confirms it.
+          issuedToken = lookup.activeToken;
+        } else {
+          final remainingMs = lookup.activeExpiresAtUtc - now;
+          if (remainingMs > LanSyncProtocol.tokenRenewalThreshold.inMilliseconds) {
+            issuedToken = lookup.activeToken;
+          } else {
+            issuedToken = '${_uuid.v4()}-${_uuid.v4()}';
+          }
+        }
+      }
     }
 
-    if (!authorized) {
+    if (issuedToken == null) {
       return _jsonResponse(HttpStatus.unauthorized, {'error': 'unauthorized'});
     }
 
-    final issuedToken = '${_uuid.v4()}-${_uuid.v4()}';
-    final expiresAtUtc = now + LanSyncProtocol.defaultTokenTtl.inMilliseconds;
     await peerStore.saveIssuedToken(
-      peerDeviceId: peerDeviceId.trim(),
-      displayName: peerName.trim(),
+      peerDeviceId: trimmedPeerId,
+      displayName: trimmedPeerName,
       token: issuedToken,
       expiresAtUtc: expiresAtUtc,
+      nowUtcMs: now,
+      retainPreviousAsGrace: true,
     );
 
     return _jsonResponse(HttpStatus.ok, {
@@ -388,6 +516,10 @@ class LanSyncServer {
 
     final mergeResult = await _mergeEngine.mergeIncoming(incoming);
     final mergedSnapshot = await _mergeEngine.exportSnapshot();
+    await peerStore.confirmIssuedToken(
+      peerDeviceId: peerDeviceId,
+      token: token,
+    );
 
     final deltaPayload = _buildPeerDeltaPayload(
       mergedSnapshot: mergedSnapshot,

@@ -214,7 +214,12 @@ void main() {
 
     await tester.runAsync(() async {
       await tester.tap(find.byKey(const Key('lan_sync_start_manual_button')));
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+      final deadline = DateTime.now().add(const Duration(seconds: 4));
+      while (find.byType(LanSyncPage).evaluate().isNotEmpty &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await tester.pump();
+      }
     });
     await tester.pumpAndSettle();
 
@@ -668,5 +673,205 @@ void main() {
     expect(offlineSyncService.isHosting, isFalse);
     expect(find.byKey(const Key('lan_sync_start_host_button')), findsOneWidget);
     expect(find.byType(DialogErrorBanner), findsOneWidget);
+  });
+
+  testWidgets(
+      'Windows app automatically recovers background LAN Sync host on lifecycle resume after offline launch',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var online = false;
+    final recoveringSyncService = LanSyncService(
+      db: dbHost,
+      deviceId: 'host-device-1',
+      deviceName: 'Windows-唤醒恢复',
+      peerStore: SyncPeerStore(
+        filePath: '/mem/resume_recover_sync_peers.json',
+        platformIO: _MemoryPlatformIO(),
+      ),
+      clock: clockHost,
+      hostBindAddress: InternetAddress.loopbackIPv4,
+      hostPreferredPort: 0,
+      localIpResolver: () async => online ? '127.0.0.1' : null,
+    );
+    addTearDown(recoveringSyncService.dispose);
+
+    await tester.pumpWidget(
+      JiuMiInventoryApp(
+        targetPlatformOverride: TargetPlatform.windows,
+        sessionFuture: Future.value(
+          AppSession(
+            database: dbHost,
+            storageMode: StorageMode.windowsInstalled,
+            deviceId: 'host-device-1',
+            clock: clockHost,
+            lanSyncService: recoveringSyncService,
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(recoveringSyncService.isHosting, isFalse);
+
+    // Network comes back online and desktop app resumes from sleep/background.
+    online = true;
+    await tester.runAsync(() async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final deadline = DateTime.now().add(const Duration(seconds: 4));
+      while (!recoveringSyncService.isHosting &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await tester.pump();
+      }
+    });
+    await tester.pump();
+
+    expect(recoveringSyncService.isHosting, isTrue);
+    expect(recoveringSyncService.currentHostSession?.host, '127.0.0.1');
+  });
+
+  testWidgets(
+      'Windows LanSyncPage refreshes displayed host IP and QR when local IP changed before opening',
+      (tester) async {
+    var currentIp = '127.0.0.1';
+    final ipChangingService = LanSyncService(
+      db: dbHost,
+      deviceId: 'host-device-1',
+      deviceName: 'Windows-切网刷新',
+      peerStore: SyncPeerStore(
+        filePath: '/mem/ip_change_sync_peers.json',
+        platformIO: _MemoryPlatformIO(),
+      ),
+      clock: clockHost,
+      hostBindAddress: InternetAddress.loopbackIPv4,
+      hostPreferredPort: 0,
+      localIpResolver: () async => currentIp,
+    );
+    addTearDown(ipChangingService.dispose);
+
+    await tester.runAsync(() => ipChangingService.startHost());
+    expect(ipChangingService.currentHostSession?.host, '127.0.0.1');
+
+    // Simulate DHCP / Wi-Fi reconnect changing the local IPv4 address.
+    currentIp = '127.0.0.2';
+
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        _wrapWithApp(
+          LanSyncPage(
+            lanSyncService: ipChangingService,
+            enableQrScanner: false,
+            defaultToHostTab: true,
+            stopHostOnDispose: false,
+          ),
+        ),
+      );
+      final deadline = DateTime.now().add(const Duration(seconds: 4));
+      while (ipChangingService.currentHostSession?.host != '127.0.0.2' &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+
+    expect(ipChangingService.currentHostSession?.host, '127.0.0.2');
+    expect(find.text('127.0.0.2'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Mobile silent auto-sync on resume and overlapping manual sync coordinate cleanly without token desync',
+      (tester) async {
+    await inventoryHost.registerStock(
+      warehouseId: WarehouseIds.warehouseA,
+      itemCode: 'COORD-1',
+      color: '藏青',
+      size: 'M',
+      quantity: 9,
+    );
+
+    final session = await tester.runAsync(() => hostSyncService.startHost());
+    // Pair once so client remembers host.
+    await tester.runAsync(
+      () => clientSyncService.syncWithPairCode(
+        host: session!.host,
+        port: session.port,
+        pairCode: session.pairCode,
+      ),
+    );
+
+    // Add a new item on host after pairing.
+    clockHost.advance(const Duration(minutes: 2));
+    await inventoryHost.registerStock(
+      warehouseId: WarehouseIds.warehouseA,
+      itemCode: 'COORD-2',
+      color: '卡其',
+      size: 'L',
+      quantity: 5,
+    );
+
+    await tester.pumpWidget(
+      _wrapWithApp(
+        MobileInventoryScreen(
+          inventoryService: inventoryClient,
+          storageMode: StorageMode.androidPrivate,
+          deviceId: 'client-device-2',
+          clock: clockClient,
+          lanSyncService: clientSyncService,
+        ),
+      ),
+    );
+    await tester.runAsync(() async {
+      final deadline = DateTime.now().add(const Duration(seconds: 4));
+      while (find.text('COORD-2').evaluate().isEmpty &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('COORD-2'), findsOneWidget);
+
+    // Add another item on host, trigger lifecycle resume silent auto-sync AND
+    // immediately invoke syncWithPeer concurrently to simulate overlapping triggers.
+    clockHost.advance(const Duration(minutes: 2));
+    clockClient.advance(const Duration(seconds: 10));
+    await inventoryHost.registerStock(
+      warehouseId: WarehouseIds.warehouseA,
+      itemCode: 'COORD-3',
+      color: '米白',
+      size: 'S',
+      quantity: 3,
+    );
+    final peer =
+        (await tester.runAsync(() => clientSyncService.listRememberedPeers()))!
+            .single;
+
+    await tester.runAsync(() async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final manualSummary = await clientSyncService.syncWithPeer(peer);
+      expect(manualSummary.peerDeviceId, 'host-device-1');
+      final deadline = DateTime.now().add(const Duration(seconds: 4));
+      while (find.text('COORD-3').evaluate().isEmpty &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.text('COORD-3'), findsOneWidget);
+    // Pairing remains intact for follow-up syncs without 401.
+    final followUp = await tester.runAsync(
+      () => clientSyncService.syncWithPeer(peer),
+    );
+    expect(followUp!.sentCount, 0);
+    expect(followUp.receivedCount, 0);
   });
 }
