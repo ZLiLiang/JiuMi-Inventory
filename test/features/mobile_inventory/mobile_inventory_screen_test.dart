@@ -7,10 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/core/theme/app_theme.dart';
+import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
+import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
+import 'package:jiumi_inventory/features/mobile_inventory/widgets/mobile_style_card.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_event_client.dart';
@@ -101,6 +104,7 @@ Future<void> _pumpManageFrames(WidgetTester tester) async {
 Future<void> _drainRealAsync(
   WidgetTester tester, {
   Duration duration = const Duration(milliseconds: 300),
+  bool settle = true,
 }) async {
   final deadline = DateTime.now().add(duration);
   while (DateTime.now().isBefore(deadline)) {
@@ -109,7 +113,9 @@ Future<void> _drainRealAsync(
     );
     await tester.pump();
   }
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  }
 }
 
 Future<void> _waitForFinder(
@@ -3413,6 +3419,627 @@ void main() {
         });
         await _drainRealAsync(tester, duration: const Duration(milliseconds: 150));
         expect(activeClientPeers, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'legacy host returning 404 on GET /sync/events degrades silently without error toast while resume and manual sync keep working (#119)',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 20, 12, 0, 0));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 20, 12, 0, 0));
+
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-legacy-404',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-legacy-404',
+          deviceName: 'Legacy-Windows',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/legacy_404_host.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        var sseAttempts = 0;
+        final clientSync = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/legacy_404_client.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+          eventStreamOpener: (_) {
+            sseAttempts++;
+            return Stream<LanSyncSseEvent>.error(
+              const LanSyncSseHttpException(HttpStatus.notFound),
+            );
+          },
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync.dispose);
+
+        final inventoryHost = InventoryService(
+          db: dbHost,
+          deviceId: 'host-legacy-404',
+          clock: clockHost,
+        );
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync,
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+
+        // 404 was received once, no error SnackBar shown, no SSE retry loop.
+        expect(sseAttempts, 1);
+        expect(find.byType(SnackBar), findsNothing);
+
+        // Windows adds stock -> app resume auto-sync still pulls it.
+        clockHost.advance(const Duration(seconds: 10));
+        clockClient.advance(const Duration(seconds: 10));
+        await tester.runAsync(
+          () => inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'LEGACY-RESUME-1',
+            color: '黑色',
+            size: 'M',
+            quantity: 3,
+          ),
+        );
+        _simulateAppResume(tester);
+        await _waitForFinder(tester, find.text('LEGACY-RESUME-1'));
+        expect(sseAttempts, 1);
+
+        // Windows adds another style -> manual one-tap sync still pulls it.
+        clockHost.advance(const Duration(seconds: 10));
+        clockClient.advance(const Duration(seconds: 10));
+        await tester.runAsync(
+          () => inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'LEGACY-MANUAL-2',
+            color: '白色',
+            size: 'L',
+            quantity: 5,
+          ),
+        );
+        await tester.tap(find.byKey(const Key('mobile_lan_sync_button')));
+        await tester.pump();
+        await _waitForFinder(tester, find.text('LEGACY-MANUAL-2'));
+        expect(sseAttempts, 1);
+      },
+    );
+  });
+
+  group('MobileInventoryScreen foreground SSE active-edit safety (#120)', () {
+    HttpOverrides? previousHttpOverrides;
+
+    setUp(() {
+      previousHttpOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+    });
+
+    tearDown(() {
+      HttpOverrides.global = previousHttpOverrides;
+    });
+
+    Future<
+        ({
+          FakeClock clockHost,
+          FakeClock clockClient,
+          InventoryService inventoryHost,
+          InventoryService inventoryClient,
+          LanSyncService hostSync,
+          LanSyncService clientSync,
+        })> startPairedSseEnvironment(
+      WidgetTester tester,
+      String tag,
+    ) async {
+      final clockHost = FakeClock(DateTime.utc(2026, 12, 15, 10));
+      final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+      final dbHost = createInMemoryTestDatabase(
+        deviceId: 'host-safety-$tag',
+        clock: clockHost,
+      );
+      final dbClient = createInMemoryTestDatabase(
+        deviceId: kTestDeviceId,
+        clock: clockClient,
+      );
+      addTearDown(dbHost.close);
+      addTearDown(dbClient.close);
+      await dbHost.listWarehouses();
+      await dbClient.listWarehouses();
+
+      final hostSync = LanSyncService(
+        db: dbHost,
+        deviceId: 'host-safety-$tag',
+        deviceName: 'Windows-PC',
+        peerStore: SyncPeerStore(
+          filePath: '/mem/safety_${tag}_host_peers.json',
+          platformIO: InMemoryPeerIO(),
+        ),
+        clock: clockHost,
+        hostBindAddress: InternetAddress.loopbackIPv4,
+        hostAdvertisedIp: '127.0.0.1',
+        hostPreferredPort: 0,
+        discoveryTransport: NoopDiscoveryTransport(),
+        sseDebounce: const Duration(milliseconds: 50),
+        sseMaxWait: const Duration(milliseconds: 120),
+      );
+      final clientSync = LanSyncService(
+        db: dbClient,
+        deviceId: kTestDeviceId,
+        deviceName: 'Android-Phone',
+        peerStore: SyncPeerStore(
+          filePath: '/mem/safety_${tag}_client_peers.json',
+          platformIO: InMemoryPeerIO(),
+        ),
+        clock: clockClient,
+        discoveryTransport: NoopDiscoveryTransport(),
+      );
+      addTearDown(hostSync.dispose);
+      addTearDown(clientSync.dispose);
+
+      final inventoryHost = InventoryService(
+        db: dbHost,
+        deviceId: 'host-safety-$tag',
+        clock: clockHost,
+        onDataMutated: hostSync.notifyLocalDataChanged,
+      );
+      final inventoryClient = InventoryService(
+        db: dbClient,
+        deviceId: kTestDeviceId,
+        clock: clockClient,
+      );
+
+      final session = await tester.runAsync(() => hostSync.startHost());
+      await tester.runAsync(
+        () => clientSync.syncWithPairCode(
+          host: session!.host,
+          port: session.port,
+          pairCode: session.pairCode,
+        ),
+      );
+
+      return (
+        clockHost: clockHost,
+        clockClient: clockClient,
+        inventoryHost: inventoryHost,
+        inventoryClient: inventoryClient,
+        hostSync: hostSync,
+        clientSync: clientSync,
+      );
+    }
+
+    testWidgets(
+      'MobileStyleCard preserves focused inline SKU quantity draft text when parent rebuilds with updated On-Hand Quantity',
+      (tester) async {
+        const now = 1700000000000;
+        const style = Style(
+          id: 'style-1',
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'SAFE-100',
+          itemCodeNorm: 'safe-100',
+          sortOrder: 1,
+          createdAt: now,
+          updatedAt: now,
+          updatedByDeviceId: kTestDeviceId,
+        );
+        const sku = SkusData(
+          id: 'sku-1',
+          styleId: 'style-1',
+          color: '黑色',
+          colorNorm: '黑色',
+          size: 'M',
+          sizeNorm: 'm',
+          createdAt: now,
+          updatedAt: now,
+          updatedByDeviceId: kTestDeviceId,
+        );
+
+        Widget buildCard(int onHandQuantity) {
+          return MaterialApp(
+            locale: const Locale('zh'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: MobileStyleCard(
+                detail: StyleDetail(
+                  style: style,
+                  skus: [
+                    SkuWithQuantity(sku: sku, onHandQuantity: onHandQuantity),
+                  ],
+                  totalQuantity: onHandQuantity,
+                ),
+              ),
+            ),
+          );
+        }
+
+        await tester.pumpWidget(buildCard(10));
+        await tester.pumpAndSettle();
+
+        final qtyFinder = find.byKey(const Key('mobile_sku_qty_input_sku-1'));
+        await tester.tap(qtyFinder);
+        await tester.pump();
+        await tester.enterText(qtyFinder, '42');
+        await tester.pump();
+
+        expect(
+          tester.widget<TextField>(qtyFinder).controller?.text,
+          '42',
+        );
+
+        // External refresh arrives with a different onHandQuantity (25) while focused.
+        await tester.pumpWidget(buildCard(25));
+        await tester.pump();
+
+        // Focused draft text must NOT be overwritten!
+        expect(
+          tester.widget<TextField>(qtyFinder).controller?.text,
+          '42',
+        );
+      },
+    );
+
+    testWidgets(
+      'defers SSE auto-sync while inline SKU quantity field is focused, preserves draft text, and flushes sync after blur commit',
+      (tester) async {
+        final env = await startPairedSseEnvironment(tester, 'inline_focus');
+
+        final seeded = await tester.runAsync(
+          () => env.inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'EDIT-100',
+            color: '黑色',
+            size: 'M',
+            quantity: 10,
+          ),
+        );
+
+        await _pumpMobileScreen(
+          tester,
+          service: env.inventoryClient,
+          clock: env.clockClient,
+          lanSyncService: env.clientSync,
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+        expect(env.hostSync.activeHostSseClientCount, 1);
+
+        // Focus inline quantity input and type uncommitted draft '42'.
+        final qtyFinder = find.byKey(
+          Key('mobile_sku_qty_input_${seeded!.skuId}'),
+        );
+        await tester.tap(qtyFinder);
+        await tester.pump();
+        await tester.enterText(qtyFinder, '42');
+        await tester.pump();
+        expect(tester.widget<TextField>(qtyFinder).controller?.text, '42');
+
+        // Windows adds a new Style while inline quantity field is focused.
+        env.clockHost.advance(const Duration(seconds: 10));
+        await tester.runAsync(
+          () => env.inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'DEFERRED-INLINE-200',
+            color: '白色',
+            size: 'L',
+            quantity: 8,
+          ),
+        );
+
+        // Give SSE ample time to deliver; sync must stay deferred while focused.
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 300));
+        expect(find.text('DEFERRED-INLINE-200'), findsNothing);
+        expect(tester.widget<TextField>(qtyFinder).controller?.text, '42');
+
+        // Blur the field -> commits '42' locally and automatically flushes deferred SSE sync.
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump();
+
+        await _waitForFinder(tester, find.text('DEFERRED-INLINE-200'));
+        expect(find.text('DEFERRED-INLINE-200'), findsOneWidget);
+        expect(tester.widget<TextField>(qtyFinder).controller?.text, '42');
+
+        // Verify local edit '42' was committed before/with the flushed sync and reached Windows.
+        final hostStyles = await env.inventoryHost.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        final syncedStyle = hostStyles.firstWhere(
+          (d) => d.style.itemCode == 'EDIT-100',
+        );
+        expect(syncedStyle.totalQuantity, 42);
+      },
+    );
+
+    testWidgets(
+      'defers SSE auto-sync while in manage mode and flushes sync automatically after exiting manage mode',
+      (tester) async {
+        final env = await startPairedSseEnvironment(tester, 'manage_mode');
+
+        await tester.runAsync(
+          () => env.inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'MANAGE-100',
+            color: '黑色',
+            size: 'M',
+            quantity: 5,
+          ),
+        );
+
+        await _pumpMobileScreen(
+          tester,
+          service: env.inventoryClient,
+          clock: env.clockClient,
+          lanSyncService: env.clientSync,
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+        expect(env.hostSync.activeHostSseClientCount, 1);
+
+        // Enter manage/jiggle-reorder mode.
+        await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 70));
+
+        // Windows adds a new Style while Android is in manage mode.
+        env.clockHost.advance(const Duration(seconds: 10));
+        await tester.runAsync(
+          () => env.inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'DEFERRED-MANAGE-300',
+            color: '白色',
+            size: 'L',
+            quantity: 6,
+          ),
+        );
+
+        // Sync must stay deferred while in manage mode.
+        await _drainRealAsync(
+          tester,
+          duration: const Duration(milliseconds: 300),
+          settle: false,
+        );
+        expect(find.text('DEFERRED-MANAGE-300'), findsNothing);
+
+        // Exit manage mode -> deferred SSE sync flushes automatically.
+        await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+        await tester.pump();
+
+        await _waitForFinder(tester, find.text('DEFERRED-MANAGE-300'));
+        expect(find.text('DEFERRED-MANAGE-300'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'defers SSE auto-sync while dialogs, bottom sheets, or pushed sub-pages are open and flushes automatically upon returning',
+      (tester) async {
+        final env = await startPairedSseEnvironment(tester, 'non_current_route');
+
+        final seeded = await tester.runAsync(
+          () => env.inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'ROUTE-BASE-100',
+            color: '黑色',
+            size: 'M',
+            quantity: 5,
+          ),
+        );
+
+        var hostSyncCount = 0;
+        final hostSyncSub = env.hostSync.onHostSyncCompleted.listen((_) {
+          hostSyncCount++;
+        });
+        addTearDown(hostSyncSub.cancel);
+
+        await _pumpMobileScreen(
+          tester,
+          service: env.inventoryClient,
+          clock: env.clockClient,
+          lanSyncService: env.clientSync,
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+        expect(env.hostSync.activeHostSseClientCount, 1);
+
+        Future<void> triggerRemoteStyle(String itemCode) async {
+          env.clockHost.advance(const Duration(seconds: 10));
+          await tester.runAsync(
+            () => env.inventoryHost.registerStock(
+              warehouseId: WarehouseIds.warehouseA,
+              itemCode: itemCode,
+              color: '白色',
+              size: 'L',
+              quantity: 3,
+            ),
+          );
+          await _drainRealAsync(tester, duration: const Duration(milliseconds: 280));
+        }
+
+        // 1. Edit SKU dialog.
+        final countBeforeDialog = hostSyncCount;
+        await tester.tap(find.byKey(Key('mobile_sku_label_${seeded!.skuId}')));
+        await tester.pumpAndSettle();
+        await triggerRemoteStyle('DEFERRED-DIALOG-401');
+        expect(hostSyncCount, countBeforeDialog);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        await _waitForFinder(tester, find.text('DEFERRED-DIALOG-401'));
+        expect(hostSyncCount, greaterThan(countBeforeDialog));
+        expect(find.text('DEFERRED-DIALOG-401'), findsOneWidget);
+
+        // 2. Warehouse switcher bottom sheet.
+        final countBeforeSheet = hostSyncCount;
+        await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
+        await tester.pumpAndSettle();
+        await triggerRemoteStyle('DEFERRED-SHEET-402');
+        expect(hostSyncCount, countBeforeSheet);
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        await _waitForFinder(tester, find.text('DEFERRED-SHEET-402'));
+        expect(hostSyncCount, greaterThan(countBeforeSheet));
+        expect(find.text('DEFERRED-SHEET-402'), findsOneWidget);
+
+        // 3. RegisterStockPage.
+        final countBeforeRegister = hostSyncCount;
+        await tester.tap(find.byKey(const Key('mobile_register_button')));
+        await tester.pumpAndSettle();
+        await triggerRemoteStyle('DEFERRED-REG-403');
+        expect(hostSyncCount, countBeforeRegister);
+        Navigator.of(tester.element(find.byType(Scaffold).last)).pop();
+        await tester.pumpAndSettle();
+        await _waitForFinder(tester, find.text('DEFERRED-REG-403'));
+        expect(hostSyncCount, greaterThan(countBeforeRegister));
+        expect(find.text('DEFERRED-REG-403'), findsOneWidget);
+
+        // 4. MobileSettingsPage.
+        final countBeforeSettings = hostSyncCount;
+        await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('mobile_menu_settings')));
+        await tester.pumpAndSettle();
+        await triggerRemoteStyle('DEFERRED-SETTINGS-404');
+        expect(hostSyncCount, countBeforeSettings);
+        Navigator.of(tester.element(find.byType(Scaffold).last)).pop();
+        await tester.pumpAndSettle();
+        await _waitForFinder(tester, find.text('DEFERRED-SETTINGS-404'));
+        expect(hostSyncCount, greaterThan(countBeforeSettings));
+        expect(find.text('DEFERRED-SETTINGS-404'), findsOneWidget);
+
+        // 5. LanSyncPage.
+        final countBeforeLanSync = hostSyncCount;
+        await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('mobile_menu_lan_sync_management')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(LanSyncPage), findsOneWidget);
+        await triggerRemoteStyle('DEFERRED-LANSYNC-405');
+        expect(hostSyncCount, countBeforeLanSync);
+        Navigator.of(tester.element(find.byType(Scaffold).last)).pop();
+        await tester.pumpAndSettle();
+        await _waitForFinder(tester, find.text('DEFERRED-LANSYNC-405'));
+        expect(hostSyncCount, greaterThan(countBeforeLanSync));
+        expect(find.text('DEFERRED-LANSYNC-405'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'does not treat focused top search field as busy: SSE auto-sync refreshes filtered list in place while preserving query and focus',
+      (tester) async {
+        final env = await startPairedSseEnvironment(tester, 'search_live');
+
+        await tester.runAsync(() async {
+          await env.inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'SEARCH-MATCH-1',
+            color: '黑色',
+            size: 'M',
+            quantity: 5,
+          );
+          await env.inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'OTHER-999',
+            color: '灰色',
+            size: 'S',
+            quantity: 2,
+          );
+        });
+
+        await _pumpMobileScreen(
+          tester,
+          service: env.inventoryClient,
+          clock: env.clockClient,
+          lanSyncService: env.clientSync,
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+        expect(env.hostSync.activeHostSseClientCount, 1);
+
+        final searchFinder = find.byKey(const Key('mobile_search_field'));
+        final searchEditableFinder = find.descendant(
+          of: searchFinder,
+          matching: find.byType(EditableText),
+        );
+
+        // Focus search field and type query 'SEARCH-MATCH'.
+        await tester.tap(searchFinder);
+        await tester.pump();
+        await tester.enterText(searchFinder, 'SEARCH-MATCH');
+        await tester.pumpAndSettle();
+
+        expect(find.text('SEARCH-MATCH-1'), findsOneWidget);
+        expect(find.text('OTHER-999'), findsNothing);
+        expect(
+          tester.widget<EditableText>(searchEditableFinder).focusNode.hasFocus,
+          isTrue,
+        );
+
+        // Windows adds one matching Style and one non-matching Style while search field is focused.
+        env.clockHost.advance(const Duration(seconds: 10));
+        await tester.runAsync(() async {
+          await env.inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'SEARCH-MATCH-2',
+            color: '白色',
+            size: 'L',
+            quantity: 7,
+          );
+          await env.inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'UNRELATED-888',
+            color: '蓝色',
+            size: 'XL',
+            quantity: 4,
+          );
+        });
+
+        // Must sync immediately without blurring the search field!
+        await _waitForFinder(tester, find.text('SEARCH-MATCH-2'));
+        expect(find.text('SEARCH-MATCH-1'), findsOneWidget);
+        expect(find.text('SEARCH-MATCH-2'), findsOneWidget);
+        expect(find.text('UNRELATED-888'), findsNothing);
+        expect(
+          tester.widget<TextField>(searchFinder).controller?.text,
+          'SEARCH-MATCH',
+        );
+        expect(
+          tester.widget<EditableText>(searchEditableFinder).focusNode.hasFocus,
+          isTrue,
+        );
       },
     );
   });

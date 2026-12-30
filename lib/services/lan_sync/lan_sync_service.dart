@@ -6,6 +6,7 @@ import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_network_utils.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_client.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_event_client.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_server.dart';
@@ -16,6 +17,44 @@ import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
 class LanSyncService {
   LanSyncService({
     required AppDatabase db,
+    required String deviceId,
+    required String deviceName,
+    required SyncPeerStore peerStore,
+    Clock? clock,
+    Future<String?> Function()? localIpResolver,
+    InternetAddress? hostBindAddress,
+    String? hostAdvertisedIp,
+    int? hostPreferredPort,
+    LanDiscoveryTransport? discoveryTransport,
+    Duration discoveryTimeout = LanSyncProtocol.defaultDiscoveryTimeout,
+    Duration sseDebounce = LanSyncProtocol.defaultSseDebounce,
+    Duration sseMaxWait = LanSyncProtocol.defaultSseMaxWait,
+    Duration sseHeartbeatInterval = LanSyncProtocol.defaultSseHeartbeatInterval,
+    Duration sseReadTimeout = LanSyncProtocol.defaultSseReadTimeout,
+    LanSyncEventStreamOpener? eventStreamOpener,
+    void Function()? onDataMutated,
+  }) : this._internal(
+          db: db,
+          deviceId: deviceId,
+          deviceName: deviceName,
+          peerStore: peerStore,
+          clock: clock,
+          localIpResolver: localIpResolver,
+          hostBindAddress: hostBindAddress,
+          hostAdvertisedIp: hostAdvertisedIp,
+          hostPreferredPort: hostPreferredPort,
+          discoveryTransport: discoveryTransport ?? UdpLanDiscoveryTransport(),
+          discoveryTimeout: discoveryTimeout,
+          sseDebounce: sseDebounce,
+          sseMaxWait: sseMaxWait,
+          sseHeartbeatInterval: sseHeartbeatInterval,
+          sseReadTimeout: sseReadTimeout,
+          eventStreamOpener: eventStreamOpener,
+          onDataMutated: onDataMutated,
+        );
+
+  LanSyncService._internal({
+    required AppDatabase db,
     required this.deviceId,
     required String deviceName,
     required this.peerStore,
@@ -24,15 +63,19 @@ class LanSyncService {
     this.hostBindAddress,
     this.hostAdvertisedIp,
     this.hostPreferredPort,
-    LanDiscoveryTransport? discoveryTransport,
-    Duration discoveryTimeout = LanSyncProtocol.defaultDiscoveryTimeout,
-    Duration sseDebounce = LanSyncProtocol.defaultSseDebounce,
-    Duration sseMaxWait = LanSyncProtocol.defaultSseMaxWait,
+    required LanDiscoveryTransport discoveryTransport,
+    required Duration discoveryTimeout,
+    required Duration sseDebounce,
+    required Duration sseMaxWait,
+    required Duration sseHeartbeatInterval,
+    required Duration sseReadTimeout,
     LanSyncEventStreamOpener? eventStreamOpener,
     this._onDataMutated,
   })  : _clock = clock ?? const SystemClock(),
-        _eventStreamOpener =
-            eventStreamOpener ?? const LanSyncEventClient().openEventStream,
+        _discoveryTransport = discoveryTransport,
+        _discoveryTimeout = discoveryTimeout,
+        _eventStreamOpener = eventStreamOpener ??
+            LanSyncEventClient(readTimeout: sseReadTimeout).openEventStream,
         _server = LanSyncServer(
           db: db,
           deviceId: deviceId,
@@ -40,9 +83,10 @@ class LanSyncService {
           peerStore: peerStore,
           clock: clock,
           localIpResolver: localIpResolver,
-          discoveryTransport: discoveryTransport ?? UdpLanDiscoveryTransport(),
+          discoveryTransport: discoveryTransport,
           sseDebounce: sseDebounce,
           sseMaxWait: sseMaxWait,
+          sseHeartbeatInterval: sseHeartbeatInterval,
         ),
         _client = LanSyncClient(
           db: db,
@@ -50,7 +94,7 @@ class LanSyncService {
           deviceName: deviceName,
           peerStore: peerStore,
           clock: clock,
-          discoveryTransport: discoveryTransport ?? UdpLanDiscoveryTransport(),
+          discoveryTransport: discoveryTransport,
           discoveryTimeout: discoveryTimeout,
         ) {
     if (_onDataMutated != null) {
@@ -69,6 +113,8 @@ class LanSyncService {
   final String? hostAdvertisedIp;
   final int? hostPreferredPort;
   final void Function()? _onDataMutated;
+  final LanDiscoveryTransport _discoveryTransport;
+  final Duration _discoveryTimeout;
   final LanSyncEventStreamOpener _eventStreamOpener;
   final LanSyncServer _server;
   final LanSyncClient _client;
@@ -143,6 +189,44 @@ class LanSyncService {
 
   Stream<LanSyncSseEvent> openEventStream(SyncPeerRecord peer) =>
       _eventStreamOpener(peer);
+
+  /// Queries LAN UDP discovery (`45891`) for [peer] and updates its cached
+  /// `lastHost`/`lastPort` in [peerStore] when a valid private/loopback
+  /// endpoint is discovered at a different address.
+  Future<SyncPeerRecord?> rediscoverPeerAddress(SyncPeerRecord peer) async {
+    final discovered = await _discoveryTransport.discoverPeer(
+      targetDeviceId: peer.peerDeviceId,
+      timeout: _discoveryTimeout,
+    );
+    if (discovered == null) return null;
+
+    final trimmedHost = discovered.host.trim();
+    final parsedHost = InternetAddress.tryParse(trimmedHost);
+    if (parsedHost == null ||
+        !isPrivateOrLoopbackAddress(parsedHost) ||
+        discovered.port <= 0 ||
+        discovered.port > 65535) {
+      return null;
+    }
+
+    final latest = await peerStore.findPeer(peer.peerDeviceId) ?? peer;
+    if (latest.lastHost.trim() == trimmedHost &&
+        latest.lastPort == discovered.port) {
+      return null;
+    }
+
+    final updated = SyncPeerRecord(
+      peerDeviceId: latest.peerDeviceId,
+      displayName: latest.displayName,
+      lastHost: trimmedHost,
+      lastPort: discovered.port,
+      pairToken: latest.pairToken,
+      tokenExpiresAtUtc: latest.tokenExpiresAtUtc,
+      lastSyncedAtUtc: latest.lastSyncedAtUtc,
+    );
+    await peerStore.upsertPeer(updated);
+    return updated;
+  }
 
   Future<List<SyncPeerRecord>> listRememberedPeers() => peerStore.listPeers();
 

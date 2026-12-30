@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_event_client.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
 
 /// Manages the foreground SSE subscription to the most recently synced host
@@ -15,31 +18,60 @@ class LanSyncForegroundWatcher {
     required this.lanSyncService,
     required this.onRemoteChangeDetected,
     this.onEvent,
+    this.reconnectBaseDelay = LanSyncProtocol.defaultSseReconnectBaseDelay,
+    this.reconnectMaxDelay = LanSyncProtocol.defaultSseReconnectMaxDelay,
+    this.onReconnectScheduled,
   });
 
   final LanSyncService lanSyncService;
   final void Function(int revision) onRemoteChangeDetected;
   final void Function(LanSyncSseEvent event)? onEvent;
+  final Duration reconnectBaseDelay;
+  final Duration reconnectMaxDelay;
+  final void Function(Duration delay, int attempt)? onReconnectScheduled;
 
   StreamSubscription<void>? _peersChangedSubscription;
   StreamSubscription<SyncRestoreConflictGuard?>? _guardChangedSubscription;
   StreamSubscription<LanSyncSseEvent>? _sseSubscription;
+  Timer? _reconnectTimer;
+  final Set<String> _unsupportedSsePeers = <String>{};
+  final Map<String, String> _authStoppedTokens = <String, String>{};
+  final Set<String> _authRenewalAttemptedPeers = <String>{};
   SyncPeerRecord? _activeTarget;
   String? _hostSessionId;
   int? _lastSeenRevision;
   int _reconcileSeq = 0;
   int _streamEpoch = 0;
+  int _reconnectAttempt = 0;
+  bool _lastFailureWasUnreachable = false;
+  bool _isRecoveringAuth = false;
   bool _isActive = false;
   bool _pausedByGuard = false;
   bool _disposed = false;
 
   bool get isActive => _isActive;
 
+  int get reconnectAttempt => _reconnectAttempt;
+
+  bool get hasScheduledReconnect => _reconnectTimer != null;
+
+  bool isPeerSseUnsupported(String peerDeviceId) =>
+      _unsupportedSsePeers.contains(peerDeviceId);
+
+  bool isPeerAuthStopped(String peerDeviceId) =>
+      _authStoppedTokens.containsKey(peerDeviceId);
+
   void start() {
     if (_disposed) return;
     _isActive = true;
+    _cancelReconnectTimer();
+    _reconnectAttempt = 0;
+    _lastFailureWasUnreachable = false;
     _peersChangedSubscription ??= lanSyncService.onPeersChanged.listen((_) {
-      if (_isActive && !_disposed) {
+      if (_isActive && !_disposed && !_isRecoveringAuth) {
+        _cancelReconnectTimer();
+        _reconnectAttempt = 0;
+        _lastFailureWasUnreachable = false;
         unawaited(_reconcile());
       }
     });
@@ -49,18 +81,37 @@ class LanSyncForegroundWatcher {
       if (guard != null) {
         _pausedByGuard = true;
         _reconcileSeq++;
+        _cancelReconnectTimer();
         _disconnectCurrentStream();
       } else if (_pausedByGuard && _isActive) {
         _pausedByGuard = false;
+        _cancelReconnectTimer();
+        _reconnectAttempt = 0;
         unawaited(_reconcile());
       }
     });
     unawaited(_reconcile());
   }
 
+  /// Resets the exponential backoff counter and triggers an immediate reconnect
+  /// if the watcher is currently active (e.g. after a manual sync succeeds).
+  void resetBackoff() {
+    if (_disposed) return;
+    _cancelReconnectTimer();
+    _reconnectAttempt = 0;
+    _lastFailureWasUnreachable = false;
+    _authStoppedTokens.clear();
+    _authRenewalAttemptedPeers.clear();
+    if (_isActive) {
+      unawaited(_reconcile());
+    }
+  }
+
   void stop() {
     _isActive = false;
     _reconcileSeq++;
+    _lastFailureWasUnreachable = false;
+    _cancelReconnectTimer();
     _disconnectCurrentStream();
   }
 
@@ -80,7 +131,7 @@ class LanSyncForegroundWatcher {
     }
   }
 
-  Future<void> _reconcile() async {
+  Future<void> _reconcile({bool allowDiscoveryFallback = false}) async {
     if (!_isActive || _disposed) return;
     final seq = ++_reconcileSeq;
     final SyncRestoreConflictGuard? activeGuard;
@@ -101,11 +152,36 @@ class LanSyncForegroundWatcher {
     _pausedByGuard = false;
 
     if (peers.isEmpty) {
+      _cancelReconnectTimer();
+      _reconnectAttempt = 0;
+      _lastFailureWasUnreachable = false;
       _disconnectCurrentStream();
       return;
     }
 
-    final target = peers.first;
+    var target = peers.first;
+    if (_unsupportedSsePeers.contains(target.peerDeviceId)) {
+      _cancelReconnectTimer();
+      _reconnectAttempt = 0;
+      _lastFailureWasUnreachable = false;
+      _disconnectCurrentStream();
+      return;
+    }
+
+    final stoppedToken = _authStoppedTokens[target.peerDeviceId];
+    if (stoppedToken != null) {
+      if (stoppedToken == target.pairToken) {
+        _cancelReconnectTimer();
+        _reconnectAttempt = 0;
+        _lastFailureWasUnreachable = false;
+        _disconnectCurrentStream();
+        return;
+      }
+      // Token changed (e.g. manual re-pair): resume SSE for this peer.
+      _authStoppedTokens.remove(target.peerDeviceId);
+      _authRenewalAttemptedPeers.remove(target.peerDeviceId);
+    }
+
     final current = _activeTarget;
     if (current != null &&
         _sseSubscription != null &&
@@ -113,6 +189,20 @@ class LanSyncForegroundWatcher {
       return;
     }
 
+    if (allowDiscoveryFallback && _lastFailureWasUnreachable) {
+      try {
+        final rediscovered = await lanSyncService.rediscoverPeerAddress(target);
+        if (!_isActive || _disposed || seq != _reconcileSeq) return;
+        if (rediscovered != null) {
+          target = rediscovered;
+          _lastFailureWasUnreachable = false;
+        }
+      } catch (_) {
+        // Discovery errors must never block scheduled backoff retries.
+      }
+    }
+
+    _cancelReconnectTimer();
     _disconnectCurrentStream();
     final streamEpoch = ++_streamEpoch;
     _activeTarget = target;
@@ -124,18 +214,132 @@ class LanSyncForegroundWatcher {
         if (!_isActive || _disposed || streamEpoch != _streamEpoch) return;
         _handleEvent(event);
       },
-      onError: (_) {
+      onError: (Object error) {
         if (streamEpoch != _streamEpoch) return;
         _sseSubscription = null;
         _activeTarget = null;
+        if (error is LanSyncSseHttpException &&
+            error.statusCode == HttpStatus.notFound) {
+          _unsupportedSsePeers.add(target.peerDeviceId);
+          _cancelReconnectTimer();
+          _reconnectAttempt = 0;
+          _lastFailureWasUnreachable = false;
+          return;
+        }
+        if (error is LanSyncSseHttpException &&
+            error.statusCode == HttpStatus.unauthorized) {
+          unawaited(_handleUnauthorized(target, streamEpoch));
+          return;
+        }
+        if (_isUnreachableError(error)) {
+          _lastFailureWasUnreachable = true;
+        }
+        _scheduleReconnect();
       },
       onDone: () {
         if (streamEpoch != _streamEpoch) return;
         _sseSubscription = null;
         _activeTarget = null;
+        _scheduleReconnect();
       },
       cancelOnError: true,
     );
+  }
+
+  Future<void> _handleUnauthorized(
+    SyncPeerRecord target,
+    int streamEpoch,
+  ) async {
+    if (!_isActive || _disposed || streamEpoch != _streamEpoch) return;
+
+    if (_authRenewalAttemptedPeers.contains(target.peerDeviceId)) {
+      _authStoppedTokens[target.peerDeviceId] = target.pairToken;
+      _cancelReconnectTimer();
+      _reconnectAttempt = 0;
+      _lastFailureWasUnreachable = false;
+      return;
+    }
+
+    _authRenewalAttemptedPeers.add(target.peerDeviceId);
+    _isRecoveringAuth = true;
+    try {
+      await lanSyncService.syncWithPeer(target);
+      if (!_isActive || _disposed || streamEpoch != _streamEpoch) return;
+      _authStoppedTokens.remove(target.peerDeviceId);
+      _reconnectAttempt = 0;
+      _lastFailureWasUnreachable = false;
+      unawaited(_reconcile());
+    } on LanSyncException catch (e) {
+      if (!_isActive || _disposed || streamEpoch != _streamEpoch) return;
+      if (e.code == LanSyncErrorCode.unauthorized) {
+        _authStoppedTokens[target.peerDeviceId] = target.pairToken;
+        _cancelReconnectTimer();
+        _reconnectAttempt = 0;
+        _lastFailureWasUnreachable = false;
+        return;
+      }
+      _authRenewalAttemptedPeers.remove(target.peerDeviceId);
+      if (e.code == LanSyncErrorCode.serverUnavailable) {
+        _lastFailureWasUnreachable = true;
+      }
+      _scheduleReconnect();
+    } catch (_) {
+      if (!_isActive || _disposed || streamEpoch != _streamEpoch) return;
+      _authRenewalAttemptedPeers.remove(target.peerDeviceId);
+      _scheduleReconnect();
+    } finally {
+      _isRecoveringAuth = false;
+    }
+  }
+
+  static bool _isUnreachableError(Object error) {
+    if (error is SocketException ||
+        error is TimeoutException ||
+        error is HttpException) {
+      return true;
+    }
+    if (error is LanSyncException &&
+        error.code == LanSyncErrorCode.serverUnavailable) {
+      return true;
+    }
+    return false;
+  }
+
+  void _scheduleReconnect() {
+    if (!_isActive || _disposed) return;
+    _cancelReconnectTimer();
+    final attempt = _reconnectAttempt;
+    final delay = _computeBackoffDelay(attempt);
+    _reconnectAttempt = attempt + 1;
+    onReconnectScheduled?.call(delay, attempt);
+    _reconnectTimer = Timer(delay, () {
+      _reconnectTimer = null;
+      if (!_isActive || _disposed) return;
+      unawaited(_reconcile(allowDiscoveryFallback: true));
+    });
+  }
+
+  Duration _computeBackoffDelay(int attempt) {
+    if (reconnectBaseDelay <= Duration.zero) {
+      return Duration.zero;
+    }
+    var delayUs = reconnectBaseDelay.inMicroseconds;
+    final maxUs = reconnectMaxDelay.inMicroseconds;
+    for (var i = 0; i < attempt; i++) {
+      if (delayUs >= maxUs) {
+        return reconnectMaxDelay;
+      }
+      delayUs *= 2;
+    }
+    if (delayUs >= maxUs) {
+      return reconnectMaxDelay;
+    }
+    return Duration(microseconds: delayUs);
+  }
+
+  void _cancelReconnectTimer() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
   }
 
   void _handleEvent(LanSyncSseEvent event) {
@@ -163,6 +367,14 @@ class LanSyncForegroundWatcher {
 
     switch (event.type) {
       case LanSyncSseEventType.hello:
+        _reconnectAttempt = 0;
+        _lastFailureWasUnreachable = false;
+        final peerId = _activeTarget?.peerDeviceId;
+        if (peerId != null) {
+          _authRenewalAttemptedPeers.remove(peerId);
+          _authStoppedTokens.remove(peerId);
+        }
+        _cancelReconnectTimer();
         _hostSessionId = event.hostSessionId;
         _lastSeenRevision = event.revision;
       case LanSyncSseEventType.change:
