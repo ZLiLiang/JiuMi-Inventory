@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:jiumi_inventory/core/theme/app_tokens.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
@@ -19,6 +21,7 @@ class MobileStyleCard extends StatelessWidget {
     this.onSetSkuQuantity,
     this.onEditSku,
     this.onDeleteSku,
+    this.onSkuQuantityFocusChanged,
   });
 
   final StyleDetail detail;
@@ -33,6 +36,7 @@ class MobileStyleCard extends StatelessWidget {
       onSetSkuQuantity;
   final void Function(SkuWithQuantity skuEntry)? onEditSku;
   final void Function(SkuWithQuantity skuEntry)? onDeleteSku;
+  final void Function(String skuId, bool hasFocus)? onSkuQuantityFocusChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -211,6 +215,12 @@ class MobileStyleCard extends StatelessWidget {
                     onSetQuantity: onSetSkuQuantity,
                     onEdit: onEditSku,
                     onDelete: onDeleteSku,
+                    onQuantityFocusChanged: onSkuQuantityFocusChanged == null
+                        ? null
+                        : (hasFocus) => onSkuQuantityFocusChanged!(
+                              detail.skus[i].sku.id,
+                              hasFocus,
+                            ),
                   ),
                 ],
               ],
@@ -230,6 +240,7 @@ class _MobileSkuRow extends StatefulWidget {
     this.onSetQuantity,
     this.onEdit,
     this.onDelete,
+    this.onQuantityFocusChanged,
   });
 
   final SkuWithQuantity skuEntry;
@@ -240,6 +251,7 @@ class _MobileSkuRow extends StatefulWidget {
       onSetQuantity;
   final void Function(SkuWithQuantity skuEntry)? onEdit;
   final void Function(SkuWithQuantity skuEntry)? onDelete;
+  final ValueChanged<bool>? onQuantityFocusChanged;
 
   @override
   State<_MobileSkuRow> createState() => _MobileSkuRowState();
@@ -250,6 +262,13 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
   late final FocusNode _focusNode;
   bool _isSaving = false;
   bool _suppressNextBlurCommit = false;
+  bool _reportedFocused = false;
+
+  void _reportFocusChanged(bool hasFocus) {
+    if (_reportedFocused == hasFocus) return;
+    _reportedFocused = hasFocus;
+    widget.onQuantityFocusChanged?.call(hasFocus);
+  }
 
   @override
   void initState() {
@@ -266,22 +285,17 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
     if (!oldWidget.isManageMode && widget.isManageMode && _focusNode.hasFocus) {
       _suppressNextBlurCommit = true;
       _focusNode.unfocus();
+      _reportFocusChanged(false);
     }
     final updatedText = widget.skuEntry.onHandQuantity.toString();
     if (!_focusNode.hasFocus && _controller.text != updatedText) {
       _controller.text = updatedText;
-    } else if (oldWidget.skuEntry.onHandQuantity !=
-            widget.skuEntry.onHandQuantity &&
-        _controller.text != updatedText) {
-      _controller.text = updatedText;
-      _controller.selection = TextSelection.collapsed(
-        offset: updatedText.length,
-      );
     }
   }
 
   @override
   void dispose() {
+    _reportFocusChanged(false);
     _focusNode.removeListener(_handleFocusChange);
     _focusNode.dispose();
     _controller.dispose();
@@ -289,12 +303,24 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
   }
 
   void _handleFocusChange() {
-    if (!_focusNode.hasFocus) {
-      if (_suppressNextBlurCommit) {
-        _suppressNextBlurCommit = false;
-        return;
+    if (_focusNode.hasFocus) {
+      _reportFocusChanged(true);
+      return;
+    }
+    if (_suppressNextBlurCommit) {
+      _suppressNextBlurCommit = false;
+      return;
+    }
+    unawaited(_commitAndReleaseFocus());
+  }
+
+  Future<void> _commitAndReleaseFocus() async {
+    try {
+      await _commitTypedQuantity();
+    } finally {
+      if (!_focusNode.hasFocus) {
+        _reportFocusChanged(false);
       }
-      _commitTypedQuantity();
     }
   }
 
@@ -333,16 +359,29 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
     final onStep = widget.onStepQuantity;
     if (onStep == null) return;
 
+    var deferredFocusRelease = false;
     if (_focusNode.hasFocus) {
       _suppressNextBlurCommit = true;
+      deferredFocusRelease = true;
       _focusNode.unfocus();
-      await _commitTypedQuantity();
-      if (!mounted) return;
+      try {
+        await _commitTypedQuantity();
+      } catch (_) {
+        _reportFocusChanged(false);
+        rethrow;
+      }
+      if (!mounted) {
+        _reportFocusChanged(false);
+        return;
+      }
     }
     setState(() => _isSaving = true);
     try {
       await onStep(widget.skuEntry, step);
     } finally {
+      if (deferredFocusRelease) {
+        _reportFocusChanged(false);
+      }
       if (mounted) {
         setState(() => _isSaving = false);
       }

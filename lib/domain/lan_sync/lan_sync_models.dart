@@ -12,6 +12,15 @@ class LanSyncProtocol {
   static const Duration defaultDiscoveryTimeout = Duration(milliseconds: 1200);
   static const Duration defaultTokenTtl = Duration(days: 365);
   static const Duration tokenRenewalThreshold = Duration(days: 30);
+  static const Duration defaultSseDebounce = Duration(seconds: 1);
+  static const Duration defaultSseMaxWait = Duration(seconds: 3);
+  static const Duration defaultSseHeartbeatInterval = Duration(seconds: 25);
+  static const Duration defaultSseReadTimeout = Duration(seconds: 45);
+  static const Duration defaultSseReconnectBaseDelay = Duration(seconds: 2);
+  static const Duration defaultSseReconnectMaxDelay = Duration(seconds: 30);
+  static const String sseHeartbeatFrame = ': ping\n\n';
+  static const String hostSyncEpochHeader = 'x-jiumi-host-sync-epoch';
+  static const String schemaVersionHeader = 'x-jiumi-schema-version';
   static final RegExp pairCodePattern = RegExp(r'^\d{6}$');
 }
 
@@ -90,6 +99,7 @@ class SyncPeerRecord {
     required this.pairToken,
     required this.tokenExpiresAtUtc,
     this.lastSyncedAtUtc,
+    this.lastPeerSyncEpoch,
   });
 
   final String peerDeviceId;
@@ -99,6 +109,29 @@ class SyncPeerRecord {
   final String pairToken;
   final int tokenExpiresAtUtc;
   final int? lastSyncedAtUtc;
+  final String? lastPeerSyncEpoch;
+
+  SyncPeerRecord copyWith({
+    String? peerDeviceId,
+    String? displayName,
+    String? lastHost,
+    int? lastPort,
+    String? pairToken,
+    int? tokenExpiresAtUtc,
+    int? lastSyncedAtUtc,
+    String? lastPeerSyncEpoch,
+  }) {
+    return SyncPeerRecord(
+      peerDeviceId: peerDeviceId ?? this.peerDeviceId,
+      displayName: displayName ?? this.displayName,
+      lastHost: lastHost ?? this.lastHost,
+      lastPort: lastPort ?? this.lastPort,
+      pairToken: pairToken ?? this.pairToken,
+      tokenExpiresAtUtc: tokenExpiresAtUtc ?? this.tokenExpiresAtUtc,
+      lastSyncedAtUtc: lastSyncedAtUtc ?? this.lastSyncedAtUtc,
+      lastPeerSyncEpoch: lastPeerSyncEpoch ?? this.lastPeerSyncEpoch,
+    );
+  }
 
   Map<String, Object?> toJson() => {
         'peerDeviceId': peerDeviceId,
@@ -108,6 +141,8 @@ class SyncPeerRecord {
         'pairToken': pairToken,
         'tokenExpiresAtUtc': tokenExpiresAtUtc,
         'lastSyncedAtUtc': lastSyncedAtUtc,
+        if (lastPeerSyncEpoch != null && lastPeerSyncEpoch!.isNotEmpty)
+          'lastPeerSyncEpoch': lastPeerSyncEpoch,
       };
 
   static SyncPeerRecord? fromJson(Object? raw) {
@@ -119,6 +154,7 @@ class SyncPeerRecord {
     final pairToken = raw['pairToken'];
     final tokenExpiresAtUtc = raw['tokenExpiresAtUtc'];
     final lastSyncedAtUtc = raw['lastSyncedAtUtc'];
+    final rawLastPeerSyncEpoch = raw['lastPeerSyncEpoch'];
     if (peerDeviceId is! String ||
         peerDeviceId.isEmpty ||
         displayName is! String ||
@@ -139,8 +175,133 @@ class SyncPeerRecord {
       pairToken: pairToken,
       tokenExpiresAtUtc: tokenExpiresAtUtc,
       lastSyncedAtUtc: lastSyncedAtUtc is int ? lastSyncedAtUtc : null,
+      lastPeerSyncEpoch: rawLastPeerSyncEpoch is String &&
+              rawLastPeerSyncEpoch.trim().isNotEmpty
+          ? rawLastPeerSyncEpoch.trim()
+          : null,
     );
   }
+}
+
+enum SyncRestoreConflictReason {
+  hostEpochMismatch,
+  localBackupRestored,
+}
+
+/// Persisted client-side restore conflict guard state stored in `sync_peers.json`.
+///
+/// While active, all automatic LAN sync (launch, foreground resume, and SSE)
+/// is paused until the user explicitly resolves the conflict.
+class SyncRestoreConflictGuard {
+  const SyncRestoreConflictGuard({
+    required this.reason,
+    required this.detectedAtUtc,
+    this.peerDeviceId,
+    this.peerName,
+    this.expectedEpoch,
+    this.observedHostEpoch,
+  });
+
+  final SyncRestoreConflictReason reason;
+  final int detectedAtUtc;
+  final String? peerDeviceId;
+  final String? peerName;
+  final String? expectedEpoch;
+  final String? observedHostEpoch;
+
+  String get _reasonWireValue => switch (reason) {
+        SyncRestoreConflictReason.hostEpochMismatch => 'host_epoch_mismatch',
+        SyncRestoreConflictReason.localBackupRestored =>
+          'local_backup_restored',
+      };
+
+  Map<String, Object?> toJson() => {
+        'reason': _reasonWireValue,
+        'detectedAtUtc': detectedAtUtc,
+        if (peerDeviceId != null && peerDeviceId!.isNotEmpty)
+          'peerDeviceId': peerDeviceId,
+        if (peerName != null && peerName!.isNotEmpty) 'peerName': peerName,
+        if (expectedEpoch != null && expectedEpoch!.isNotEmpty)
+          'expectedEpoch': expectedEpoch,
+        if (observedHostEpoch != null && observedHostEpoch!.isNotEmpty)
+          'observedHostEpoch': observedHostEpoch,
+      };
+
+  static SyncRestoreConflictGuard? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final rawReason = raw['reason'];
+    final detectedAtUtc = raw['detectedAtUtc'];
+    if (rawReason is! String || detectedAtUtc is! int) return null;
+    final SyncRestoreConflictReason reason;
+    switch (rawReason.trim()) {
+      case 'host_epoch_mismatch':
+        reason = SyncRestoreConflictReason.hostEpochMismatch;
+      case 'local_backup_restored':
+        reason = SyncRestoreConflictReason.localBackupRestored;
+      default:
+        return null;
+    }
+    String? readOptionalString(String key) {
+      final value = raw[key];
+      if (value is String && value.trim().isNotEmpty) {
+        return value.trim();
+      }
+      return null;
+    }
+
+    return SyncRestoreConflictGuard(
+      reason: reason,
+      detectedAtUtc: detectedAtUtc,
+      peerDeviceId: readOptionalString('peerDeviceId'),
+      peerName: readOptionalString('peerName'),
+      expectedEpoch: readOptionalString('expectedEpoch'),
+      observedHostEpoch: readOptionalString('observedHostEpoch'),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is SyncRestoreConflictGuard &&
+        other.reason == reason &&
+        other.detectedAtUtc == detectedAtUtc &&
+        other.peerDeviceId == peerDeviceId &&
+        other.peerName == peerName &&
+        other.expectedEpoch == expectedEpoch &&
+        other.observedHostEpoch == observedHostEpoch;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        reason,
+        detectedAtUtc,
+        peerDeviceId,
+        peerName,
+        expectedEpoch,
+        observedHostEpoch,
+      );
+}
+
+/// Metadata returned after downloading a `.jmbak` snapshot from a paired host.
+class LanSyncBackupSnapshotDownload {
+  const LanSyncBackupSnapshotDownload({
+    required this.archivePath,
+    required this.peerDeviceId,
+    required this.peerName,
+    required this.host,
+    required this.port,
+    required this.pairToken,
+    required this.tokenExpiresAtUtc,
+    required this.hostSyncEpoch,
+  });
+
+  final String archivePath;
+  final String peerDeviceId;
+  final String peerName;
+  final String host;
+  final int port;
+  final String pairToken;
+  final int tokenExpiresAtUtc;
+  final String hostSyncEpoch;
 }
 
 class SyncWarehouseDto {
@@ -396,3 +557,85 @@ class LanSyncSummary {
   final int receivedCount;
   final int syncedAtUtc;
 }
+
+enum LanSyncSseEventType {
+  hello,
+  change,
+}
+
+class LanSyncSseEvent {
+  const LanSyncSseEvent({
+    required this.type,
+    required this.hostSessionId,
+    required this.revision,
+    this.originDeviceId,
+    this.hostSyncEpoch,
+  });
+
+  final LanSyncSseEventType type;
+  final String hostSessionId;
+  final int revision;
+  final String? originDeviceId;
+  final String? hostSyncEpoch;
+
+  String get eventName => switch (type) {
+        LanSyncSseEventType.hello => 'hello',
+        LanSyncSseEventType.change => 'change',
+      };
+
+  Map<String, Object?> toJson() => {
+        'hostSessionId': hostSessionId,
+        'revision': revision,
+        if (originDeviceId != null) 'originDeviceId': originDeviceId,
+        if (hostSyncEpoch != null && hostSyncEpoch!.isNotEmpty)
+          'hostSyncEpoch': hostSyncEpoch,
+      };
+
+  String toSseFrame() => 'event: $eventName\ndata: ${jsonEncode(toJson())}\n\n';
+
+  static LanSyncSseEvent? fromSseData({
+    required String eventName,
+    required String rawData,
+  }) {
+    final LanSyncSseEventType type;
+    switch (eventName.trim()) {
+      case 'hello':
+        type = LanSyncSseEventType.hello;
+      case 'change':
+        type = LanSyncSseEventType.change;
+      default:
+        return null;
+    }
+
+    try {
+      final decoded = jsonDecode(rawData);
+      if (decoded is! Map<String, dynamic>) return null;
+      final hostSessionId = decoded['hostSessionId'];
+      final revision = decoded['revision'];
+      final originDeviceId = decoded['originDeviceId'];
+      final hostSyncEpoch = decoded['hostSyncEpoch'];
+      if (hostSessionId is! String ||
+          hostSessionId.trim().isEmpty ||
+          revision is! int ||
+          revision < 0) {
+        return null;
+      }
+      return LanSyncSseEvent(
+        type: type,
+        hostSessionId: hostSessionId.trim(),
+        revision: revision,
+        originDeviceId:
+            originDeviceId is String && originDeviceId.trim().isNotEmpty
+                ? originDeviceId.trim()
+                : null,
+        hostSyncEpoch:
+            hostSyncEpoch is String && hostSyncEpoch.trim().isNotEmpty
+                ? hostSyncEpoch.trim()
+                : null,
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+}
+

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -6,11 +7,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/core/theme/app_theme.dart';
+import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
+import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
+import 'package:jiumi_inventory/features/mobile_inventory/widgets/mobile_style_card.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_event_client.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
 import 'package:material_ui/material_ui.dart';
@@ -98,6 +104,7 @@ Future<void> _pumpManageFrames(WidgetTester tester) async {
 Future<void> _drainRealAsync(
   WidgetTester tester, {
   Duration duration = const Duration(milliseconds: 300),
+  bool settle = true,
 }) async {
   final deadline = DateTime.now().add(duration);
   while (DateTime.now().isBefore(deadline)) {
@@ -106,7 +113,9 @@ Future<void> _drainRealAsync(
     );
     await tester.pump();
   }
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  }
 }
 
 Future<void> _waitForFinder(
@@ -2975,5 +2984,1418 @@ void main() {
         },
       );
     });
+  });
+
+  group('MobileInventoryScreen foreground SSE live auto-sync (#118)', () {
+    HttpOverrides? previousHttpOverrides;
+
+    setUp(() {
+      previousHttpOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+    });
+
+    tearDown(() {
+      HttpOverrides.global = previousHttpOverrides;
+    });
+
+    testWidgets(
+      'auto-syncs in foreground when Windows edits arrive over SSE, bypasses 5s cooldown, shows toast when receivedCount > 0, and stays silent when receivedCount == 0',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-sse-ui-1',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+        await dbHost.listWarehouses();
+        await dbClient.listWarehouses();
+
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-sse-ui-1',
+          deviceName: 'Windows-PC',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/sse_ui_host_peers.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: NoopDiscoveryTransport(),
+          sseDebounce: const Duration(milliseconds: 50),
+          sseMaxWait: const Duration(milliseconds: 150),
+        );
+        final clientSync = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/sse_ui_client_peers.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync.dispose);
+
+        final inventoryHost = InventoryService(
+          db: dbHost,
+          deviceId: 'host-sse-ui-1',
+          clock: clockHost,
+          onDataMutated: hostSync.notifyLocalDataChanged,
+        );
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync,
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+        expect(hostSync.activeHostSseClientCount, 1);
+
+        // Do NOT advance clockClient past the 5s cooldown: SSE must bypass cooldown.
+        clockHost.advance(const Duration(seconds: 2));
+        await tester.runAsync(
+          () => inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'LIVE-SSE-101',
+            color: '黑色',
+            size: 'M',
+            quantity: 9,
+          ),
+        );
+
+        await _waitForFinder(tester, find.text('LIVE-SSE-101'));
+        expect(find.text('LIVE-SSE-101'), findsOneWidget);
+        expect(find.text('已自动同步来自 Windows-PC 的更新'), findsOneWidget);
+
+        // Let 1.5s toast dismiss.
+        await tester.pump(const Duration(milliseconds: 1600));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('已自动同步来自'), findsNothing);
+
+        // Trigger a change notification with no new DB delta -> receivedCount == 0 -> silent.
+        await tester.runAsync(() async {
+          hostSync.notifyLocalDataChanged();
+        });
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 250));
+        expect(find.textContaining('已自动同步来自'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'suppresses self echo, treats new hostSessionId as baseline only, and runs one catch-up sync when higher revision arrives mid-sync',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-sse-ui-2',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+        await dbHost.listWarehouses();
+        await dbClient.listWarehouses();
+
+        final sseController = StreamController<LanSyncSseEvent>.broadcast();
+        addTearDown(sseController.close);
+
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-sse-ui-2',
+          deviceName: 'Windows-PC',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/sse_ui_host2_peers.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        final clientSync = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/sse_ui_client2_peers.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+          eventStreamOpener: (_) => sseController.stream,
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync.dispose);
+
+        final inventoryHost = InventoryService(
+          db: dbHost,
+          deviceId: 'host-sse-ui-2',
+          clock: clockHost,
+        );
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
+
+        var hostSyncCount = 0;
+        final hostSyncSub = hostSync.onHostSyncCompleted.listen((_) {
+          hostSyncCount++;
+        });
+        addTearDown(hostSyncSub.cancel);
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync,
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+        final countAfterLaunch = hostSyncCount;
+
+        // Hello establishes baseline (session-A, rev 0) without syncing.
+        sseController.add(
+          const LanSyncSseEvent(
+            type: LanSyncSseEventType.hello,
+            hostSessionId: 'session-A',
+            revision: 0,
+          ),
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 120));
+        expect(hostSyncCount, countAfterLaunch);
+
+        // Self-originated change (originDeviceId == kTestDeviceId) -> echo suppressed!
+        sseController.add(
+          const LanSyncSseEvent(
+            type: LanSyncSseEventType.change,
+            hostSessionId: 'session-A',
+            revision: 1,
+            originDeviceId: kTestDeviceId,
+          ),
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 120));
+        expect(hostSyncCount, countAfterLaunch);
+
+        // Host restart produces new hostSessionId (session-B) -> baseline only, no sync!
+        sseController.add(
+          const LanSyncSseEvent(
+            type: LanSyncSseEventType.change,
+            hostSessionId: 'session-B',
+            revision: 1,
+          ),
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 120));
+        expect(hostSyncCount, countAfterLaunch);
+
+        // Same session (session-B), higher revision (rev 2) + another higher revision (rev 3)
+        // arriving immediately while rev 2 sync is in flight -> catch-up sync runs!
+        clockHost.advance(const Duration(minutes: 1));
+        await tester.runAsync(
+          () => inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'CATCHUP-303',
+            color: '米白',
+            size: 'L',
+            quantity: 3,
+          ),
+        );
+
+        sseController.add(
+          const LanSyncSseEvent(
+            type: LanSyncSseEventType.change,
+            hostSessionId: 'session-B',
+            revision: 2,
+            originDeviceId: 'other-android-device',
+          ),
+        );
+        sseController.add(
+          const LanSyncSseEvent(
+            type: LanSyncSseEventType.change,
+            hostSessionId: 'session-B',
+            revision: 3,
+            originDeviceId: 'other-android-device',
+          ),
+        );
+
+        await _waitForFinder(tester, find.text('CATCHUP-303'));
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 250));
+        expect(hostSyncCount, greaterThanOrEqualTo(countAfterLaunch + 2));
+      },
+    );
+
+    testWidgets(
+      'disconnects SSE when leaving foreground, reconnects on resume, and switches or stops SSE when target peer changes or is forgotten',
+      (tester) async {
+        final clockHost1 = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final clockHost2 = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+        final dbHost1 = createInMemoryTestDatabase(
+          deviceId: 'host-sse-switch-1',
+          clock: clockHost1,
+        );
+        final dbHost2 = createInMemoryTestDatabase(
+          deviceId: 'host-sse-switch-2',
+          clock: clockHost2,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost1.close);
+        addTearDown(dbHost2.close);
+        addTearDown(dbClient.close);
+        await dbHost1.listWarehouses();
+        await dbHost2.listWarehouses();
+        await dbClient.listWarehouses();
+
+        final host1Sync = LanSyncService(
+          db: dbHost1,
+          deviceId: 'host-sse-switch-1',
+          deviceName: 'Windows-1',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/sse_switch_host1.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockHost1,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        final host2Sync = LanSyncService(
+          db: dbHost2,
+          deviceId: 'host-sse-switch-2',
+          deviceName: 'Windows-2',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/sse_switch_host2.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockHost2,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        final activeClientPeers = <String>[];
+        final realEventClient = const LanSyncEventClient();
+        Stream<LanSyncSseEvent> trackedEventOpener(SyncPeerRecord peer) {
+          late final StreamController<LanSyncSseEvent> proxy;
+          StreamSubscription<LanSyncSseEvent>? innerSub;
+          proxy = StreamController<LanSyncSseEvent>(
+            onListen: () {
+              activeClientPeers.add(peer.peerDeviceId);
+              innerSub = realEventClient.openEventStream(peer).listen(
+                proxy.add,
+                onError: proxy.addError,
+                onDone: () {
+                  activeClientPeers.remove(peer.peerDeviceId);
+                  unawaited(proxy.close());
+                },
+              );
+            },
+            onCancel: () {
+              activeClientPeers.remove(peer.peerDeviceId);
+              return innerSub?.cancel();
+            },
+          );
+          return proxy.stream;
+        }
+
+        final clientSync = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/sse_switch_client.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+          eventStreamOpener: trackedEventOpener,
+        );
+        addTearDown(host1Sync.dispose);
+        addTearDown(host2Sync.dispose);
+        addTearDown(clientSync.dispose);
+
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        final session1 = await tester.runAsync(() => host1Sync.startHost());
+        final session2 = await tester.runAsync(() => host2Sync.startHost());
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session1!.host,
+            port: session1.port,
+            pairCode: session1.pairCode,
+          ),
+        );
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync,
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+        expect(activeClientPeers, ['host-sse-switch-1']);
+        expect(host1Sync.activeHostSseClientCount, 1);
+
+        // Backgrounding (inactive -> hidden -> paused) immediately disconnects SSE.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 100));
+        expect(activeClientPeers, isEmpty);
+
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 100));
+        expect(activeClientPeers, isEmpty);
+
+        // Resuming (hidden -> inactive -> resumed) reconnects SSE to host1.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+        expect(activeClientPeers, ['host-sse-switch-1']);
+
+        // Manual sync to Host 2 makes Host 2 peers.first -> SSE switches to Host 2!
+        clockClient.advance(const Duration(minutes: 1));
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session2!.host,
+            port: session2.port,
+            pairCode: session2.pairCode,
+          ),
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 250));
+        expect(activeClientPeers, ['host-sse-switch-2']);
+        expect(host2Sync.activeHostSseClientCount, 1);
+
+        // Forgetting both hosts stops SSE completely.
+        await tester.runAsync(() async {
+          await clientSync.removeRememberedPeer('host-sse-switch-2');
+          await clientSync.removeRememberedPeer('host-sse-switch-1');
+        });
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 150));
+        expect(activeClientPeers, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'legacy host returning 404 on GET /sync/events degrades silently without error toast while resume and manual sync keep working (#119)',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 20, 12, 0, 0));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 20, 12, 0, 0));
+
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-legacy-404',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-legacy-404',
+          deviceName: 'Legacy-Windows',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/legacy_404_host.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        var sseAttempts = 0;
+        final clientSync = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/legacy_404_client.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+          eventStreamOpener: (_) {
+            sseAttempts++;
+            return Stream<LanSyncSseEvent>.error(
+              const LanSyncSseHttpException(HttpStatus.notFound),
+            );
+          },
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync.dispose);
+
+        final inventoryHost = InventoryService(
+          db: dbHost,
+          deviceId: 'host-legacy-404',
+          clock: clockHost,
+        );
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync,
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+
+        // 404 was received once, no error SnackBar shown, no SSE retry loop.
+        expect(sseAttempts, 1);
+        expect(find.byType(SnackBar), findsNothing);
+
+        // Windows adds stock -> app resume auto-sync still pulls it.
+        clockHost.advance(const Duration(seconds: 10));
+        clockClient.advance(const Duration(seconds: 10));
+        await tester.runAsync(
+          () => inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'LEGACY-RESUME-1',
+            color: '黑色',
+            size: 'M',
+            quantity: 3,
+          ),
+        );
+        _simulateAppResume(tester);
+        await _waitForFinder(tester, find.text('LEGACY-RESUME-1'));
+        expect(sseAttempts, 1);
+
+        // Windows adds another style -> manual one-tap sync still pulls it.
+        clockHost.advance(const Duration(seconds: 10));
+        clockClient.advance(const Duration(seconds: 10));
+        await tester.runAsync(
+          () => inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'LEGACY-MANUAL-2',
+            color: '白色',
+            size: 'L',
+            quantity: 5,
+          ),
+        );
+        await tester.tap(find.byKey(const Key('mobile_lan_sync_button')));
+        await tester.pump();
+        await _waitForFinder(tester, find.text('LEGACY-MANUAL-2'));
+        expect(sseAttempts, 1);
+      },
+    );
+  });
+
+  group('MobileInventoryScreen foreground SSE active-edit safety (#120)', () {
+    HttpOverrides? previousHttpOverrides;
+
+    setUp(() {
+      previousHttpOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+    });
+
+    tearDown(() {
+      HttpOverrides.global = previousHttpOverrides;
+    });
+
+    Future<
+        ({
+          FakeClock clockHost,
+          FakeClock clockClient,
+          InventoryService inventoryHost,
+          InventoryService inventoryClient,
+          LanSyncService hostSync,
+          LanSyncService clientSync,
+        })> startPairedSseEnvironment(
+      WidgetTester tester,
+      String tag,
+    ) async {
+      final clockHost = FakeClock(DateTime.utc(2026, 12, 15, 10));
+      final clockClient = FakeClock(DateTime.utc(2026, 12, 15, 10));
+      final dbHost = createInMemoryTestDatabase(
+        deviceId: 'host-safety-$tag',
+        clock: clockHost,
+      );
+      final dbClient = createInMemoryTestDatabase(
+        deviceId: kTestDeviceId,
+        clock: clockClient,
+      );
+      addTearDown(dbHost.close);
+      addTearDown(dbClient.close);
+      await dbHost.listWarehouses();
+      await dbClient.listWarehouses();
+
+      final hostSync = LanSyncService(
+        db: dbHost,
+        deviceId: 'host-safety-$tag',
+        deviceName: 'Windows-PC',
+        peerStore: SyncPeerStore(
+          filePath: '/mem/safety_${tag}_host_peers.json',
+          platformIO: InMemoryPeerIO(),
+        ),
+        clock: clockHost,
+        hostBindAddress: InternetAddress.loopbackIPv4,
+        hostAdvertisedIp: '127.0.0.1',
+        hostPreferredPort: 0,
+        discoveryTransport: NoopDiscoveryTransport(),
+        sseDebounce: const Duration(milliseconds: 50),
+        sseMaxWait: const Duration(milliseconds: 120),
+      );
+      final clientSync = LanSyncService(
+        db: dbClient,
+        deviceId: kTestDeviceId,
+        deviceName: 'Android-Phone',
+        peerStore: SyncPeerStore(
+          filePath: '/mem/safety_${tag}_client_peers.json',
+          platformIO: InMemoryPeerIO(),
+        ),
+        clock: clockClient,
+        discoveryTransport: NoopDiscoveryTransport(),
+      );
+      addTearDown(hostSync.dispose);
+      addTearDown(clientSync.dispose);
+
+      final inventoryHost = InventoryService(
+        db: dbHost,
+        deviceId: 'host-safety-$tag',
+        clock: clockHost,
+        onDataMutated: hostSync.notifyLocalDataChanged,
+      );
+      final inventoryClient = InventoryService(
+        db: dbClient,
+        deviceId: kTestDeviceId,
+        clock: clockClient,
+      );
+
+      final session = await tester.runAsync(() => hostSync.startHost());
+      await tester.runAsync(
+        () => clientSync.syncWithPairCode(
+          host: session!.host,
+          port: session.port,
+          pairCode: session.pairCode,
+        ),
+      );
+
+      return (
+        clockHost: clockHost,
+        clockClient: clockClient,
+        inventoryHost: inventoryHost,
+        inventoryClient: inventoryClient,
+        hostSync: hostSync,
+        clientSync: clientSync,
+      );
+    }
+
+    testWidgets(
+      'MobileStyleCard preserves focused inline SKU quantity draft text when parent rebuilds with updated On-Hand Quantity',
+      (tester) async {
+        const now = 1700000000000;
+        const style = Style(
+          id: 'style-1',
+          warehouseId: WarehouseIds.warehouseA,
+          itemCode: 'SAFE-100',
+          itemCodeNorm: 'safe-100',
+          sortOrder: 1,
+          createdAt: now,
+          updatedAt: now,
+          updatedByDeviceId: kTestDeviceId,
+        );
+        const sku = SkusData(
+          id: 'sku-1',
+          styleId: 'style-1',
+          color: '黑色',
+          colorNorm: '黑色',
+          size: 'M',
+          sizeNorm: 'm',
+          createdAt: now,
+          updatedAt: now,
+          updatedByDeviceId: kTestDeviceId,
+        );
+
+        Widget buildCard(int onHandQuantity) {
+          return MaterialApp(
+            locale: const Locale('zh'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: MobileStyleCard(
+                detail: StyleDetail(
+                  style: style,
+                  skus: [
+                    SkuWithQuantity(sku: sku, onHandQuantity: onHandQuantity),
+                  ],
+                  totalQuantity: onHandQuantity,
+                ),
+              ),
+            ),
+          );
+        }
+
+        await tester.pumpWidget(buildCard(10));
+        await tester.pumpAndSettle();
+
+        final qtyFinder = find.byKey(const Key('mobile_sku_qty_input_sku-1'));
+        await tester.tap(qtyFinder);
+        await tester.pump();
+        await tester.enterText(qtyFinder, '42');
+        await tester.pump();
+
+        expect(
+          tester.widget<TextField>(qtyFinder).controller?.text,
+          '42',
+        );
+
+        // External refresh arrives with a different onHandQuantity (25) while focused.
+        await tester.pumpWidget(buildCard(25));
+        await tester.pump();
+
+        // Focused draft text must NOT be overwritten!
+        expect(
+          tester.widget<TextField>(qtyFinder).controller?.text,
+          '42',
+        );
+      },
+    );
+
+    testWidgets(
+      'defers SSE auto-sync while inline SKU quantity field is focused, preserves draft text, and flushes sync after blur commit',
+      (tester) async {
+        final env = await startPairedSseEnvironment(tester, 'inline_focus');
+
+        final seeded = await tester.runAsync(
+          () => env.inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'EDIT-100',
+            color: '黑色',
+            size: 'M',
+            quantity: 10,
+          ),
+        );
+
+        await _pumpMobileScreen(
+          tester,
+          service: env.inventoryClient,
+          clock: env.clockClient,
+          lanSyncService: env.clientSync,
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+        expect(env.hostSync.activeHostSseClientCount, 1);
+
+        // Focus inline quantity input and type uncommitted draft '42'.
+        final qtyFinder = find.byKey(
+          Key('mobile_sku_qty_input_${seeded!.skuId}'),
+        );
+        await tester.tap(qtyFinder);
+        await tester.pump();
+        await tester.enterText(qtyFinder, '42');
+        await tester.pump();
+        expect(tester.widget<TextField>(qtyFinder).controller?.text, '42');
+
+        // Windows adds a new Style while inline quantity field is focused.
+        env.clockHost.advance(const Duration(seconds: 10));
+        await tester.runAsync(
+          () => env.inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'DEFERRED-INLINE-200',
+            color: '白色',
+            size: 'L',
+            quantity: 8,
+          ),
+        );
+
+        // Give SSE ample time to deliver; sync must stay deferred while focused.
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 300));
+        expect(find.text('DEFERRED-INLINE-200'), findsNothing);
+        expect(tester.widget<TextField>(qtyFinder).controller?.text, '42');
+
+        // Blur the field -> commits '42' locally and automatically flushes deferred SSE sync.
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump();
+
+        await _waitForFinder(tester, find.text('DEFERRED-INLINE-200'));
+        expect(find.text('DEFERRED-INLINE-200'), findsOneWidget);
+        expect(tester.widget<TextField>(qtyFinder).controller?.text, '42');
+
+        // Verify local edit '42' was committed before/with the flushed sync and reached Windows.
+        final hostStyles = await env.inventoryHost.listWarehouseInventory(
+          warehouseId: WarehouseIds.warehouseA,
+        );
+        final syncedStyle = hostStyles.firstWhere(
+          (d) => d.style.itemCode == 'EDIT-100',
+        );
+        expect(syncedStyle.totalQuantity, 42);
+      },
+    );
+
+    testWidgets(
+      'defers SSE auto-sync while in manage mode and flushes sync automatically after exiting manage mode',
+      (tester) async {
+        final env = await startPairedSseEnvironment(tester, 'manage_mode');
+
+        await tester.runAsync(
+          () => env.inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'MANAGE-100',
+            color: '黑色',
+            size: 'M',
+            quantity: 5,
+          ),
+        );
+
+        await _pumpMobileScreen(
+          tester,
+          service: env.inventoryClient,
+          clock: env.clockClient,
+          lanSyncService: env.clientSync,
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+        expect(env.hostSync.activeHostSseClientCount, 1);
+
+        // Enter manage/jiggle-reorder mode.
+        await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 70));
+
+        // Windows adds a new Style while Android is in manage mode.
+        env.clockHost.advance(const Duration(seconds: 10));
+        await tester.runAsync(
+          () => env.inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'DEFERRED-MANAGE-300',
+            color: '白色',
+            size: 'L',
+            quantity: 6,
+          ),
+        );
+
+        // Sync must stay deferred while in manage mode.
+        await _drainRealAsync(
+          tester,
+          duration: const Duration(milliseconds: 300),
+          settle: false,
+        );
+        expect(find.text('DEFERRED-MANAGE-300'), findsNothing);
+
+        // Exit manage mode -> deferred SSE sync flushes automatically.
+        await tester.tap(find.byKey(const Key('mobile_manage_mode_button')));
+        await tester.pump();
+
+        await _waitForFinder(tester, find.text('DEFERRED-MANAGE-300'));
+        expect(find.text('DEFERRED-MANAGE-300'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'defers SSE auto-sync while dialogs, bottom sheets, or pushed sub-pages are open and flushes automatically upon returning',
+      (tester) async {
+        final env = await startPairedSseEnvironment(tester, 'non_current_route');
+
+        final seeded = await tester.runAsync(
+          () => env.inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'ROUTE-BASE-100',
+            color: '黑色',
+            size: 'M',
+            quantity: 5,
+          ),
+        );
+
+        var hostSyncCount = 0;
+        final hostSyncSub = env.hostSync.onHostSyncCompleted.listen((_) {
+          hostSyncCount++;
+        });
+        addTearDown(hostSyncSub.cancel);
+
+        await _pumpMobileScreen(
+          tester,
+          service: env.inventoryClient,
+          clock: env.clockClient,
+          lanSyncService: env.clientSync,
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+        expect(env.hostSync.activeHostSseClientCount, 1);
+
+        Future<void> triggerRemoteStyle(String itemCode) async {
+          env.clockHost.advance(const Duration(seconds: 10));
+          await tester.runAsync(
+            () => env.inventoryHost.registerStock(
+              warehouseId: WarehouseIds.warehouseA,
+              itemCode: itemCode,
+              color: '白色',
+              size: 'L',
+              quantity: 3,
+            ),
+          );
+          await _drainRealAsync(tester, duration: const Duration(milliseconds: 280));
+        }
+
+        // 1. Edit SKU dialog.
+        final countBeforeDialog = hostSyncCount;
+        await tester.tap(find.byKey(Key('mobile_sku_label_${seeded!.skuId}')));
+        await tester.pumpAndSettle();
+        await triggerRemoteStyle('DEFERRED-DIALOG-401');
+        expect(hostSyncCount, countBeforeDialog);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        await _waitForFinder(tester, find.text('DEFERRED-DIALOG-401'));
+        expect(hostSyncCount, greaterThan(countBeforeDialog));
+        expect(find.text('DEFERRED-DIALOG-401'), findsOneWidget);
+
+        // 2. Warehouse switcher bottom sheet.
+        final countBeforeSheet = hostSyncCount;
+        await tester.tap(find.byKey(const Key('mobile_warehouse_switcher')));
+        await tester.pumpAndSettle();
+        await triggerRemoteStyle('DEFERRED-SHEET-402');
+        expect(hostSyncCount, countBeforeSheet);
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        await _waitForFinder(tester, find.text('DEFERRED-SHEET-402'));
+        expect(hostSyncCount, greaterThan(countBeforeSheet));
+        expect(find.text('DEFERRED-SHEET-402'), findsOneWidget);
+
+        // 3. RegisterStockPage.
+        final countBeforeRegister = hostSyncCount;
+        await tester.tap(find.byKey(const Key('mobile_register_button')));
+        await tester.pumpAndSettle();
+        await triggerRemoteStyle('DEFERRED-REG-403');
+        expect(hostSyncCount, countBeforeRegister);
+        Navigator.of(tester.element(find.byType(Scaffold).last)).pop();
+        await tester.pumpAndSettle();
+        await _waitForFinder(tester, find.text('DEFERRED-REG-403'));
+        expect(hostSyncCount, greaterThan(countBeforeRegister));
+        expect(find.text('DEFERRED-REG-403'), findsOneWidget);
+
+        // 4. MobileSettingsPage.
+        final countBeforeSettings = hostSyncCount;
+        await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('mobile_menu_settings')));
+        await tester.pumpAndSettle();
+        await triggerRemoteStyle('DEFERRED-SETTINGS-404');
+        expect(hostSyncCount, countBeforeSettings);
+        Navigator.of(tester.element(find.byType(Scaffold).last)).pop();
+        await tester.pumpAndSettle();
+        await _waitForFinder(tester, find.text('DEFERRED-SETTINGS-404'));
+        expect(hostSyncCount, greaterThan(countBeforeSettings));
+        expect(find.text('DEFERRED-SETTINGS-404'), findsOneWidget);
+
+        // 5. LanSyncPage.
+        final countBeforeLanSync = hostSyncCount;
+        await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('mobile_menu_lan_sync_management')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(LanSyncPage), findsOneWidget);
+        await triggerRemoteStyle('DEFERRED-LANSYNC-405');
+        expect(hostSyncCount, countBeforeLanSync);
+        Navigator.of(tester.element(find.byType(Scaffold).last)).pop();
+        await tester.pumpAndSettle();
+        await _waitForFinder(tester, find.text('DEFERRED-LANSYNC-405'));
+        expect(hostSyncCount, greaterThan(countBeforeLanSync));
+        expect(find.text('DEFERRED-LANSYNC-405'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'does not treat focused top search field as busy: SSE auto-sync refreshes filtered list in place while preserving query and focus',
+      (tester) async {
+        final env = await startPairedSseEnvironment(tester, 'search_live');
+
+        await tester.runAsync(() async {
+          await env.inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'SEARCH-MATCH-1',
+            color: '黑色',
+            size: 'M',
+            quantity: 5,
+          );
+          await env.inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'OTHER-999',
+            color: '灰色',
+            size: 'S',
+            quantity: 2,
+          );
+        });
+
+        await _pumpMobileScreen(
+          tester,
+          service: env.inventoryClient,
+          clock: env.clockClient,
+          lanSyncService: env.clientSync,
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+        expect(env.hostSync.activeHostSseClientCount, 1);
+
+        final searchFinder = find.byKey(const Key('mobile_search_field'));
+        final searchEditableFinder = find.descendant(
+          of: searchFinder,
+          matching: find.byType(EditableText),
+        );
+
+        // Focus search field and type query 'SEARCH-MATCH'.
+        await tester.tap(searchFinder);
+        await tester.pump();
+        await tester.enterText(searchFinder, 'SEARCH-MATCH');
+        await tester.pumpAndSettle();
+
+        expect(find.text('SEARCH-MATCH-1'), findsOneWidget);
+        expect(find.text('OTHER-999'), findsNothing);
+        expect(
+          tester.widget<EditableText>(searchEditableFinder).focusNode.hasFocus,
+          isTrue,
+        );
+
+        // Windows adds one matching Style and one non-matching Style while search field is focused.
+        env.clockHost.advance(const Duration(seconds: 10));
+        await tester.runAsync(() async {
+          await env.inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'SEARCH-MATCH-2',
+            color: '白色',
+            size: 'L',
+            quantity: 7,
+          );
+          await env.inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'UNRELATED-888',
+            color: '蓝色',
+            size: 'XL',
+            quantity: 4,
+          );
+        });
+
+        // Must sync immediately without blurring the search field!
+        await _waitForFinder(tester, find.text('SEARCH-MATCH-2'));
+        expect(find.text('SEARCH-MATCH-1'), findsOneWidget);
+        expect(find.text('SEARCH-MATCH-2'), findsOneWidget);
+        expect(find.text('UNRELATED-888'), findsNothing);
+        expect(
+          tester.widget<TextField>(searchFinder).controller?.text,
+          'SEARCH-MATCH',
+        );
+        expect(
+          tester.widget<EditableText>(searchEditableFinder).focusNode.hasFocus,
+          isTrue,
+        );
+      },
+    );
+  });
+
+  group('Restore syncEpoch guard banner, badge, and resolution dialog', () {
+    HttpOverrides? previousHttpOverrides;
+
+    setUp(() {
+      previousHttpOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+    });
+
+    tearDown(() {
+      HttpOverrides.global = previousHttpOverrides;
+    });
+
+    testWidgets(
+      'shows persistent banner and alert badge on host epoch mismatch across restart, blocks silent merge, and resolves via bidirectional merge resuming SSE',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 16, 10));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 16, 10));
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-epoch-ui-1',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+        await dbHost.listWarehouses();
+        await dbClient.listWarehouses();
+
+        final sharedClientPeerIO = InMemoryPeerIO();
+        final hostPeerStore = SyncPeerStore(
+          filePath: '/mem/epoch_ui_host_peers.json',
+          platformIO: InMemoryPeerIO(),
+        );
+        final clientPeerStore1 = SyncPeerStore(
+          filePath: '/mem/epoch_ui_client_peers.json',
+          platformIO: sharedClientPeerIO,
+        );
+
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-epoch-ui-1',
+          deviceName: 'Windows-Store-PC',
+          peerStore: hostPeerStore,
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: NoopDiscoveryTransport(),
+          sseDebounce: const Duration(milliseconds: 40),
+          sseMaxWait: const Duration(milliseconds: 120),
+        );
+        final clientSync1 = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: clientPeerStore1,
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync1.dispose);
+
+        final inventoryHost = InventoryService(
+          db: dbHost,
+          deviceId: 'host-epoch-ui-1',
+          clock: clockHost,
+          onDataMutated: hostSync.notifyLocalDataChanged,
+        );
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        // Initial pair & sync establishes lastPeerSyncEpoch.
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync1.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
+
+        // Add local Android record that must NOT silently merge after host restore.
+        await tester.runAsync(
+          () => inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'PHONE-ONLY-01',
+            color: '黑',
+            size: 'M',
+            quantity: 4,
+          ),
+        );
+
+        // Simulate Windows .jmbak restore: stop host, rotate epoch, restart on same port.
+        await tester.runAsync(() async {
+          await hostSync.stopHost();
+          await hostSync.rotateHostSyncEpoch();
+          await hostSync.startHost(port: session!.port);
+        });
+
+        // Launch Android UI: launch auto-sync detects epoch mismatch -> shows Banner + badge.
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync1,
+        );
+        await _waitForFinder(
+          tester,
+          find.byKey(const Key('mobile_restore_conflict_banner')),
+        );
+        expect(find.text('检测到备份恢复，自动同步已暂停'), findsOneWidget);
+        expect(find.text('立即处理'), findsOneWidget);
+        expect(
+          find.byKey(const Key('mobile_lan_sync_conflict_badge')),
+          findsOneWidget,
+        );
+
+        // Host must NOT have received PHONE-ONLY-01 silently.
+        final hostStylesBefore = await tester.runAsync(
+          () => inventoryHost.listWarehouseInventory(
+            warehouseId: WarehouseIds.warehouseA,
+          ),
+        );
+        expect(
+          hostStylesBefore!.where((s) => s.style.itemCode == 'PHONE-ONLY-01'),
+          isEmpty,
+        );
+
+        // Simulate app restart: mount a fresh MobileInventoryScreen backed by a new
+        // LanSyncService reading the same sync_peers.json -> Banner & badge persist!
+        final clientSync2 = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/epoch_ui_client_peers.json',
+            platformIO: sharedClientPeerIO,
+          ),
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        addTearDown(clientSync2.dispose);
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync2,
+        );
+        await _waitForFinder(
+          tester,
+          find.byKey(const Key('mobile_restore_conflict_banner')),
+        );
+        expect(
+          find.byKey(const Key('mobile_lan_sync_conflict_badge')),
+          findsOneWidget,
+        );
+
+        // Tap "立即处理" -> opens conflict resolution dialog.
+        await tester.tap(
+          find.byKey(const Key('mobile_restore_conflict_resolve_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('lan_sync_restore_conflict_dialog')),
+          findsOneWidget,
+        );
+        expect(find.text('常规双向合并（保留手机新增记录）'), findsOneWidget);
+
+        // Choose bidirectional merge -> merges data, clears Banner & badge, resumes SSE.
+        await tester.tap(
+          find.byKey(const Key('lan_sync_conflict_merge_button')),
+        );
+        final mergeDeadline = DateTime.now().add(const Duration(seconds: 5));
+        while (DateTime.now().isBefore(mergeDeadline)) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump();
+          if (find
+                  .byKey(const Key('lan_sync_restore_conflict_dialog'))
+                  .evaluate()
+                  .isEmpty &&
+              find
+                  .byKey(const Key('mobile_restore_conflict_banner'))
+                  .evaluate()
+                  .isEmpty) {
+            break;
+          }
+        }
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 150));
+
+        expect(
+          find.byKey(const Key('mobile_restore_conflict_banner')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('mobile_lan_sync_conflict_badge')),
+          findsNothing,
+        );
+
+        final hostStylesAfter = await tester.runAsync(
+          () => inventoryHost.listWarehouseInventory(
+            warehouseId: WarehouseIds.warehouseA,
+          ),
+        );
+        expect(
+          hostStylesAfter!.where((s) => s.style.itemCode == 'PHONE-ONLY-01'),
+          hasLength(1),
+        );
+
+        // Verify foreground SSE auto-sync resumed after resolution!
+        clockHost.advance(const Duration(minutes: 1));
+        await tester.runAsync(
+          () => inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'POST-RESOLVE-SSE',
+            color: '白',
+            size: 'L',
+            quantity: 7,
+          ),
+        );
+        await _waitForFinder(tester, find.text('POST-RESOLVE-SSE'));
+      },
+    );
+
+    testWidgets(
+      'local Android restore guard pauses auto-sync and opens resolution dialog when tapping top-bar sync icon',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 16, 10));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 16, 10));
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-local-guard-1',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+        await dbHost.listWarehouses();
+        await dbClient.listWarehouses();
+
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-local-guard-1',
+          deviceName: 'Windows-Store-PC',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/local_guard_host_peers.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        final clientSync = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/local_guard_client_peers.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync.dispose);
+
+        final inventoryHost = InventoryService(
+          db: dbHost,
+          deviceId: 'host-local-guard-1',
+          clock: clockHost,
+          onDataMutated: hostSync.notifyLocalDataChanged,
+        );
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
+
+        // Host adds a record, then Android restores a local backup.
+        await tester.runAsync(
+          () => inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'HOST-ONLY-AFTER-LOCAL-RESTORE',
+            color: '红',
+            size: 'S',
+            quantity: 2,
+          ),
+        );
+        await tester.runAsync(() => clientSync.markLocalBackupRestored());
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync,
+        );
+        await _waitForFinder(
+          tester,
+          find.byKey(const Key('mobile_restore_conflict_banner')),
+        );
+        expect(
+          find.byKey(const Key('mobile_lan_sync_conflict_badge')),
+          findsOneWidget,
+        );
+
+        // Resume lifecycle must not auto-sync while local restore guard is active.
+        clockClient.advance(const Duration(seconds: 10));
+        _simulateAppResume(tester);
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+        expect(find.text('HOST-ONLY-AFTER-LOCAL-RESTORE'), findsNothing);
+
+        // Tapping top-bar sync icon opens the conflict resolution dialog.
+        await tester.tap(find.byKey(const Key('mobile_lan_sync_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('lan_sync_restore_conflict_dialog')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const Key('lan_sync_conflict_merge_button')),
+        );
+        await _waitForFinder(tester, find.text('HOST-ONLY-AFTER-LOCAL-RESTORE'));
+        expect(
+          find.byKey(const Key('mobile_restore_conflict_banner')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('mobile_lan_sync_conflict_badge')),
+          findsNothing,
+        );
+      },
+    );
   });
 }

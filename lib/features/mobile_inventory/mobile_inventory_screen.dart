@@ -7,8 +7,11 @@ import 'package:jiumi_inventory/core/theme/app_tokens.dart';
 import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/features/export/export_excel_dialog.dart';
 import 'package:jiumi_inventory/features/lan_sync/lan_sync_page.dart';
+import 'package:jiumi_inventory/features/lan_sync/widgets/lan_sync_restore_conflict_dialog.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_settings_page.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/register_stock_page.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/widgets/mobile_jiggle_card.dart';
@@ -21,6 +24,7 @@ import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/backup/backup_restore_service.dart';
 import 'package:jiumi_inventory/services/export/export_service.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_foreground_watcher.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
 import 'package:jiumi_inventory/services/update/update_controller.dart';
 import 'package:material_ui/material_ui.dart';
@@ -81,12 +85,130 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
   bool _isManageMode = false;
   bool _isQuickSyncing = false;
   bool _isSyncInFlight = false;
+  final Set<String> _focusedSkuIds = <String>{};
+  ModalRoute<dynamic>? _modalRoute;
+  bool _isCurrentRoute = true;
+  bool _flushScheduled = false;
+  bool _isForeground = true;
+  bool _hasPendingSseSync = false;
   DateTime? _lastAutoSyncAt;
+  LanSyncForegroundWatcher? _foregroundSseWatcher;
+  SyncRestoreConflictGuard? _restoreConflictGuard;
+  StreamSubscription<SyncRestoreConflictGuard?>? _restoreGuardSub;
+
+  bool get _isBusyForAutoSync {
+    if (_focusedSkuIds.isNotEmpty) return true;
+    if (_isManageMode) return true;
+    final isCurrent = _modalRoute?.isCurrent ?? _isCurrentRoute;
+    if (!isCurrent) return true;
+    return false;
+  }
+
+  void _scheduleFlushPendingSseSync() {
+    if (_flushScheduled) return;
+    _flushScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _flushScheduled = false;
+      _flushPendingSseSyncIfIdle();
+    });
+  }
+
+  void _flushPendingSseSyncIfIdle() {
+    if (!mounted ||
+        !_isForeground ||
+        !_hasPendingSseSync ||
+        _isSyncInFlight ||
+        _isBusyForAutoSync ||
+        _restoreConflictGuard != null) {
+      return;
+    }
+    _hasPendingSseSync = false;
+    unawaited(_runSilentAutoSync(bypassCooldown: true));
+  }
+
+  void _handleSkuQuantityFocusChanged(String skuId, bool hasFocus) {
+    if (hasFocus) {
+      _focusedSkuIds.add(skuId);
+      return;
+    }
+    _focusedSkuIds.remove(skuId);
+    _flushPendingSseSyncIfIdle();
+  }
+
+  bool _exitManageModeIfNeeded({bool flush = true}) {
+    if (!_isManageMode) return false;
+    setState(() {
+      _isManageMode = false;
+    });
+    if (flush) {
+      _flushPendingSseSyncIfIdle();
+    }
+    return true;
+  }
+
+  Future<void> _switchActiveWarehouse(
+    String nextWarehouseId, {
+    bool reloadWarehouses = false,
+  }) async {
+    final exitedManageMode = _exitManageModeIfNeeded(flush: false);
+    setState(() {
+      _activeWarehouseId = nextWarehouseId;
+    });
+    await _refreshInventory(reloadWarehouses: reloadWarehouses);
+    if (exitedManageMode) {
+      _flushPendingSseSyncIfIdle();
+    }
+  }
 
   void _toggleManageMode() {
+    if (_isManageMode) {
+      _exitManageModeIfNeeded();
+      return;
+    }
     setState(() {
-      _isManageMode = !_isManageMode;
+      _isManageMode = true;
     });
+  }
+
+  void _configureForegroundSseWatcher({bool startIfForeground = false}) {
+    _foregroundSseWatcher?.dispose();
+    _foregroundSseWatcher = null;
+    unawaited(_restoreGuardSub?.cancel());
+    _restoreGuardSub = null;
+    final service = widget.lanSyncService;
+    if (service == null) return;
+    _restoreGuardSub = service.onRestoreConflictGuardChanged.listen(
+      _handleRestoreConflictGuardChanged,
+    );
+    _foregroundSseWatcher = LanSyncForegroundWatcher(
+      lanSyncService: service,
+      onRemoteChangeDetected: _handleRemoteSseChange,
+    );
+    if (startIfForeground && _isForeground && _restoreConflictGuard == null) {
+      _foregroundSseWatcher!.start();
+    }
+  }
+
+  void _handleRestoreConflictGuardChanged(SyncRestoreConflictGuard? guard) {
+    if (!mounted) return;
+    if (_restoreConflictGuard == guard) return;
+    setState(() {
+      _restoreConflictGuard = guard;
+    });
+    if (guard != null) {
+      _hasPendingSseSync = false;
+    } else if (_isForeground && !_isLoading) {
+      _foregroundSseWatcher?.start();
+    }
+  }
+
+  void _handleRemoteSseChange(int _) {
+    if (!mounted || !_isForeground || _restoreConflictGuard != null) return;
+    if (_isSyncInFlight || _isBusyForAutoSync) {
+      _hasPendingSseSync = true;
+      return;
+    }
+    unawaited(_runSilentAutoSync(bypassCooldown: true));
   }
 
   @override
@@ -94,7 +216,21 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.updateController?.addListener(_handleUpdateControllerChanged);
+    _configureForegroundSseWatcher();
     _loadInitial();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    final isCurrent = route?.isCurrent ?? true;
+    final wasCurrent = _isCurrentRoute;
+    _modalRoute = route;
+    _isCurrentRoute = isCurrent;
+    if (!wasCurrent && isCurrent && _hasPendingSseSync) {
+      _scheduleFlushPendingSseSync();
+    }
   }
 
   @override
@@ -104,10 +240,17 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       oldWidget.updateController?.removeListener(_handleUpdateControllerChanged);
       widget.updateController?.addListener(_handleUpdateControllerChanged);
     }
+    if (oldWidget.lanSyncService != widget.lanSyncService) {
+      _configureForegroundSseWatcher(startIfForeground: !_isLoading);
+    }
   }
 
   @override
   void dispose() {
+    _foregroundSseWatcher?.dispose();
+    _foregroundSseWatcher = null;
+    unawaited(_restoreGuardSub?.cancel());
+    _restoreGuardSub = null;
     widget.updateController?.removeListener(_handleUpdateControllerChanged);
     WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
@@ -121,8 +264,21 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      unawaited(_runSilentAutoSync());
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _isForeground = true;
+        if (_restoreConflictGuard == null) {
+          unawaited(_runSilentAutoSync());
+          _foregroundSseWatcher?.start();
+        }
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        _isForeground = false;
+        _hasPendingSseSync = false;
+        _foregroundSseWatcher?.stop();
+      case AppLifecycleState.inactive:
+        break;
     }
   }
 
@@ -153,13 +309,34 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         _isLoading = false;
         _loadError = null;
       });
-      unawaited(_runSilentAutoSync());
+      unawaited(_initializeLanSyncState());
     } catch (error) {
       if (!mounted || seq != _refreshRequestSeq) return;
       setState(() {
         _isLoading = false;
         _loadError = error;
       });
+    }
+  }
+
+  Future<void> _initializeLanSyncState() async {
+    final service = widget.lanSyncService;
+    if (service == null) return;
+    SyncRestoreConflictGuard? persistedGuard;
+    try {
+      persistedGuard = await service.getRestoreConflictGuard();
+    } catch (_) {
+      persistedGuard = null;
+    }
+    if (!mounted) return;
+    if (persistedGuard != null) {
+      _handleRestoreConflictGuardChanged(persistedGuard);
+      return;
+    }
+    if (_restoreConflictGuard != null) return;
+    unawaited(_runSilentAutoSync());
+    if (_isForeground) {
+      _foregroundSseWatcher?.start();
     }
   }
 
@@ -179,16 +356,17 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       final resolvedActiveId = resolveActiveWarehouseId(warehouses, activeId);
       if (resolvedActiveId == null) {
         if (!mounted || seq != _refreshRequestSeq) return false;
+        final warehouseChanged = _activeWarehouseId != null;
         setState(() {
-          if (_activeWarehouseId != null) {
-            _isManageMode = false;
-          }
           _warehouses = warehouses;
           _activeWarehouseId = null;
           _styles = const [];
           _isLoading = false;
           _loadError = null;
         });
+        if (warehouseChanged) {
+          _exitManageModeIfNeeded();
+        }
         return true;
       }
 
@@ -197,16 +375,17 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         query: query,
       );
       if (!mounted || seq != _refreshRequestSeq) return false;
+      final warehouseChanged = resolvedActiveId != _activeWarehouseId;
       setState(() {
-        if (resolvedActiveId != _activeWarehouseId) {
-          _isManageMode = false;
-        }
         _warehouses = warehouses;
         _activeWarehouseId = resolvedActiveId;
         _styles = styles;
         _isLoading = false;
         _loadError = null;
       });
+      if (warehouseChanged) {
+        _exitManageModeIfNeeded();
+      }
       return true;
     } catch (error) {
       if (!mounted || seq != _refreshRequestSeq) return false;
@@ -237,11 +416,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         if (warehouseId == _activeWarehouseId) {
           return;
         }
-        setState(() {
-          _activeWarehouseId = warehouseId;
-          _isManageMode = false;
-        });
-        await _refreshInventory();
+        await _switchActiveWarehouse(warehouseId);
     }
   }
 
@@ -251,11 +426,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       inventoryService: widget.inventoryService,
     );
     if (!mounted || created == null) return;
-    setState(() {
-      _activeWarehouseId = created.id;
-      _isManageMode = false;
-    });
-    await _refreshInventory(reloadWarehouses: true);
+    await _switchActiveWarehouse(created.id, reloadWarehouses: true);
     if (!mounted) return;
     final l10n = AppLocalizations.of(context)!;
     _showSnackBar(l10n.warehouseCreatedSnack(created.name));
@@ -386,19 +557,119 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     );
   }
 
-  Future<void> _runSilentAutoSync() async {
+  Future<void> _openRestoreConflictDialog() async {
     final service = widget.lanSyncService;
-    if (service == null || _isSyncInFlight || !mounted) return;
+    if (service == null || !mounted) return;
 
-    final now = widget.clock.nowUtc();
-    final lastAttempt = _lastAutoSyncAt;
-    if (lastAttempt != null && now.difference(lastAttempt) < _autoSyncCooldown) {
+    final guard =
+        _restoreConflictGuard ?? await service.getRestoreConflictGuard();
+    if (!mounted || guard == null) return;
+
+    final peers = await service.listRememberedPeers();
+    if (!mounted) return;
+    if (peers.isEmpty) {
+      await _openLanSyncManagement();
       return;
+    }
+
+    final targetPeer = peers.firstWhere(
+      (p) => p.peerDeviceId == guard.peerDeviceId,
+      orElse: () => peers.first,
+    );
+
+    final navigator = Navigator.of(context);
+    final l10n = AppLocalizations.of(context)!;
+    final backupRestoreService = widget.backupRestoreService;
+
+    final resolution = await showDialog<LanSyncRestoreConflictResolution>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => LanSyncRestoreConflictDialog(
+        guard: guard,
+        onOverwriteFromHost: backupRestoreService != null
+            ? () async {
+                await service.resolveRestoreConflictWithHostOverwrite(
+                  peer: targetPeer,
+                  backupRestoreService: backupRestoreService,
+                );
+                return true;
+              }
+            : null,
+        onBidirectionalMerge: () =>
+            service.resolveRestoreConflictWithBidirectionalMerge(targetPeer),
+        onOpenBackupRestore:
+            widget.onBackupRestore ??
+                (backupRestoreService != null
+                    ? () {
+                        unawaited(_openSettingsPage());
+                      }
+                    : null),
+      ),
+    );
+    if (resolution == null) return;
+
+    switch (resolution) {
+      case LanSyncRestoreConflictMerged(:final summary):
+        if (!mounted) return;
+        setState(() {
+          _restoreConflictGuard = null;
+        });
+        await _refreshInventory(reloadWarehouses: true);
+        if (!mounted) return;
+        _showSnackBar(
+          l10n.lanSyncCompletedSnack(summary.sentCount, summary.receivedCount),
+        );
+        if (_isForeground) {
+          _foregroundSseWatcher?.start();
+        }
+      case LanSyncRestoreConflictOverwritten():
+        if (mounted) {
+          setState(() {
+            _restoreConflictGuard = null;
+          });
+          await _refreshInventory(reloadWarehouses: true);
+          if (!mounted) return;
+          _showSnackBar(l10n.lanSyncRestoreConflictOverwriteSuccessSnack);
+          if (_isForeground) {
+            _foregroundSseWatcher?.start();
+          }
+        } else if (navigator.mounted) {
+          showAppToast(
+            navigator.context,
+            l10n.lanSyncRestoreConflictOverwriteSuccessSnack,
+          );
+        }
+    }
+  }
+
+  Future<void> _runSilentAutoSync({bool bypassCooldown = false}) async {
+    final service = widget.lanSyncService;
+    if (service == null ||
+        _isSyncInFlight ||
+        _restoreConflictGuard != null ||
+        !mounted) {
+      return;
+    }
+
+    if (!bypassCooldown) {
+      final now = widget.clock.nowUtc();
+      final lastAttempt = _lastAutoSyncAt;
+      if (lastAttempt != null &&
+          now.difference(lastAttempt) < _autoSyncCooldown) {
+        return;
+      }
     }
 
     _isSyncInFlight = true;
     var attemptedPeerSync = false;
     try {
+      final activeGuard = await service.getRestoreConflictGuard();
+      if (!mounted) return;
+      if (activeGuard != null) {
+        _handleRestoreConflictGuardChanged(activeGuard);
+        return;
+      }
+
       final peers = await service.listRememberedPeers();
       if (!mounted || peers.isEmpty) return;
 
@@ -418,6 +689,14 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
             : summary.peerName.trim();
         _showSnackBar(l10n.lanSyncAutoSyncedSnack(peerName));
       }
+    } on LanSyncException catch (error) {
+      if (error.code == LanSyncErrorCode.restoreConflictGuardActive &&
+          mounted) {
+        final guard = await service.getRestoreConflictGuard();
+        if (mounted && guard != null) {
+          _handleRestoreConflictGuardChanged(guard);
+        }
+      }
     } catch (_) {
       // Automatic launch/foreground sync fails completely silently.
     } finally {
@@ -425,12 +704,17 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         _lastAutoSyncAt = widget.clock.nowUtc();
       }
       _isSyncInFlight = false;
+      _flushPendingSseSyncIfIdle();
     }
   }
 
   Future<void> _handleLanSync() async {
     if (widget.onLanSync != null) {
       widget.onLanSync!();
+      return;
+    }
+    if (_restoreConflictGuard != null) {
+      await _openRestoreConflictDialog();
       return;
     }
     if (_isSyncInFlight) return;
@@ -442,7 +726,16 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     }
 
     _isSyncInFlight = true;
+    var openConflictDialogAfter = false;
     try {
+      final activeGuard = await service.getRestoreConflictGuard();
+      if (!mounted) return;
+      if (activeGuard != null) {
+        _handleRestoreConflictGuardChanged(activeGuard);
+        openConflictDialogAfter = true;
+        return;
+      }
+
       final peers = await service.listRememberedPeers();
       if (!mounted) return;
       if (peers.isEmpty) {
@@ -457,11 +750,34 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
 
       final summary = await service.syncWithPeer(peers.first);
       if (!mounted) return;
+      _foregroundSseWatcher?.resetBackoff();
       await _refreshInventory(reloadWarehouses: true);
       if (!mounted) return;
       final l10n = AppLocalizations.of(context)!;
       _showSnackBar(
         l10n.lanSyncCompletedSnack(summary.sentCount, summary.receivedCount),
+      );
+    } on LanSyncException catch (error) {
+      if (!mounted) return;
+      if (error.code == LanSyncErrorCode.restoreConflictGuardActive) {
+        final guard = await service.getRestoreConflictGuard();
+        if (mounted && guard != null) {
+          _handleRestoreConflictGuardChanged(guard);
+          openConflictDialogAfter = true;
+        }
+        return;
+      }
+      final l10n = AppLocalizations.of(context)!;
+      showAppToast(
+        context,
+        l10n.localizeLanSyncError(error),
+        isError: true,
+        action: SnackBarAction(
+          label: l10n.lanSyncOpenPageAction,
+          onPressed: () {
+            unawaited(_openLanSyncManagement());
+          },
+        ),
       );
     } catch (error) {
       if (!mounted) return;
@@ -484,6 +800,10 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
           _isQuickSyncing = false;
         });
       }
+      _flushPendingSseSyncIfIdle();
+    }
+    if (openConflictDialogAfter && mounted) {
+      await _openRestoreConflictDialog();
     }
   }
 
@@ -530,12 +850,10 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
 
     final last = outcome?.lastResult ?? lastSaved;
     if (last != null && last.warehouseId != _activeWarehouseId) {
-      setState(() {
-        _activeWarehouseId = last.warehouseId;
-        _isManageMode = false;
-      });
+      await _switchActiveWarehouse(last.warehouseId);
+    } else {
+      await _refreshInventory();
     }
-    await _refreshInventory();
 
     if (!mounted || last == null || outcome == null || !outcome.savedOnClose) {
       return;
@@ -588,6 +906,10 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       body: Column(
         children: [
           _buildTopHeader(context, l10n, theme, colorScheme, tokens),
+          if (_restoreConflictGuard != null)
+            LanSyncRestoreGuardBanner(
+              onResolve: _openRestoreConflictDialog,
+            ),
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
@@ -731,7 +1053,20 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
                                 strokeWidth: 2.2,
                               ),
                             )
-                          : const Icon(Icons.sync_outlined),
+                          : Badge(
+                              key: _restoreConflictGuard != null
+                                  ? const Key('mobile_lan_sync_conflict_badge')
+                                  : null,
+                              isLabelVisible: _restoreConflictGuard != null,
+                              smallSize: 8,
+                              backgroundColor: colorScheme.error,
+                              child: Icon(
+                                Icons.sync_outlined,
+                                color: _restoreConflictGuard != null
+                                    ? colorScheme.error
+                                    : null,
+                              ),
+                            ),
                       constraints: const BoxConstraints(
                         minWidth: 48,
                         minHeight: 48,
@@ -928,6 +1263,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       onSetSkuQuantity: _setSkuQuantity,
       onEditSku: _editSku,
       onDeleteSku: (skuEntry) => _deleteSku(detail.style, skuEntry),
+      onSkuQuantityFocusChanged: _handleSkuQuantityFocusChanged,
     );
   }
 
