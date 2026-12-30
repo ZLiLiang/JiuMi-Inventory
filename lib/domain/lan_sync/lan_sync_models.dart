@@ -14,6 +14,11 @@ class LanSyncProtocol {
   static const Duration tokenRenewalThreshold = Duration(days: 30);
   static const Duration defaultSseDebounce = Duration(seconds: 1);
   static const Duration defaultSseMaxWait = Duration(seconds: 3);
+  static const Duration defaultSseHeartbeatInterval = Duration(seconds: 25);
+  static const Duration defaultSseReadTimeout = Duration(seconds: 45);
+  static const Duration defaultSseReconnectBaseDelay = Duration(seconds: 2);
+  static const Duration defaultSseReconnectMaxDelay = Duration(seconds: 30);
+  static const String sseHeartbeatFrame = ': ping\n\n';
   static final RegExp pairCodePattern = RegExp(r'^\d{6}$');
 }
 
