@@ -1,16 +1,20 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 
 import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/domain/backup/backup_models.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
+import 'package:jiumi_inventory/services/backup/backup_archive_codec.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_network_utils.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_merge_engine.dart';
 import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
+import 'package:path/path.dart' as p;
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:uuid/uuid.dart';
@@ -32,6 +36,9 @@ class LanSyncHostSession {
 }
 
 typedef RemoteAddressResolver = InternetAddress? Function(Request request);
+typedef LanSyncBackupSnapshotProducer = Future<void> Function(
+  String outputArchivePath,
+);
 
 /// Temporary local HTTP server for serverless LAN bidirectional sync.
 class LanSyncServer {
@@ -47,6 +54,8 @@ class LanSyncServer {
     this._sseDebounce = LanSyncProtocol.defaultSseDebounce,
     this._sseMaxWait = LanSyncProtocol.defaultSseMaxWait,
     this._sseHeartbeatInterval = LanSyncProtocol.defaultSseHeartbeatInterval,
+    this._backupSnapshotProducer,
+    this._snapshotTempParentDir,
   })  : _clock = clock ?? const SystemClock(),
         _localIpResolver = localIpResolver ?? discoverLocalLanIpv4,
         _httpHealthCheck = httpHealthCheck ?? _defaultHttpServerHealthCheck,
@@ -70,6 +79,8 @@ class LanSyncServer {
   final Duration _sseDebounce;
   final Duration _sseMaxWait;
   final Duration _sseHeartbeatInterval;
+  final LanSyncBackupSnapshotProducer? _backupSnapshotProducer;
+  final Directory? _snapshotTempParentDir;
   final LanSyncMergeEngine _mergeEngine;
 
   final StreamController<LanSyncSummary> _syncCompletedController =
@@ -501,6 +512,10 @@ class LanSyncServer {
       if (request.method == 'GET' && request.url.path == 'sync/events') {
         return _handleEvents(request);
       }
+      if (request.method == 'GET' &&
+          request.url.path == 'sync/backup-snapshot') {
+        return _handleBackupSnapshot(request);
+      }
 
       return _jsonResponse(HttpStatus.notFound, {'error': 'not_found'});
     }
@@ -657,6 +672,121 @@ class LanSyncServer {
       },
       context: const {'shelf.io.buffer_output': false},
     );
+  }
+
+  Future<Response> _handleBackupSnapshot(Request request) async {
+    final now = _clock.nowUtcEpochMs();
+    final auth = await _authenticateBearerToken(request, nowUtcMs: now);
+    if (auth == null) {
+      return _jsonResponse(HttpStatus.unauthorized, {'error': 'unauthorized'});
+    }
+
+    final rawSchemaVersion = request.url.queryParameters['schemaVersion'] ??
+        request.headers[LanSyncProtocol.schemaVersionHeader];
+    final clientSchemaVersion = rawSchemaVersion == null
+        ? null
+        : int.tryParse(rawSchemaVersion.trim());
+    if (clientSchemaVersion == null) {
+      return _jsonResponse(
+        HttpStatus.badRequest,
+        {'error': 'invalid_schema_version'},
+      );
+    }
+    if (clientSchemaVersion != db.schemaVersion) {
+      return _jsonResponse(HttpStatus.conflict, {
+        'error': 'schema_version_mismatch',
+        'message': '两端数据结构版本不一致，请先升级低版本端后再同步。',
+        'hostSchemaVersion': db.schemaVersion,
+        'clientSchemaVersion': clientSchemaVersion,
+      });
+    }
+
+    final parentDir = _snapshotTempParentDir ?? Directory.systemTemp;
+    final tempDir = await parentDir.createTemp('jiumi_lan_snapshot_');
+    final archivePath = p.join(
+      tempDir.path,
+      'snapshot.${BackupConstants.fileExtension}',
+    );
+    try {
+      final producer = _backupSnapshotProducer;
+      if (producer != null) {
+        await producer(archivePath);
+      } else {
+        await _createDefaultBackupSnapshot(archivePath, tempDir);
+      }
+
+      final archiveFile = File(archivePath);
+      if (!await archiveFile.exists()) {
+        throw const FileSystemException('Snapshot archive was not created');
+      }
+      final length = await archiveFile.length();
+      await peerStore.confirmIssuedToken(
+        peerDeviceId: auth.peerDeviceId,
+        token: auth.token,
+      );
+      final hostSyncEpoch = await peerStore.getOrCreateHostSyncEpoch();
+      _hostSyncEpoch = hostSyncEpoch;
+
+      return Response.ok(
+        _streamSnapshotAndCleanup(archiveFile, tempDir),
+        headers: {
+          HttpHeaders.contentTypeHeader: BackupConstants.mimeType,
+          HttpHeaders.contentLengthHeader: '$length',
+          LanSyncProtocol.hostSyncEpochHeader: hostSyncEpoch,
+        },
+      );
+    } catch (_) {
+      await _deleteDirectorySafe(tempDir);
+      return _jsonResponse(
+        HttpStatus.internalServerError,
+        {'error': 'snapshot_create_failed'},
+      );
+    }
+  }
+
+  Future<void> _createDefaultBackupSnapshot(
+    String outputArchivePath,
+    Directory scratchDir,
+  ) async {
+    final snapshotDbPath = p.join(
+      scratchDir.path,
+      BackupConstants.databaseEntryName,
+    );
+    final escapedPath = snapshotDbPath.replaceAll("'", "''");
+    await db.customStatement("VACUUM INTO '$escapedPath';");
+
+    final schemaVersion = db.schemaVersion;
+    final createdAtUtc = _clock.nowUtc();
+    await Isolate.run(
+      () => packBackupArchiveSync(
+        snapshotDbPath: snapshotDbPath,
+        outputArchivePath: outputArchivePath,
+        schemaVersion: schemaVersion,
+        appVersion: BackupConstants.defaultAppVersion,
+        createdAtUtc: createdAtUtc,
+      ),
+    );
+  }
+
+  Stream<List<int>> _streamSnapshotAndCleanup(
+    File archiveFile,
+    Directory tempDir,
+  ) async* {
+    try {
+      yield* archiveFile.openRead();
+    } finally {
+      await _deleteDirectorySafe(tempDir);
+    }
+  }
+
+  static Future<void> _deleteDirectorySafe(Directory dir) async {
+    try {
+      if (await dir.exists()) {
+        await dir.delete(recursive: true);
+      }
+    } catch (_) {
+      // Best-effort cleanup of temporary snapshot artifacts.
+    }
   }
 
   /// Schedules a debounced SSE `change` broadcast to all connected clients.

@@ -3,14 +3,17 @@ import 'dart:io';
 
 import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/domain/backup/backup_models.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
+import 'package:jiumi_inventory/services/backup/backup_restore_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_network_utils.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_client.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_event_client.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_server.dart';
 import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
+import 'package:path/path.dart' as p;
 
 /// Facade bundling [LanSyncServer], [LanSyncClient], and [SyncPeerStore]
 /// for the dual-platform LAN Sync UI.
@@ -32,6 +35,7 @@ class LanSyncService {
     Duration sseHeartbeatInterval = LanSyncProtocol.defaultSseHeartbeatInterval,
     Duration sseReadTimeout = LanSyncProtocol.defaultSseReadTimeout,
     LanSyncEventStreamOpener? eventStreamOpener,
+    LanSyncBackupSnapshotProducer? backupSnapshotProducer,
     void Function()? onDataMutated,
   }) : this._internal(
           db: db,
@@ -50,6 +54,7 @@ class LanSyncService {
           sseHeartbeatInterval: sseHeartbeatInterval,
           sseReadTimeout: sseReadTimeout,
           eventStreamOpener: eventStreamOpener,
+          backupSnapshotProducer: backupSnapshotProducer,
           onDataMutated: onDataMutated,
         );
 
@@ -70,6 +75,7 @@ class LanSyncService {
     required Duration sseHeartbeatInterval,
     required Duration sseReadTimeout,
     LanSyncEventStreamOpener? eventStreamOpener,
+    LanSyncBackupSnapshotProducer? backupSnapshotProducer,
     this._onDataMutated,
   })  : _clock = clock ?? const SystemClock(),
         _discoveryTransport = discoveryTransport,
@@ -87,6 +93,7 @@ class LanSyncService {
           sseDebounce: sseDebounce,
           sseMaxWait: sseMaxWait,
           sseHeartbeatInterval: sseHeartbeatInterval,
+          backupSnapshotProducer: backupSnapshotProducer,
         ),
         _client = LanSyncClient(
           db: db,
@@ -318,6 +325,71 @@ class LanSyncService {
     SyncPeerRecord peer,
   ) {
     return syncWithPeer(peer, allowConflictOverride: true);
+  }
+
+  /// Downloads a standard `.jmbak` snapshot from [peer] into [destinationPath].
+  Future<LanSyncBackupSnapshotDownload> downloadBackupSnapshot(
+    SyncPeerRecord peer, {
+    required String destinationPath,
+  }) {
+    return _client.downloadBackupSnapshot(
+      peer,
+      destinationPath: destinationPath,
+    );
+  }
+
+  /// Downloads the current `.jmbak` snapshot from [peer] and safely replaces
+  /// the local Android database via [backupRestoreService] (creating a
+  /// `pre-restore` safety snapshot, preserving `device.json` and
+  /// `sync_peers.json`, aligning `lastPeerSyncEpoch`, and clearing the restore
+  /// conflict guard before hot-reloading the UI).
+  Future<BackupRestoreResult> resolveRestoreConflictWithHostOverwrite({
+    required SyncPeerRecord peer,
+    required BackupRestoreService backupRestoreService,
+  }) async {
+    final tempDir = await Directory.systemTemp.createTemp(
+      'jiumi_remote_overwrite_',
+    );
+    final archivePath = p.join(
+      tempDir.path,
+      'host_snapshot.${BackupConstants.fileExtension}',
+    );
+    try {
+      final download = await _client.downloadBackupSnapshot(
+        peer,
+        destinationPath: archivePath,
+      );
+      return await backupRestoreService.restoreFromBackup(
+        download.archivePath,
+        onRestoreCompletedOverride: () async {
+          final existingPeer = await peerStore.findPeer(download.peerDeviceId);
+          await peerStore.upsertPeer(
+            SyncPeerRecord(
+              peerDeviceId: download.peerDeviceId,
+              displayName: existingPeer?.displayName ?? download.peerName,
+              lastHost: download.host,
+              lastPort: download.port,
+              pairToken: existingPeer?.pairToken ?? download.pairToken,
+              tokenExpiresAtUtc:
+                  existingPeer?.tokenExpiresAtUtc ?? download.tokenExpiresAtUtc,
+              lastSyncedAtUtc: _clock.nowUtcEpochMs(),
+              lastPeerSyncEpoch: download.hostSyncEpoch,
+            ),
+          );
+          await peerStore.clearRestoreConflictGuard();
+          _emitRestoreGuardChanged(null);
+          _emitPeersChanged();
+        },
+      );
+    } finally {
+      try {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      } catch (_) {
+        // Best-effort cleanup of downloaded temporary .jmbak archive.
+      }
+    }
   }
 
   Future<LanSyncSummary> _enqueueClientSync(

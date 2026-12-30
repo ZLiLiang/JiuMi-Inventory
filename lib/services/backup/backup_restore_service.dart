@@ -432,7 +432,10 @@ class BackupRestoreService {
   /// 5. Reopens `AppDatabase` (running `drift` forward migrations if needed)
   /// 6. Automatically rolls back from `pre-restore` if swap or reopen fails
   /// 7. Notifies app host via `onDatabaseReplaced` for in-app hot reload.
-  Future<BackupRestoreResult> restoreFromBackup(String archivePath) async {
+  Future<BackupRestoreResult> restoreFromBackup(
+    String archivePath, {
+    Future<void> Function()? onRestoreCompletedOverride,
+  }) async {
     final validation = await validateBackupForRestore(archivePath);
     await waitForPendingAutoBackup();
 
@@ -522,9 +525,12 @@ class BackupRestoreService {
       }
 
       // Step D: Record successful restore side effects (e.g. hostSyncEpoch
-      // rotation / Android local restore guard) before hot-reloading services.
-      if (_onRestoreCompleted != null) {
-        await _onRestoreCompleted();
+      // rotation / Android local restore guard / remote overwrite alignment)
+      // before hot-reloading services.
+      final onRestoreCompleted =
+          onRestoreCompletedOverride ?? _onRestoreCompleted;
+      if (onRestoreCompleted != null) {
+        await onRestoreCompleted();
       }
 
       // Step E: Notify app host to hot-reload services and UI.
