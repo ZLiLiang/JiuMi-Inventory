@@ -21,6 +21,7 @@ import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:jiumi_inventory/services/backup/backup_restore_service.dart';
 import 'package:jiumi_inventory/services/export/export_service.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_foreground_watcher.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
 import 'package:jiumi_inventory/services/update/update_controller.dart';
 import 'package:material_ui/material_ui.dart';
@@ -81,7 +82,10 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
   bool _isManageMode = false;
   bool _isQuickSyncing = false;
   bool _isSyncInFlight = false;
+  bool _isForeground = true;
+  bool _hasPendingSseSync = false;
   DateTime? _lastAutoSyncAt;
+  LanSyncForegroundWatcher? _foregroundSseWatcher;
 
   void _toggleManageMode() {
     setState(() {
@@ -89,11 +93,35 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     });
   }
 
+  void _configureForegroundSseWatcher({bool startIfForeground = false}) {
+    _foregroundSseWatcher?.dispose();
+    _foregroundSseWatcher = null;
+    final service = widget.lanSyncService;
+    if (service == null) return;
+    _foregroundSseWatcher = LanSyncForegroundWatcher(
+      lanSyncService: service,
+      onRemoteChangeDetected: _handleRemoteSseChange,
+    );
+    if (startIfForeground && _isForeground) {
+      _foregroundSseWatcher!.start();
+    }
+  }
+
+  void _handleRemoteSseChange(int _) {
+    if (!mounted || !_isForeground) return;
+    if (_isSyncInFlight) {
+      _hasPendingSseSync = true;
+      return;
+    }
+    unawaited(_runSilentAutoSync(bypassCooldown: true));
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.updateController?.addListener(_handleUpdateControllerChanged);
+    _configureForegroundSseWatcher();
     _loadInitial();
   }
 
@@ -104,10 +132,15 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       oldWidget.updateController?.removeListener(_handleUpdateControllerChanged);
       widget.updateController?.addListener(_handleUpdateControllerChanged);
     }
+    if (oldWidget.lanSyncService != widget.lanSyncService) {
+      _configureForegroundSseWatcher(startIfForeground: !_isLoading);
+    }
   }
 
   @override
   void dispose() {
+    _foregroundSseWatcher?.dispose();
+    _foregroundSseWatcher = null;
     widget.updateController?.removeListener(_handleUpdateControllerChanged);
     WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
@@ -121,8 +154,19 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      unawaited(_runSilentAutoSync());
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _isForeground = true;
+        unawaited(_runSilentAutoSync());
+        _foregroundSseWatcher?.start();
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        _isForeground = false;
+        _hasPendingSseSync = false;
+        _foregroundSseWatcher?.stop();
+      case AppLifecycleState.inactive:
+        break;
     }
   }
 
@@ -154,6 +198,9 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         _loadError = null;
       });
       unawaited(_runSilentAutoSync());
+      if (_isForeground) {
+        _foregroundSseWatcher?.start();
+      }
     } catch (error) {
       if (!mounted || seq != _refreshRequestSeq) return;
       setState(() {
@@ -386,14 +433,17 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     );
   }
 
-  Future<void> _runSilentAutoSync() async {
+  Future<void> _runSilentAutoSync({bool bypassCooldown = false}) async {
     final service = widget.lanSyncService;
     if (service == null || _isSyncInFlight || !mounted) return;
 
-    final now = widget.clock.nowUtc();
-    final lastAttempt = _lastAutoSyncAt;
-    if (lastAttempt != null && now.difference(lastAttempt) < _autoSyncCooldown) {
-      return;
+    if (!bypassCooldown) {
+      final now = widget.clock.nowUtc();
+      final lastAttempt = _lastAutoSyncAt;
+      if (lastAttempt != null &&
+          now.difference(lastAttempt) < _autoSyncCooldown) {
+        return;
+      }
     }
 
     _isSyncInFlight = true;
@@ -425,6 +475,10 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         _lastAutoSyncAt = widget.clock.nowUtc();
       }
       _isSyncInFlight = false;
+      if (_hasPendingSseSync && mounted && _isForeground) {
+        _hasPendingSseSync = false;
+        unawaited(_runSilentAutoSync(bypassCooldown: true));
+      }
     }
   }
 
@@ -483,6 +537,10 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         setState(() {
           _isQuickSyncing = false;
         });
+      }
+      if (_hasPendingSseSync && mounted && _isForeground) {
+        _hasPendingSseSync = false;
+        unawaited(_runSilentAutoSync(bypassCooldown: true));
       }
     }
   }

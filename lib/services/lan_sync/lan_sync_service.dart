@@ -6,6 +6,7 @@ import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_client.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_event_client.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_server.dart';
 import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
 
@@ -14,7 +15,7 @@ import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
 class LanSyncService {
   LanSyncService({
     required AppDatabase db,
-    required String deviceId,
+    required this.deviceId,
     required String deviceName,
     required this.peerStore,
     Clock? clock,
@@ -24,8 +25,13 @@ class LanSyncService {
     this.hostPreferredPort,
     LanDiscoveryTransport? discoveryTransport,
     Duration discoveryTimeout = LanSyncProtocol.defaultDiscoveryTimeout,
+    Duration sseDebounce = LanSyncProtocol.defaultSseDebounce,
+    Duration sseMaxWait = LanSyncProtocol.defaultSseMaxWait,
+    LanSyncEventStreamOpener? eventStreamOpener,
     this._onDataMutated,
-  })  : _server = LanSyncServer(
+  })  : _eventStreamOpener =
+            eventStreamOpener ?? const LanSyncEventClient().openEventStream,
+        _server = LanSyncServer(
           db: db,
           deviceId: deviceId,
           deviceName: deviceName,
@@ -33,6 +39,8 @@ class LanSyncService {
           clock: clock,
           localIpResolver: localIpResolver,
           discoveryTransport: discoveryTransport ?? UdpLanDiscoveryTransport(),
+          sseDebounce: sseDebounce,
+          sseMaxWait: sseMaxWait,
         ),
         _client = LanSyncClient(
           db: db,
@@ -52,13 +60,17 @@ class LanSyncService {
     }
   }
 
+  final String deviceId;
   final SyncPeerStore peerStore;
   final InternetAddress? hostBindAddress;
   final String? hostAdvertisedIp;
   final int? hostPreferredPort;
   final void Function()? _onDataMutated;
+  final LanSyncEventStreamOpener _eventStreamOpener;
   final LanSyncServer _server;
   final LanSyncClient _client;
+  final StreamController<void> _peersChangedController =
+      StreamController<void>.broadcast();
   StreamSubscription<LanSyncSummary>? _hostSyncSubscription;
   Future<void>? _clientSyncQueue;
   final Map<String, Future<LanSyncSummary>> _inFlightPeerSyncs = {};
@@ -68,14 +80,31 @@ class LanSyncService {
   Stream<LanSyncHostSession?> get onHostSessionChanged =>
       _server.onHostSessionChanged;
 
+  Stream<void> get onPeersChanged => _peersChangedController.stream;
+
   LanSyncHostSession? get currentHostSession => _server.currentSession;
 
   bool get isHosting => _server.isRunning;
 
+  int get activeHostSseClientCount => _server.activeSseClientCount;
+
+  void notifyLocalDataChanged() => _server.notifyDataChanged();
+
+  Stream<LanSyncSseEvent> openEventStream(SyncPeerRecord peer) =>
+      _eventStreamOpener(peer);
+
   Future<List<SyncPeerRecord>> listRememberedPeers() => peerStore.listPeers();
 
-  Future<void> removeRememberedPeer(String peerDeviceId) =>
-      peerStore.removePeer(peerDeviceId);
+  Future<void> removeRememberedPeer(String peerDeviceId) async {
+    await peerStore.removePeer(peerDeviceId);
+    _emitPeersChanged();
+  }
+
+  void _emitPeersChanged() {
+    if (!_peersChangedController.isClosed) {
+      _peersChangedController.add(null);
+    }
+  }
 
   Future<LanSyncHostSession> startHost({int? port, int? preferredPort}) {
     return _server.start(
@@ -160,6 +189,7 @@ class LanSyncService {
         if (summary.receivedCount > 0) {
           _onDataMutated?.call();
         }
+        _emitPeersChanged();
         resultCompleter.complete(summary);
       } catch (error, stackTrace) {
         resultCompleter.completeError(error, stackTrace);
@@ -187,6 +217,7 @@ class LanSyncService {
   Future<void> dispose() async {
     await _hostSyncSubscription?.cancel();
     _hostSyncSubscription = null;
+    await _peersChangedController.close();
     await _server.dispose();
   }
 

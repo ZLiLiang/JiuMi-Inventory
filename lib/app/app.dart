@@ -313,14 +313,8 @@ class _BootstrapGateState extends State<_BootstrapGate>
     final db = _activeDatabase!;
     final resolvedBackupService =
         session.backupRestoreService ?? _ownedBackupRestoreService;
-    final onDataMutated = resolvedBackupService?.notifyDataMutated;
+    final backupOnDataMutated = resolvedBackupService?.notifyDataMutated;
 
-    _inventoryService = InventoryService(
-      db: db,
-      deviceId: session.deviceId,
-      clock: session.clock,
-      onDataMutated: onDataMutated,
-    );
     if (session.lanSyncService == null && session.syncPeersJsonPath != null) {
       final fallbackName = switch (widget.targetPlatform) {
         TargetPlatform.android => l10n.lanSyncDefaultAndroidDeviceName,
@@ -338,11 +332,26 @@ class _BootstrapGateState extends State<_BootstrapGate>
           platformIO: session.platformIO,
         ),
         clock: session.clock,
-        onDataMutated: onDataMutated,
+        onDataMutated: backupOnDataMutated,
       );
     }
     final resolvedLanSyncService =
         session.lanSyncService ?? _ownedLanSyncService;
+    final onInventoryMutated =
+        (backupOnDataMutated != null || (!_isMobile && resolvedLanSyncService != null))
+            ? () {
+                backupOnDataMutated?.call();
+                if (!_isMobile) {
+                  resolvedLanSyncService?.notifyLocalDataChanged();
+                }
+              }
+            : null;
+    _inventoryService = InventoryService(
+      db: db,
+      deviceId: session.deviceId,
+      clock: session.clock,
+      onDataMutated: onInventoryMutated,
+    );
     if (!_isMobile && resolvedLanSyncService != null) {
       unawaited(_ensureBackgroundHostRunning(resolvedLanSyncService));
     }
