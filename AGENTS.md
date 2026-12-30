@@ -5,9 +5,9 @@
 - **Protected branches**: `master` (release) and `dev` (integration) MUST NOT be pushed to directly. Direct pushes, force pushes, and branch deletion are blocked.
 - **Development branch**: All changes MUST branch from the latest `dev` (`git fetch origin && git checkout -b <feat|fix|docs|chore>/<name> origin/dev`).
 - **Day-to-day development flow**: Work branch → open a Pull Request targeting `dev`.
-- **Release flow**: `master` ONLY accepts Pull Requests from `dev` (enforced by `.github/workflows/enforce-master-pr-from-dev.yml` and GitHub branch protection rules). Merge `dev -> master` with a merge commit so the two long-lived branches stay in sync.
+- **Release flow**: `master` ONLY accepts Pull Requests from `dev` (enforced by `.github/workflows/enforce-master-pr-from-dev.yml` and GitHub branch protection rules). Merging `dev -> master` with an unreleased `pubspec.yaml` version automatically triggers `.github/workflows/auto-release-on-master.yml` to create the `v<semver>` GitHub Release (using the `dev -> master` PR body as release notes, or auto-generated notes if empty) and run all three platform release build workflows; no manual `master -> dev` reverse merge is required.
 - **Human-only merge boundary**: Agents are strictly limited to opening Pull Requests and returning the PR URL. **Only a human may merge PRs** — agents MUST NEVER execute `gh pr merge` or call any Merge API.
-- **PR descriptions**: Follow the `pr` skill (`## Summary`, `## Evidence`, and `## Merge Danger`) whenever drafting or updating a Pull Request body.
+- **PR descriptions**: Follow the `pr` skill (`## Summary`, `## Evidence`, and `## Merge Danger`) for feature/fix PRs targeting `dev`. For `dev -> master` release PRs, write the PR body directly in user-facing Chinese release notes format (per the `release-notes` skill) so `auto-release-on-master.yml` publishes it cleanly as the GitHub Release notes.
 
 ## Agent skills
 

@@ -339,4 +339,61 @@ void main() {
       },
     );
   });
+
+  group('onRestoreCompleted hook', () {
+    test('fires before onDatabaseReplaced on success and does not fire on rollback',
+        () async {
+      await inventoryService.registerStock(
+        warehouseId: WarehouseIds.warehouseA,
+        itemCode: 'HOOK-01',
+        color: '黑',
+        size: 'M',
+        quantity: 3,
+      );
+      final archivePath = p.join(tempRoot.path, 'hook_backup.jmbak');
+      await backupService.createBackupArchiveToPath(archivePath);
+
+      final callOrder = <String>[];
+      var shouldFailReopen = false;
+      final hookedService = BackupRestoreService(
+        layout: layout,
+        platformIO: platformIO,
+        clock: clock,
+        getDatabase: () => db,
+        openDatabase: (file) async {
+          if (shouldFailReopen) {
+            shouldFailReopen = false;
+            throw StateError('Simulated reopen failure');
+          }
+          final reopened = AppDatabase.forFile(
+            file,
+            deviceId: deviceId,
+            clock: clock,
+          );
+          await reopened.listWarehouses();
+          return reopened;
+        },
+        onRestoreCompleted: () async {
+          callOrder.add('onRestoreCompleted');
+        },
+        onDatabaseReplaced: (newDb) async {
+          callOrder.add('onDatabaseReplaced');
+          db = newDb;
+        },
+      );
+
+      // Success path: onRestoreCompleted fires before onDatabaseReplaced.
+      await hookedService.restoreFromBackup(archivePath);
+      expect(callOrder, ['onRestoreCompleted', 'onDatabaseReplaced']);
+
+      // Rollback path: onRestoreCompleted MUST NOT fire.
+      callOrder.clear();
+      shouldFailReopen = true;
+      await expectLater(
+        () => hookedService.restoreFromBackup(archivePath),
+        throwsA(isA<Exception>()),
+      );
+      expect(callOrder, ['onDatabaseReplaced']);
+    });
+  });
 }

@@ -26,6 +26,7 @@ class BackupRestoreService {
     required this._openDatabase,
     required this._onDatabaseReplaced,
     this._onBeforeDatabaseClose,
+    this._onRestoreCompleted,
     this.appVersion = BackupConstants.defaultAppVersion,
   }) : _clock = clock ?? const SystemClock();
 
@@ -36,6 +37,7 @@ class BackupRestoreService {
   final Future<AppDatabase> Function(File dbFile) _openDatabase;
   final Future<void> Function(AppDatabase newDb) _onDatabaseReplaced;
   final Future<void> Function()? _onBeforeDatabaseClose;
+  final Future<void> Function()? _onRestoreCompleted;
   final String appVersion;
 
   bool _isRestoring = false;
@@ -430,7 +432,10 @@ class BackupRestoreService {
   /// 5. Reopens `AppDatabase` (running `drift` forward migrations if needed)
   /// 6. Automatically rolls back from `pre-restore` if swap or reopen fails
   /// 7. Notifies app host via `onDatabaseReplaced` for in-app hot reload.
-  Future<BackupRestoreResult> restoreFromBackup(String archivePath) async {
+  Future<BackupRestoreResult> restoreFromBackup(
+    String archivePath, {
+    Future<void> Function()? onRestoreCompletedOverride,
+  }) async {
     final validation = await validateBackupForRestore(archivePath);
     await waitForPendingAutoBackup();
 
@@ -519,7 +524,16 @@ class BackupRestoreService {
         );
       }
 
-      // Step D: Notify app host to hot-reload services and UI.
+      // Step D: Record successful restore side effects (e.g. hostSyncEpoch
+      // rotation / Android local restore guard / remote overwrite alignment)
+      // before hot-reloading services.
+      final onRestoreCompleted =
+          onRestoreCompletedOverride ?? _onRestoreCompleted;
+      if (onRestoreCompleted != null) {
+        await onRestoreCompleted();
+      }
+
+      // Step E: Notify app host to hot-reload services and UI.
       await _onDatabaseReplaced(reopenedDb);
 
       return BackupRestoreResult(

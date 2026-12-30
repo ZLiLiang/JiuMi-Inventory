@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:jiumi_inventory/core/platform/platform_io.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
+import 'package:uuid/uuid.dart';
 
 /// Result of looking up a host-issued pairing token for a peer device.
 class IssuedTokenLookup {
@@ -98,19 +99,43 @@ class _PeerStoreState {
   const _PeerStoreState({
     required this.peers,
     required this.issuedTokens,
+    this.hostSyncEpoch,
+    this.restoreConflictGuard,
   });
 
   final List<SyncPeerRecord> peers;
   final List<_IssuedTokenRecord> issuedTokens;
+  final String? hostSyncEpoch;
+  final SyncRestoreConflictGuard? restoreConflictGuard;
+
+  _PeerStoreState copyWith({
+    List<SyncPeerRecord>? peers,
+    List<_IssuedTokenRecord>? issuedTokens,
+    String? hostSyncEpoch,
+    SyncRestoreConflictGuard? restoreConflictGuard,
+    bool clearRestoreConflictGuard = false,
+  }) {
+    return _PeerStoreState(
+      peers: peers ?? this.peers,
+      issuedTokens: issuedTokens ?? this.issuedTokens,
+      hostSyncEpoch: hostSyncEpoch ?? this.hostSyncEpoch,
+      restoreConflictGuard: clearRestoreConflictGuard
+          ? null
+          : (restoreConflictGuard ?? this.restoreConflictGuard),
+    );
+  }
 }
 
-/// Persists remembered LAN sync peers and host-issued pairing tokens in
-/// `sync_peers.json` outside the business SQLite database.
+/// Persists remembered LAN sync peers, host-issued pairing tokens,
+/// host sync epoch, and client restore conflict guard in `sync_peers.json`
+/// outside the business SQLite database.
 class SyncPeerStore {
   SyncPeerStore({
     required this.filePath,
     this.platformIO = const DartPlatformIO(),
   });
+
+  static const Uuid _uuid = Uuid();
 
   final String filePath;
   final PlatformIO platformIO;
@@ -166,27 +191,89 @@ class SyncPeerStore {
           .where((p) => p.peerDeviceId != record.peerDeviceId)
           .toList(growable: true)
         ..add(record);
-      await _save(
-        _PeerStoreState(
-          peers: updatedPeers,
-          issuedTokens: state.issuedTokens,
-        ),
-      );
+      await _save(state.copyWith(peers: updatedPeers));
     });
   }
 
-  Future<void> removePeer(String peerDeviceId) {
+  Future<({bool guardChanged, SyncRestoreConflictGuard? guard})> removePeer(
+    String peerDeviceId,
+  ) {
     return _synchronized(() async {
       final state = await _load();
       final updatedPeers = state.peers
           .where((p) => p.peerDeviceId != peerDeviceId)
           .toList(growable: false);
+      final currentGuard = state.restoreConflictGuard;
+      final shouldClearGuard = currentGuard != null &&
+          (updatedPeers.isEmpty ||
+              currentGuard.peerDeviceId == peerDeviceId);
+      final nextGuard = shouldClearGuard ? null : currentGuard;
       await _save(
-        _PeerStoreState(
+        state.copyWith(
           peers: updatedPeers,
-          issuedTokens: state.issuedTokens,
+          clearRestoreConflictGuard: shouldClearGuard,
         ),
       );
+      return (guardChanged: currentGuard != nextGuard, guard: nextGuard);
+    });
+  }
+
+  Future<({List<SyncPeerRecord> peers, SyncRestoreConflictGuard? guard})>
+      loadClientState() {
+    return _synchronized(() async {
+      final state = await _load();
+      final sorted = List<SyncPeerRecord>.of(state.peers)
+        ..sort(
+          (a, b) => (b.lastSyncedAtUtc ?? 0).compareTo(a.lastSyncedAtUtc ?? 0),
+        );
+      return (peers: sorted, guard: state.restoreConflictGuard);
+    });
+  }
+
+  Future<String> getOrCreateHostSyncEpoch() {
+    return _synchronized(() async {
+      final state = await _load();
+      final existing = state.hostSyncEpoch;
+      if (existing != null && existing.isNotEmpty) {
+        return existing;
+      }
+      final generated = _uuid.v4();
+      await _save(state.copyWith(hostSyncEpoch: generated));
+      return generated;
+    });
+  }
+
+  Future<String> rotateHostSyncEpoch() {
+    return _synchronized(() async {
+      final state = await _load();
+      String nextEpoch = _uuid.v4();
+      while (nextEpoch == state.hostSyncEpoch) {
+        nextEpoch = _uuid.v4();
+      }
+      await _save(state.copyWith(hostSyncEpoch: nextEpoch));
+      return nextEpoch;
+    });
+  }
+
+  Future<SyncRestoreConflictGuard?> getRestoreConflictGuard() {
+    return _synchronized(() async {
+      final state = await _load();
+      return state.restoreConflictGuard;
+    });
+  }
+
+  Future<void> setRestoreConflictGuard(SyncRestoreConflictGuard guard) {
+    return _synchronized(() async {
+      final state = await _load();
+      await _save(state.copyWith(restoreConflictGuard: guard));
+    });
+  }
+
+  Future<void> clearRestoreConflictGuard() {
+    return _synchronized(() async {
+      final state = await _load();
+      if (state.restoreConflictGuard == null) return;
+      await _save(state.copyWith(clearRestoreConflictGuard: true));
     });
   }
 
@@ -242,12 +329,7 @@ class SyncPeerStore {
             previousTokenExpiresAtUtc: previousTokenExpiresAtUtc,
           ),
         );
-      await _save(
-        _PeerStoreState(
-          peers: state.peers,
-          issuedTokens: updatedTokens,
-        ),
-      );
+      await _save(state.copyWith(issuedTokens: updatedTokens));
     });
   }
 
@@ -314,12 +396,7 @@ class SyncPeerStore {
       }).toList(growable: false);
 
       if (changed) {
-        await _save(
-          _PeerStoreState(
-            peers: state.peers,
-            issuedTokens: updatedTokens,
-          ),
-        );
+        await _save(state.copyWith(issuedTokens: updatedTokens));
       }
     });
   }
@@ -381,7 +458,19 @@ class SyncPeerStore {
               .whereType<_IssuedTokenRecord>()
               .toList(growable: false)
           : const <_IssuedTokenRecord>[];
-      return _PeerStoreState(peers: peers, issuedTokens: tokens);
+      final rawHostSyncEpoch = decoded['hostSyncEpoch'];
+      final hostSyncEpoch =
+          rawHostSyncEpoch is String && rawHostSyncEpoch.trim().isNotEmpty
+              ? rawHostSyncEpoch.trim()
+              : null;
+      final restoreConflictGuard =
+          SyncRestoreConflictGuard.fromJson(decoded['restoreConflictGuard']);
+      return _PeerStoreState(
+        peers: peers,
+        issuedTokens: tokens,
+        hostSyncEpoch: hostSyncEpoch,
+        restoreConflictGuard: restoreConflictGuard,
+      );
     } on FormatException {
       return const _PeerStoreState(peers: [], issuedTokens: []);
     }
@@ -390,6 +479,10 @@ class SyncPeerStore {
   Future<void> _save(_PeerStoreState state) async {
     final encoded = const JsonEncoder.withIndent('  ').convert({
       'version': 1,
+      if (state.hostSyncEpoch != null && state.hostSyncEpoch!.isNotEmpty)
+        'hostSyncEpoch': state.hostSyncEpoch,
+      if (state.restoreConflictGuard != null)
+        'restoreConflictGuard': state.restoreConflictGuard!.toJson(),
       'peers': state.peers.map((e) => e.toJson()).toList(growable: false),
       'issuedTokens':
           state.issuedTokens.map((e) => e.toJson()).toList(growable: false),

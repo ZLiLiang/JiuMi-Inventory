@@ -8,6 +8,7 @@ enum LanSyncErrorCode {
   serverUnavailable,
   protocolError,
   localNetworkUnavailable,
+  restoreConflictGuardActive,
 }
 
 class LanSyncException implements Exception {

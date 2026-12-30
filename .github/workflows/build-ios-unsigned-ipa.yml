@@ -4,6 +4,12 @@ on:
   workflow_dispatch: {}
   release:
     types: [published]
+  workflow_call:
+    inputs:
+      release_tag:
+        description: 'GitHub Release tag (e.g. v1.5.2) to build and attach artifacts to'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -32,10 +38,14 @@ jobs:
 
       - name: Resolve version tag and IPA filename
         id: meta
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
         shell: bash
         run: |
           set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
+          if [ -n "${INPUT_RELEASE_TAG}" ]; then
+            VERSION_TAG="${INPUT_RELEASE_TAG}"
+          elif [ "${GITHUB_EVENT_NAME}" = "release" ]; then
             VERSION_TAG="${GITHUB_REF_NAME}"
           else
             SEMVER="$(awk '/^version:/ { split($2, parts, "+"); print parts[1]; exit }' pubspec.yaml)"
@@ -128,10 +138,11 @@ jobs:
           retention-days: 30
 
       - name: Attach unsigned IPA to published GitHub Release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ inputs.release_tag || github.event.release.tag_name }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" \
+          gh release upload "${TARGET_TAG}" \
             "dist/${{ steps.meta.outputs.ipa_name }}" \
             --clobber

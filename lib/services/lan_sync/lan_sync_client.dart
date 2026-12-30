@@ -22,6 +22,7 @@ class LanSyncClient {
     Clock? clock,
     this.connectionTimeout = const Duration(seconds: 5),
     this.requestTimeout = const Duration(seconds: 15),
+    this.snapshotDownloadTimeout = const Duration(seconds: 60),
     this.discoveryTransport,
     this.discoveryTimeout = LanSyncProtocol.defaultDiscoveryTimeout,
   })  : _clock = clock ?? const SystemClock(),
@@ -38,6 +39,7 @@ class LanSyncClient {
   final Clock _clock;
   final Duration connectionTimeout;
   final Duration requestTimeout;
+  final Duration snapshotDownloadTimeout;
   final LanDiscoveryTransport? discoveryTransport;
   final Duration discoveryTimeout;
   final LanSyncMergeEngine _mergeEngine;
@@ -61,26 +63,68 @@ class LanSyncClient {
         'peerName': deviceName,
         'pairCode': trimmedCode,
       },
+      allowConflictOverride: true,
     );
   }
 
-  Future<LanSyncSummary> syncWithPeer(SyncPeerRecord peer) async {
+  Future<LanSyncSummary> syncWithPeer(
+    SyncPeerRecord peer, {
+    bool allowConflictOverride = false,
+  }) async {
+    if (!allowConflictOverride) {
+      final activeGuard = await peerStore.getRestoreConflictGuard();
+      if (activeGuard != null) {
+        throw const LanSyncException(
+          LanSyncErrorCode.restoreConflictGuardActive,
+        );
+      }
+    }
+
+    return _runWithDiscoveryFallback(
+      peer,
+      (host, port, effectivePeer) => _performSync(
+        host: host,
+        port: port,
+        handshakeBody: {
+          'peerDeviceId': deviceId,
+          'peerName': deviceName,
+          'pairToken': effectivePeer.pairToken,
+        },
+        allowConflictOverride: allowConflictOverride,
+      ),
+    );
+  }
+
+  /// Downloads a standard `.jmbak` snapshot from [peer] via
+  /// `GET /sync/backup-snapshot` into [destinationPath], falling back to LAN
+  /// UDP discovery when the cached host endpoint is unreachable.
+  Future<LanSyncBackupSnapshotDownload> downloadBackupSnapshot(
+    SyncPeerRecord peer, {
+    required String destinationPath,
+  }) {
+    return _runWithDiscoveryFallback(
+      peer,
+      (host, port, effectivePeer) => _performBackupSnapshotDownload(
+        host: host,
+        port: port,
+        peer: effectivePeer,
+        destinationPath: destinationPath,
+      ),
+    );
+  }
+
+  Future<T> _runWithDiscoveryFallback<T>(
+    SyncPeerRecord peer,
+    Future<T> Function(String host, int port, SyncPeerRecord effectivePeer)
+        operation,
+  ) async {
     final effectivePeer =
         await peerStore.findPeer(peer.peerDeviceId) ?? peer;
     final trimmedHost =
         _validateLanHost(effectivePeer.lastHost, effectivePeer.lastPort);
-    final handshakeBody = <String, Object?>{
-      'peerDeviceId': deviceId,
-      'peerName': deviceName,
-      'pairToken': effectivePeer.pairToken,
-    };
 
     try {
-      return await _performSync(
-        host: trimmedHost,
-        port: effectivePeer.lastPort,
-        handshakeBody: handshakeBody,
-      );
+      return await operation(trimmedHost, effectivePeer.lastPort, effectivePeer);
     } on LanSyncException catch (e) {
       if (e.code != LanSyncErrorCode.serverUnavailable ||
           discoveryTransport == null) {
@@ -107,11 +151,122 @@ class LanSyncClient {
         rethrow;
       }
 
-      return _performSync(
-        host: discoveredHost,
-        port: discovered.port,
-        handshakeBody: handshakeBody,
+      return operation(discoveredHost, discovered.port, effectivePeer);
+    }
+  }
+
+  Future<LanSyncBackupSnapshotDownload> _performBackupSnapshotDownload({
+    required String host,
+    required int port,
+    required SyncPeerRecord peer,
+    required String destinationPath,
+  }) async {
+    final httpClient = HttpClient()..connectionTimeout = connectionTimeout;
+    final targetFile = File(destinationPath);
+    try {
+      final uri = Uri(
+        scheme: 'http',
+        host: host,
+        port: port,
+        path: '/sync/backup-snapshot',
+        queryParameters: {'schemaVersion': '${db.schemaVersion}'},
       );
+      final request = await httpClient.getUrl(uri).timeout(requestTimeout);
+      request.headers.set(
+        HttpHeaders.authorizationHeader,
+        'Bearer ${peer.pairToken}',
+      );
+      request.headers.set(
+        LanSyncProtocol.schemaVersionHeader,
+        '${db.schemaVersion}',
+      );
+
+      final response = await request.close().timeout(snapshotDownloadTimeout);
+
+      if (response.statusCode == HttpStatus.ok) {
+        final rawEpoch =
+            response.headers.value(LanSyncProtocol.hostSyncEpochHeader);
+        final hostSyncEpoch = rawEpoch?.trim();
+        if (hostSyncEpoch == null || hostSyncEpoch.isEmpty) {
+          await response.drain<void>();
+          throw const LanSyncException(
+            LanSyncErrorCode.protocolError,
+            detail: 'Missing host sync epoch header',
+          );
+        }
+
+        await targetFile.parent.create(recursive: true);
+        final sink = targetFile.openWrite();
+        try {
+          await response.pipe(sink).timeout(snapshotDownloadTimeout);
+        } catch (_) {
+          try {
+            await sink.close();
+          } catch (_) {}
+          if (await targetFile.exists()) {
+            await targetFile.delete();
+          }
+          rethrow;
+        }
+
+        return LanSyncBackupSnapshotDownload(
+          archivePath: destinationPath,
+          peerDeviceId: peer.peerDeviceId,
+          peerName: peer.displayName,
+          host: host,
+          port: port,
+          pairToken: peer.pairToken,
+          tokenExpiresAtUtc: peer.tokenExpiresAtUtc,
+          hostSyncEpoch: hostSyncEpoch,
+        );
+      }
+
+      final rawBody =
+          await response.transform(utf8.decoder).join().timeout(requestTimeout);
+      Map<String, dynamic>? decoded;
+      try {
+        final parsed = jsonDecode(rawBody);
+        if (parsed is Map<String, dynamic>) {
+          decoded = parsed;
+        }
+      } on FormatException {
+        decoded = null;
+      }
+
+      if (response.statusCode == HttpStatus.unauthorized) {
+        throw const LanSyncException(LanSyncErrorCode.unauthorized);
+      }
+      if (response.statusCode == HttpStatus.forbidden) {
+        throw const LanSyncException(LanSyncErrorCode.nonPrivateNetwork);
+      }
+      if (response.statusCode == HttpStatus.conflict) {
+        throw LanSyncException(
+          LanSyncErrorCode.schemaVersionMismatch,
+          localSchemaVersion: db.schemaVersion,
+          remoteSchemaVersion: decoded?['hostSchemaVersion'] as int?,
+        );
+      }
+
+      throw LanSyncException(
+        LanSyncErrorCode.protocolError,
+        detail: 'HTTP ${response.statusCode}',
+      );
+    } on LanSyncException {
+      rethrow;
+    } on SocketException catch (e) {
+      throw LanSyncException(
+        LanSyncErrorCode.serverUnavailable,
+        detail: e.message,
+      );
+    } on TimeoutException {
+      throw const LanSyncException(LanSyncErrorCode.serverUnavailable);
+    } on HttpException catch (e) {
+      throw LanSyncException(
+        LanSyncErrorCode.serverUnavailable,
+        detail: e.message,
+      );
+    } finally {
+      httpClient.close(force: true);
     }
   }
 
@@ -119,6 +274,7 @@ class LanSyncClient {
     required String host,
     required int port,
     required Map<String, Object?> handshakeBody,
+    bool allowConflictOverride = false,
   }) async {
     final httpClient = HttpClient()..connectionTimeout = connectionTimeout;
     try {
@@ -136,6 +292,11 @@ class LanSyncClient {
       final remoteSchemaVersion = handshakeResp['schemaVersion'] as int?;
       final pairToken = handshakeResp['pairToken'] as String?;
       final tokenExpiresAtUtc = handshakeResp['tokenExpiresAtUtc'] as int?;
+      final rawHostSyncEpoch = handshakeResp['hostSyncEpoch'];
+      final remoteHostSyncEpoch =
+          rawHostSyncEpoch is String && rawHostSyncEpoch.trim().isNotEmpty
+              ? rawHostSyncEpoch.trim()
+              : null;
 
       if (hostDeviceId == null ||
           hostName == null ||
@@ -158,7 +319,8 @@ class LanSyncClient {
 
       // Persist the freshly negotiated token and host endpoint immediately after
       // handshake so an interruption during /sync/exchange never leaves the
-      // client with a stale token. Preserve lastSyncedAtUtc until exchange succeeds.
+      // client with a stale token. Preserve lastSyncedAtUtc and lastPeerSyncEpoch
+      // until exchange succeeds.
       final existingPeer = await peerStore.findPeer(hostDeviceId);
       await peerStore.upsertPeer(
         SyncPeerRecord(
@@ -169,8 +331,29 @@ class LanSyncClient {
           pairToken: pairToken,
           tokenExpiresAtUtc: tokenExpiresAtUtc,
           lastSyncedAtUtc: existingPeer?.lastSyncedAtUtc,
+          lastPeerSyncEpoch: existingPeer?.lastPeerSyncEpoch,
         ),
       );
+
+      final previousEpoch = existingPeer?.lastPeerSyncEpoch;
+      final epochMismatched = previousEpoch != null &&
+          remoteHostSyncEpoch != null &&
+          previousEpoch != remoteHostSyncEpoch;
+      if (epochMismatched && !allowConflictOverride) {
+        await peerStore.setRestoreConflictGuard(
+          SyncRestoreConflictGuard(
+            reason: SyncRestoreConflictReason.hostEpochMismatch,
+            detectedAtUtc: _clock.nowUtcEpochMs(),
+            peerDeviceId: hostDeviceId,
+            peerName: hostName,
+            expectedEpoch: previousEpoch,
+            observedHostEpoch: remoteHostSyncEpoch,
+          ),
+        );
+        throw const LanSyncException(
+          LanSyncErrorCode.restoreConflictGuardActive,
+        );
+      }
 
       // 2. Export local snapshot and exchange
       final localSnapshot = await _mergeEngine.exportSnapshot();
@@ -205,8 +388,13 @@ class LanSyncClient {
           pairToken: pairToken,
           tokenExpiresAtUtc: tokenExpiresAtUtc,
           lastSyncedAtUtc: now,
+          lastPeerSyncEpoch:
+              remoteHostSyncEpoch ?? existingPeer?.lastPeerSyncEpoch,
         ),
       );
+      if (allowConflictOverride) {
+        await peerStore.clearRestoreConflictGuard();
+      }
 
       return LanSyncSummary(
         peerDeviceId: hostDeviceId,

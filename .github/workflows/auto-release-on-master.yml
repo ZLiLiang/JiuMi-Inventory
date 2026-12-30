@@ -1,0 +1,106 @@
+name: Auto Release On Master
+
+on:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: auto-release-master
+  cancel-in-progress: false
+
+jobs:
+  create-release:
+    name: Create GitHub Release from pubspec.yaml
+    runs-on: ubuntu-latest
+    outputs:
+      created: ${{ steps.release.outputs.created }}
+      release_tag: ${{ steps.release.outputs.release_tag }}
+
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@v4
+
+      - name: Check version tag and create GitHub Release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SEMVER="$(awk '/^version:/ { split($2, parts, "+"); print parts[1]; exit }' pubspec.yaml)"
+          if [ -z "${SEMVER}" ]; then
+            echo "::error::Unable to parse version from pubspec.yaml"
+            exit 1
+          fi
+          TAG="v${SEMVER}"
+
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+            echo "Tag ${TAG} already exists on origin; skipping automated release."
+            echo "created=false" >> "${GITHUB_OUTPUT}"
+            echo "release_tag=${TAG}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; skipping automated release."
+            echo "created=false" >> "${GITHUB_OUTPUT}"
+            echo "release_tag=${TAG}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          NOTES_FILE="${RUNNER_TEMP}/release_notes.md"
+          PR_BODY="$(
+            gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" \
+              --jq 'map(select(.base.ref == "master" and .merged_at != null)) | .[0].body // ""' \
+              2>/dev/null || true
+          )"
+
+          if [ -n "$(printf '%s' "${PR_BODY}" | tr -d '[:space:]')" ]; then
+            printf '%s\n' "${PR_BODY}" > "${NOTES_FILE}"
+            gh release create "${TAG}" \
+              --target "${GITHUB_SHA}" \
+              --title "JiuMi库存本 ${TAG}" \
+              --notes-file "${NOTES_FILE}"
+          else
+            gh release create "${TAG}" \
+              --target "${GITHUB_SHA}" \
+              --title "JiuMi库存本 ${TAG}" \
+              --generate-notes
+          fi
+
+          echo "Created GitHub Release ${TAG} at ${GITHUB_SHA}."
+          echo "created=true" >> "${GITHUB_OUTPUT}"
+          echo "release_tag=${TAG}" >> "${GITHUB_OUTPUT}"
+
+  build-windows:
+    name: Build Windows Release
+    needs: create-release
+    if: needs.create-release.outputs.created == 'true'
+    uses: ./.github/workflows/build-windows-release.yml
+    with:
+      release_tag: ${{ needs.create-release.outputs.release_tag }}
+    secrets: inherit
+
+  build-android:
+    name: Build Android Release
+    needs: create-release
+    if: needs.create-release.outputs.created == 'true'
+    uses: ./.github/workflows/build-android-release.yml
+    with:
+      release_tag: ${{ needs.create-release.outputs.release_tag }}
+    secrets: inherit
+
+  build-ios:
+    name: Build iOS Unsigned IPA
+    needs: create-release
+    if: needs.create-release.outputs.created == 'true'
+    uses: ./.github/workflows/build-ios-unsigned-ipa.yml
+    with:
+      release_tag: ${{ needs.create-release.outputs.release_tag }}
+    secrets: inherit

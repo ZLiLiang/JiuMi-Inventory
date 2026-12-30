@@ -9,6 +9,7 @@ import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/core/platform/platform_io.dart';
 import 'package:jiumi_inventory/core/theme/app_theme.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/features/migration/migration_blocked_screen.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
 import 'package:jiumi_inventory/features/update/update_progress_overlay.dart';
@@ -251,6 +252,43 @@ class _BootstrapGateState extends State<_BootstrapGate>
         onBeforeDatabaseClose: () async {
           await (session.lanSyncService ?? _ownedLanSyncService)?.stopHost();
         },
+        onRestoreCompleted: () async {
+          final injectedLanSync = session.lanSyncService;
+          if (!_isMobile) {
+            if (injectedLanSync != null) {
+              await injectedLanSync.rotateHostSyncEpoch();
+            } else if (session.syncPeersJsonPath != null) {
+              final store = SyncPeerStore(
+                filePath: session.syncPeersJsonPath!,
+                platformIO: session.platformIO,
+              );
+              await store.rotateHostSyncEpoch();
+            }
+          } else {
+            if (injectedLanSync != null) {
+              await injectedLanSync.markLocalBackupRestored(
+                requireRememberedPeer: true,
+              );
+            } else if (session.syncPeersJsonPath != null) {
+              final store = SyncPeerStore(
+                filePath: session.syncPeersJsonPath!,
+                platformIO: session.platformIO,
+              );
+              final peers = await store.listPeers();
+              if (peers.isNotEmpty) {
+                final primaryPeer = peers.first;
+                await store.setRestoreConflictGuard(
+                  SyncRestoreConflictGuard(
+                    reason: SyncRestoreConflictReason.localBackupRestored,
+                    detectedAtUtc: session.clock.nowUtcEpochMs(),
+                    peerDeviceId: primaryPeer.peerDeviceId,
+                    peerName: primaryPeer.displayName,
+                  ),
+                );
+              }
+            }
+          }
+        },
         onDatabaseReplaced: (newDb) async {
           _replaceActiveDatabase(newDb);
         },
@@ -313,14 +351,8 @@ class _BootstrapGateState extends State<_BootstrapGate>
     final db = _activeDatabase!;
     final resolvedBackupService =
         session.backupRestoreService ?? _ownedBackupRestoreService;
-    final onDataMutated = resolvedBackupService?.notifyDataMutated;
+    final backupOnDataMutated = resolvedBackupService?.notifyDataMutated;
 
-    _inventoryService = InventoryService(
-      db: db,
-      deviceId: session.deviceId,
-      clock: session.clock,
-      onDataMutated: onDataMutated,
-    );
     if (session.lanSyncService == null && session.syncPeersJsonPath != null) {
       final fallbackName = switch (widget.targetPlatform) {
         TargetPlatform.android => l10n.lanSyncDefaultAndroidDeviceName,
@@ -338,11 +370,33 @@ class _BootstrapGateState extends State<_BootstrapGate>
           platformIO: session.platformIO,
         ),
         clock: session.clock,
-        onDataMutated: onDataMutated,
+        onDataMutated: backupOnDataMutated,
+        backupSnapshotProducer: resolvedBackupService != null
+            ? (outputPath) async {
+                await resolvedBackupService.createBackupArchiveToPath(
+                  outputPath,
+                );
+              }
+            : null,
       );
     }
     final resolvedLanSyncService =
         session.lanSyncService ?? _ownedLanSyncService;
+    final onInventoryMutated =
+        (backupOnDataMutated != null || (!_isMobile && resolvedLanSyncService != null))
+            ? () {
+                backupOnDataMutated?.call();
+                if (!_isMobile) {
+                  resolvedLanSyncService?.notifyLocalDataChanged();
+                }
+              }
+            : null;
+    _inventoryService = InventoryService(
+      db: db,
+      deviceId: session.deviceId,
+      clock: session.clock,
+      onDataMutated: onInventoryMutated,
+    );
     if (!_isMobile && resolvedLanSyncService != null) {
       unawaited(_ensureBackgroundHostRunning(resolvedLanSyncService));
     }

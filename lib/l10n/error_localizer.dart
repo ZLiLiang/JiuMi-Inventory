@@ -165,6 +165,8 @@ extension AppErrorLocalizer on AppLocalizations {
         return lanSyncErrorProtocol;
       case LanSyncErrorCode.localNetworkUnavailable:
         return lanSyncErrorLocalNetworkUnavailable;
+      case LanSyncErrorCode.restoreConflictGuardActive:
+        return lanSyncErrorRestoreConflictGuard;
     }
   }
 

@@ -66,14 +66,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_android_rele
 
 ## 2.5 GitHub Actions 云端自动化发布构建
 
-发布正式 GitHub Release（`release: [published]`）或手动触发 `workflow_dispatch` 时，仓库自动运行以下全平台构建工作流并校验/上传产物：
+合并 `dev → master`（且 `pubspec.yaml` 版本号尚未发布过对应 Tag）、手动发布正式 GitHub Release（`release: [published]`）或手动触发 `workflow_dispatch` 时，仓库自动运行以下全平台构建工作流并校验/上传产物：
 
 | 平台 | 工作流文件 | 运行环境 | 自动产出物 |
 | --- | --- | --- | --- |
+| 自动发版编排 | `.github/workflows/auto-release-on-master.yml` | `ubuntu-latest` | 监听 `master` 推送，自动创建 `v<semver>` Release（复用 `dev → master` PR 说明作为 Release Notes）并调度三端构建 |
 | Windows x64 | `.github/workflows/build-windows-release.yml` | `windows-latest` | `JiuMi-Inventory-v<semver>-windows-x64-setup.exe`、`JiuMi-Inventory-v<semver>-windows-x64-portable.zip`、`SHA256SUMS-windows.txt` |
 | Android | `.github/workflows/build-android-release.yml` | `ubuntu-latest` | `JiuMi-Inventory-v<semver>-android-arm64-v8a.apk`、`JiuMi-Inventory-v<semver>-android-armeabi-v7a.apk`、`SHA256SUMS-android.txt` |
 | iOS（未签名） | `.github/workflows/build-ios-unsigned-ipa.yml` | `macos-latest` | `JiuMi-Inventory-v<semver>-ios-unsigned.ipa` |
 
+- **`push` 到 `master`（推荐）**：当 `dev → master` 合并且 `pubspec.yaml` 中的版本号未发布过对应 Tag 时，`auto-release-on-master.yml` 自动创建 `v<semver>` GitHub Release（直接使用合并 PR 的正文作为更新说明；若正文为空则自动生成）并并行调用三端构建工作流上传产物，无需人工再创建 Release 或反向同步 `master → dev`。
 - **`release: [published]`**：以发布 Tag（去除前导 `v`）作为 `<semver>` 构建、校验并自动通过 `gh release upload --clobber` 上传至对应 GitHub Release，文件名与 `SHA256SUMS-*.txt` 与应用内更新器规则完全一致。
 - **`workflow_dispatch`**：以 `pubspec.yaml` 当前版本构建并仅上传至 GitHub Actions Artifacts（保留 30 天），便于发版前干跑验收与核对签名指纹。
 
