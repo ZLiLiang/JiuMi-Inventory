@@ -3416,4 +3416,359 @@ void main() {
       },
     );
   });
+
+  group('Restore syncEpoch guard banner, badge, and resolution dialog', () {
+    HttpOverrides? previousHttpOverrides;
+
+    setUp(() {
+      previousHttpOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+    });
+
+    tearDown(() {
+      HttpOverrides.global = previousHttpOverrides;
+    });
+
+    testWidgets(
+      'shows persistent banner and alert badge on host epoch mismatch across restart, blocks silent merge, and resolves via bidirectional merge resuming SSE',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 16, 10));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 16, 10));
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-epoch-ui-1',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+        await dbHost.listWarehouses();
+        await dbClient.listWarehouses();
+
+        final sharedClientPeerIO = InMemoryPeerIO();
+        final hostPeerStore = SyncPeerStore(
+          filePath: '/mem/epoch_ui_host_peers.json',
+          platformIO: InMemoryPeerIO(),
+        );
+        final clientPeerStore1 = SyncPeerStore(
+          filePath: '/mem/epoch_ui_client_peers.json',
+          platformIO: sharedClientPeerIO,
+        );
+
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-epoch-ui-1',
+          deviceName: 'Windows-Store-PC',
+          peerStore: hostPeerStore,
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: NoopDiscoveryTransport(),
+          sseDebounce: const Duration(milliseconds: 40),
+          sseMaxWait: const Duration(milliseconds: 120),
+        );
+        final clientSync1 = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: clientPeerStore1,
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync1.dispose);
+
+        final inventoryHost = InventoryService(
+          db: dbHost,
+          deviceId: 'host-epoch-ui-1',
+          clock: clockHost,
+          onDataMutated: hostSync.notifyLocalDataChanged,
+        );
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        // Initial pair & sync establishes lastPeerSyncEpoch.
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync1.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
+
+        // Add local Android record that must NOT silently merge after host restore.
+        await tester.runAsync(
+          () => inventoryClient.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'PHONE-ONLY-01',
+            color: '黑',
+            size: 'M',
+            quantity: 4,
+          ),
+        );
+
+        // Simulate Windows .jmbak restore: stop host, rotate epoch, restart on same port.
+        await tester.runAsync(() async {
+          await hostSync.stopHost();
+          await hostSync.rotateHostSyncEpoch();
+          await hostSync.startHost(port: session!.port);
+        });
+
+        // Launch Android UI: launch auto-sync detects epoch mismatch -> shows Banner + badge.
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync1,
+        );
+        await _waitForFinder(
+          tester,
+          find.byKey(const Key('mobile_restore_conflict_banner')),
+        );
+        expect(find.text('检测到备份恢复，自动同步已暂停'), findsOneWidget);
+        expect(find.text('立即处理'), findsOneWidget);
+        expect(
+          find.byKey(const Key('mobile_lan_sync_conflict_badge')),
+          findsOneWidget,
+        );
+
+        // Host must NOT have received PHONE-ONLY-01 silently.
+        final hostStylesBefore = await tester.runAsync(
+          () => inventoryHost.listWarehouseInventory(
+            warehouseId: WarehouseIds.warehouseA,
+          ),
+        );
+        expect(
+          hostStylesBefore!.where((s) => s.style.itemCode == 'PHONE-ONLY-01'),
+          isEmpty,
+        );
+
+        // Simulate app restart: mount a fresh MobileInventoryScreen backed by a new
+        // LanSyncService reading the same sync_peers.json -> Banner & badge persist!
+        final clientSync2 = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/epoch_ui_client_peers.json',
+            platformIO: sharedClientPeerIO,
+          ),
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        addTearDown(clientSync2.dispose);
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync2,
+        );
+        await _waitForFinder(
+          tester,
+          find.byKey(const Key('mobile_restore_conflict_banner')),
+        );
+        expect(
+          find.byKey(const Key('mobile_lan_sync_conflict_badge')),
+          findsOneWidget,
+        );
+
+        // Tap "立即处理" -> opens conflict resolution dialog.
+        await tester.tap(
+          find.byKey(const Key('mobile_restore_conflict_resolve_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('lan_sync_restore_conflict_dialog')),
+          findsOneWidget,
+        );
+        expect(find.text('常规双向合并（保留手机新增记录）'), findsOneWidget);
+
+        // Choose bidirectional merge -> merges data, clears Banner & badge, resumes SSE.
+        await tester.tap(
+          find.byKey(const Key('lan_sync_conflict_merge_button')),
+        );
+        final mergeDeadline = DateTime.now().add(const Duration(seconds: 5));
+        while (DateTime.now().isBefore(mergeDeadline)) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump();
+          if (find
+                  .byKey(const Key('lan_sync_restore_conflict_dialog'))
+                  .evaluate()
+                  .isEmpty &&
+              find
+                  .byKey(const Key('mobile_restore_conflict_banner'))
+                  .evaluate()
+                  .isEmpty) {
+            break;
+          }
+        }
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 150));
+
+        expect(
+          find.byKey(const Key('mobile_restore_conflict_banner')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('mobile_lan_sync_conflict_badge')),
+          findsNothing,
+        );
+
+        final hostStylesAfter = await tester.runAsync(
+          () => inventoryHost.listWarehouseInventory(
+            warehouseId: WarehouseIds.warehouseA,
+          ),
+        );
+        expect(
+          hostStylesAfter!.where((s) => s.style.itemCode == 'PHONE-ONLY-01'),
+          hasLength(1),
+        );
+
+        // Verify foreground SSE auto-sync resumed after resolution!
+        clockHost.advance(const Duration(minutes: 1));
+        await tester.runAsync(
+          () => inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'POST-RESOLVE-SSE',
+            color: '白',
+            size: 'L',
+            quantity: 7,
+          ),
+        );
+        await _waitForFinder(tester, find.text('POST-RESOLVE-SSE'));
+      },
+    );
+
+    testWidgets(
+      'local Android restore guard pauses auto-sync and opens resolution dialog when tapping top-bar sync icon',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 16, 10));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 16, 10));
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-local-guard-1',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+        await dbHost.listWarehouses();
+        await dbClient.listWarehouses();
+
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-local-guard-1',
+          deviceName: 'Windows-Store-PC',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/local_guard_host_peers.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        final clientSync = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/local_guard_client_peers.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync.dispose);
+
+        final inventoryHost = InventoryService(
+          db: dbHost,
+          deviceId: 'host-local-guard-1',
+          clock: clockHost,
+          onDataMutated: hostSync.notifyLocalDataChanged,
+        );
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
+
+        // Host adds a record, then Android restores a local backup.
+        await tester.runAsync(
+          () => inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'HOST-ONLY-AFTER-LOCAL-RESTORE',
+            color: '红',
+            size: 'S',
+            quantity: 2,
+          ),
+        );
+        await tester.runAsync(() => clientSync.markLocalBackupRestored());
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync,
+        );
+        await _waitForFinder(
+          tester,
+          find.byKey(const Key('mobile_restore_conflict_banner')),
+        );
+        expect(
+          find.byKey(const Key('mobile_lan_sync_conflict_badge')),
+          findsOneWidget,
+        );
+
+        // Resume lifecycle must not auto-sync while local restore guard is active.
+        clockClient.advance(const Duration(seconds: 10));
+        _simulateAppResume(tester);
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+        expect(find.text('HOST-ONLY-AFTER-LOCAL-RESTORE'), findsNothing);
+
+        // Tapping top-bar sync icon opens the conflict resolution dialog.
+        await tester.tap(find.byKey(const Key('mobile_lan_sync_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('lan_sync_restore_conflict_dialog')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const Key('lan_sync_conflict_merge_button')),
+        );
+        await _waitForFinder(tester, find.text('HOST-ONLY-AFTER-LOCAL-RESTORE'));
+        expect(
+          find.byKey(const Key('mobile_restore_conflict_banner')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('mobile_lan_sync_conflict_badge')),
+          findsNothing,
+        );
+      },
+    );
+  });
 }

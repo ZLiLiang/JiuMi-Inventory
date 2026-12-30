@@ -22,6 +22,7 @@ class LanSyncForegroundWatcher {
   final void Function(LanSyncSseEvent event)? onEvent;
 
   StreamSubscription<void>? _peersChangedSubscription;
+  StreamSubscription<SyncRestoreConflictGuard?>? _guardChangedSubscription;
   StreamSubscription<LanSyncSseEvent>? _sseSubscription;
   SyncPeerRecord? _activeTarget;
   String? _hostSessionId;
@@ -29,6 +30,7 @@ class LanSyncForegroundWatcher {
   int _reconcileSeq = 0;
   int _streamEpoch = 0;
   bool _isActive = false;
+  bool _pausedByGuard = false;
   bool _disposed = false;
 
   bool get isActive => _isActive;
@@ -38,6 +40,18 @@ class LanSyncForegroundWatcher {
     _isActive = true;
     _peersChangedSubscription ??= lanSyncService.onPeersChanged.listen((_) {
       if (_isActive && !_disposed) {
+        unawaited(_reconcile());
+      }
+    });
+    _guardChangedSubscription ??=
+        lanSyncService.onRestoreConflictGuardChanged.listen((guard) {
+      if (_disposed) return;
+      if (guard != null) {
+        _pausedByGuard = true;
+        _reconcileSeq++;
+        _disconnectCurrentStream();
+      } else if (_pausedByGuard && _isActive) {
+        _pausedByGuard = false;
         unawaited(_reconcile());
       }
     });
@@ -59,18 +73,32 @@ class LanSyncForegroundWatcher {
     if (peerSub != null) {
       unawaited(peerSub.cancel());
     }
+    final guardSub = _guardChangedSubscription;
+    _guardChangedSubscription = null;
+    if (guardSub != null) {
+      unawaited(guardSub.cancel());
+    }
   }
 
   Future<void> _reconcile() async {
     if (!_isActive || _disposed) return;
     final seq = ++_reconcileSeq;
+    final SyncRestoreConflictGuard? activeGuard;
     final List<SyncPeerRecord> peers;
     try {
-      peers = await lanSyncService.listRememberedPeers();
+      final state = await lanSyncService.loadClientSyncState();
+      activeGuard = state.guard;
+      peers = state.peers;
     } catch (_) {
       return;
     }
     if (!_isActive || _disposed || seq != _reconcileSeq) return;
+    if (activeGuard != null) {
+      _pausedByGuard = true;
+      _disconnectCurrentStream();
+      return;
+    }
+    _pausedByGuard = false;
 
     if (peers.isEmpty) {
       _disconnectCurrentStream();
@@ -113,6 +141,26 @@ class LanSyncForegroundWatcher {
   void _handleEvent(LanSyncSseEvent event) {
     onEvent?.call(event);
 
+    final target = _activeTarget;
+    final expectedEpoch = target?.lastPeerSyncEpoch;
+    final observedEpoch = event.hostSyncEpoch;
+    if (target != null &&
+        expectedEpoch != null &&
+        observedEpoch != null &&
+        expectedEpoch != observedEpoch) {
+      _reconcileSeq++;
+      _disconnectCurrentStream();
+      unawaited(
+        lanSyncService.activateHostEpochMismatchGuard(
+          peerDeviceId: target.peerDeviceId,
+          peerName: target.displayName,
+          expectedEpoch: expectedEpoch,
+          observedHostEpoch: observedEpoch,
+        ),
+      );
+      return;
+    }
+
     switch (event.type) {
       case LanSyncSseEventType.hello:
         _hostSessionId = event.hostSessionId;
@@ -154,6 +202,7 @@ class LanSyncForegroundWatcher {
     return a.peerDeviceId == b.peerDeviceId &&
         a.lastHost == b.lastHost &&
         a.lastPort == b.lastPort &&
-        a.pairToken == b.pairToken;
+        a.pairToken == b.pairToken &&
+        a.lastPeerSyncEpoch == b.lastPeerSyncEpoch;
   }
 }

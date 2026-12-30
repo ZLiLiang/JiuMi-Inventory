@@ -361,6 +361,26 @@
   "lanSyncErrorServerUnavailable": "无法连接，请确认在同一 Wi-Fi 且对方已开启服务，或重新扫码配对",
   "lanSyncErrorProtocol": "同步通信异常，请重试或重新配对。",
   "lanSyncErrorLocalNetworkUnavailable": "未检测到可用的局域网 IPv4 地址，请检查是否已连接 Wi-Fi 或局域网。",
+  "lanSyncErrorRestoreConflictGuard": "检测到备份恢复，自动同步已暂停，请先处理同步冲突。",
+  "lanSyncRestoreGuardBannerMessage": "检测到备份恢复，自动同步已暂停",
+  "lanSyncRestoreGuardBannerAction": "立即处理",
+  "lanSyncRestoreConflictDialogTitle": "检测到备份恢复冲突",
+  "lanSyncRestoreConflictHostBody": "已配对的电脑「{deviceName}」刚执行过备份恢复，为防止旧数据被自动同步静默覆盖，已暂停自动同步。请选择后续处理方式：",
+  "@lanSyncRestoreConflictHostBody": {
+    "placeholders": {
+      "deviceName": {
+        "type": "String"
+      }
+    }
+  },
+  "lanSyncRestoreConflictLocalBody": "本机刚执行过备份恢复，为防止手机数据与电脑静默双向合并，已暂停自动同步。请选择后续处理方式：",
+  "lanSyncRestoreConflictMergeButton": "常规双向合并（保留手机新增记录）",
+  "lanSyncRestoreConflictOverwriteButton": "以电脑数据覆盖手机",
+  "lanSyncRestoreConflictManualGuideTitle": "需要以电脑数据覆盖手机？",
+  "lanSyncRestoreConflictManualGuideBody": "请在电脑端「设置 → 备份与恢复」导出最新 .jmbak 备份文件发送到手机，再在手机端「设置 → 备份与恢复」导入恢复。",
+  "lanSyncRestoreConflictOpenBackupButton": "前往备份与恢复",
+  "lanSyncRestoreConflictLaterButton": "稍后处理",
+  "lanSyncRestoreConflictMergingLabel": "正在执行双向合并…",
   "lanSyncDefaultAndroidDeviceName": "Android 手机",
   "lanSyncDefaultIosDeviceName": "iPhone",
   "lanSyncDefaultWindowsDeviceName": "Windows 电脑",

@@ -61,10 +61,23 @@ class LanSyncClient {
         'peerName': deviceName,
         'pairCode': trimmedCode,
       },
+      allowConflictOverride: true,
     );
   }
 
-  Future<LanSyncSummary> syncWithPeer(SyncPeerRecord peer) async {
+  Future<LanSyncSummary> syncWithPeer(
+    SyncPeerRecord peer, {
+    bool allowConflictOverride = false,
+  }) async {
+    if (!allowConflictOverride) {
+      final activeGuard = await peerStore.getRestoreConflictGuard();
+      if (activeGuard != null) {
+        throw const LanSyncException(
+          LanSyncErrorCode.restoreConflictGuardActive,
+        );
+      }
+    }
+
     final effectivePeer =
         await peerStore.findPeer(peer.peerDeviceId) ?? peer;
     final trimmedHost =
@@ -80,6 +93,7 @@ class LanSyncClient {
         host: trimmedHost,
         port: effectivePeer.lastPort,
         handshakeBody: handshakeBody,
+        allowConflictOverride: allowConflictOverride,
       );
     } on LanSyncException catch (e) {
       if (e.code != LanSyncErrorCode.serverUnavailable ||
@@ -111,6 +125,7 @@ class LanSyncClient {
         host: discoveredHost,
         port: discovered.port,
         handshakeBody: handshakeBody,
+        allowConflictOverride: allowConflictOverride,
       );
     }
   }
@@ -119,6 +134,7 @@ class LanSyncClient {
     required String host,
     required int port,
     required Map<String, Object?> handshakeBody,
+    bool allowConflictOverride = false,
   }) async {
     final httpClient = HttpClient()..connectionTimeout = connectionTimeout;
     try {
@@ -136,6 +152,11 @@ class LanSyncClient {
       final remoteSchemaVersion = handshakeResp['schemaVersion'] as int?;
       final pairToken = handshakeResp['pairToken'] as String?;
       final tokenExpiresAtUtc = handshakeResp['tokenExpiresAtUtc'] as int?;
+      final rawHostSyncEpoch = handshakeResp['hostSyncEpoch'];
+      final remoteHostSyncEpoch =
+          rawHostSyncEpoch is String && rawHostSyncEpoch.trim().isNotEmpty
+              ? rawHostSyncEpoch.trim()
+              : null;
 
       if (hostDeviceId == null ||
           hostName == null ||
@@ -158,7 +179,8 @@ class LanSyncClient {
 
       // Persist the freshly negotiated token and host endpoint immediately after
       // handshake so an interruption during /sync/exchange never leaves the
-      // client with a stale token. Preserve lastSyncedAtUtc until exchange succeeds.
+      // client with a stale token. Preserve lastSyncedAtUtc and lastPeerSyncEpoch
+      // until exchange succeeds.
       final existingPeer = await peerStore.findPeer(hostDeviceId);
       await peerStore.upsertPeer(
         SyncPeerRecord(
@@ -169,8 +191,29 @@ class LanSyncClient {
           pairToken: pairToken,
           tokenExpiresAtUtc: tokenExpiresAtUtc,
           lastSyncedAtUtc: existingPeer?.lastSyncedAtUtc,
+          lastPeerSyncEpoch: existingPeer?.lastPeerSyncEpoch,
         ),
       );
+
+      final previousEpoch = existingPeer?.lastPeerSyncEpoch;
+      final epochMismatched = previousEpoch != null &&
+          remoteHostSyncEpoch != null &&
+          previousEpoch != remoteHostSyncEpoch;
+      if (epochMismatched && !allowConflictOverride) {
+        await peerStore.setRestoreConflictGuard(
+          SyncRestoreConflictGuard(
+            reason: SyncRestoreConflictReason.hostEpochMismatch,
+            detectedAtUtc: _clock.nowUtcEpochMs(),
+            peerDeviceId: hostDeviceId,
+            peerName: hostName,
+            expectedEpoch: previousEpoch,
+            observedHostEpoch: remoteHostSyncEpoch,
+          ),
+        );
+        throw const LanSyncException(
+          LanSyncErrorCode.restoreConflictGuardActive,
+        );
+      }
 
       // 2. Export local snapshot and exchange
       final localSnapshot = await _mergeEngine.exportSnapshot();
@@ -205,8 +248,13 @@ class LanSyncClient {
           pairToken: pairToken,
           tokenExpiresAtUtc: tokenExpiresAtUtc,
           lastSyncedAtUtc: now,
+          lastPeerSyncEpoch:
+              remoteHostSyncEpoch ?? existingPeer?.lastPeerSyncEpoch,
         ),
       );
+      if (allowConflictOverride) {
+        await peerStore.clearRestoreConflictGuard();
+      }
 
       return LanSyncSummary(
         peerDeviceId: hostDeviceId,

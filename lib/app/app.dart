@@ -9,6 +9,7 @@ import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/core/platform/platform_io.dart';
 import 'package:jiumi_inventory/core/theme/app_theme.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/features/migration/migration_blocked_screen.dart';
 import 'package:jiumi_inventory/features/mobile_inventory/mobile_inventory_screen.dart';
 import 'package:jiumi_inventory/features/update/update_progress_overlay.dart';
@@ -250,6 +251,43 @@ class _BootstrapGateState extends State<_BootstrapGate>
                 ),
         onBeforeDatabaseClose: () async {
           await (session.lanSyncService ?? _ownedLanSyncService)?.stopHost();
+        },
+        onRestoreCompleted: () async {
+          final injectedLanSync = session.lanSyncService;
+          if (!_isMobile) {
+            if (injectedLanSync != null) {
+              await injectedLanSync.rotateHostSyncEpoch();
+            } else if (session.syncPeersJsonPath != null) {
+              final store = SyncPeerStore(
+                filePath: session.syncPeersJsonPath!,
+                platformIO: session.platformIO,
+              );
+              await store.rotateHostSyncEpoch();
+            }
+          } else {
+            if (injectedLanSync != null) {
+              await injectedLanSync.markLocalBackupRestored(
+                requireRememberedPeer: true,
+              );
+            } else if (session.syncPeersJsonPath != null) {
+              final store = SyncPeerStore(
+                filePath: session.syncPeersJsonPath!,
+                platformIO: session.platformIO,
+              );
+              final peers = await store.listPeers();
+              if (peers.isNotEmpty) {
+                final primaryPeer = peers.first;
+                await store.setRestoreConflictGuard(
+                  SyncRestoreConflictGuard(
+                    reason: SyncRestoreConflictReason.localBackupRestored,
+                    detectedAtUtc: session.clock.nowUtcEpochMs(),
+                    peerDeviceId: primaryPeer.peerDeviceId,
+                    peerName: primaryPeer.displayName,
+                  ),
+                );
+              }
+            }
+          }
         },
         onDatabaseReplaced: (newDb) async {
           _replaceActiveDatabase(newDb);

@@ -80,6 +80,7 @@ class LanSyncServer {
   LanSyncHostSession? _session;
   String? _activePairCode;
   String _hostSessionId = '';
+  String? _hostSyncEpoch;
   int _revision = 0;
   Timer? _sseDebounceTimer;
   Timer? _sseMaxWaitTimer;
@@ -105,6 +106,12 @@ class LanSyncServer {
   int get currentRevision => _revision;
 
   int get activeSseClientCount => _sseClients.length;
+
+  Future<String> rotateHostSyncEpoch() async {
+    final nextEpoch = await peerStore.rotateHostSyncEpoch();
+    _hostSyncEpoch = nextEpoch;
+    return nextEpoch;
+  }
 
   Future<LanSyncHostSession> start({
     InternetAddress? bindAddress,
@@ -327,8 +334,15 @@ class LanSyncServer {
       _assertTransitionActive(epoch);
     }
 
+    final hostSyncEpoch = await peerStore.getOrCreateHostSyncEpoch();
+    if (_disposed || epoch != _lifecycleEpoch) {
+      await server.close(force: true);
+      _assertTransitionActive(epoch);
+    }
+
     _activePairCode = preservedPairCode ?? _generatePairCode();
     _hostSessionId = _uuid.v4();
+    _hostSyncEpoch = hostSyncEpoch;
     _revision = 0;
     _httpServer = server;
 
@@ -544,6 +558,9 @@ class LanSyncServer {
       retainPreviousAsGrace: true,
     );
 
+    final hostSyncEpoch = await peerStore.getOrCreateHostSyncEpoch();
+    _hostSyncEpoch = hostSyncEpoch;
+
     return _jsonResponse(HttpStatus.ok, {
       'hostDeviceId': deviceId,
       'hostName': deviceName,
@@ -551,6 +568,7 @@ class LanSyncServer {
       'schemaVersion': db.schemaVersion,
       'pairToken': issuedToken,
       'tokenExpiresAtUtc': expiresAtUtc,
+      'hostSyncEpoch': hostSyncEpoch,
     });
   }
 
@@ -596,10 +614,14 @@ class LanSyncServer {
       }
     };
 
+    final hostSyncEpoch = await peerStore.getOrCreateHostSyncEpoch();
+    _hostSyncEpoch = hostSyncEpoch;
+
     final helloEvent = LanSyncSseEvent(
       type: LanSyncSseEventType.hello,
       hostSessionId: _hostSessionId.isNotEmpty ? _hostSessionId : _uuid.v4(),
       revision: _revision,
+      hostSyncEpoch: hostSyncEpoch,
     );
     connection.sendFrame(helloEvent.toSseFrame());
 
@@ -663,6 +685,7 @@ class LanSyncServer {
       hostSessionId: _hostSessionId,
       revision: _revision,
       originDeviceId: origin,
+      hostSyncEpoch: _hostSyncEpoch,
     );
     final frame = event.toSseFrame();
     for (final client in _sseClients.toList(growable: false)) {
