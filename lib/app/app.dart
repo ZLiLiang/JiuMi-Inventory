@@ -371,6 +371,13 @@ class _BootstrapGateState extends State<_BootstrapGate>
         ),
         clock: session.clock,
         onDataMutated: backupOnDataMutated,
+        backupSnapshotProducer: resolvedBackupService != null
+            ? (outputPath) async {
+                await resolvedBackupService.createBackupArchiveToPath(
+                  outputPath,
+                );
+              }
+            : null,
       );
     }
     final resolvedLanSyncService =

@@ -19,6 +19,8 @@ class LanSyncProtocol {
   static const Duration defaultSseReconnectBaseDelay = Duration(seconds: 2);
   static const Duration defaultSseReconnectMaxDelay = Duration(seconds: 30);
   static const String sseHeartbeatFrame = ': ping\n\n';
+  static const String hostSyncEpochHeader = 'x-jiumi-host-sync-epoch';
+  static const String schemaVersionHeader = 'x-jiumi-schema-version';
   static final RegExp pairCodePattern = RegExp(r'^\d{6}$');
 }
 
@@ -255,6 +257,29 @@ class SyncRestoreConflictGuard {
         expectedEpoch,
         observedHostEpoch,
       );
+}
+
+/// Metadata returned after downloading a `.jmbak` snapshot from a paired host.
+class LanSyncBackupSnapshotDownload {
+  const LanSyncBackupSnapshotDownload({
+    required this.archivePath,
+    required this.peerDeviceId,
+    required this.peerName,
+    required this.host,
+    required this.port,
+    required this.pairToken,
+    required this.tokenExpiresAtUtc,
+    required this.hostSyncEpoch,
+  });
+
+  final String archivePath;
+  final String peerDeviceId;
+  final String peerName;
+  final String host;
+  final int port;
+  final String pairToken;
+  final int tokenExpiresAtUtc;
+  final String hostSyncEpoch;
 }
 
 class SyncWarehouseDto {

@@ -546,6 +546,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanSyncRestoreConflictMergingLabel => '正在执行双向合并…';
 
   @override
+  String get lanSyncRestoreConflictOverwritingLabel => '正在下载并覆盖本机数据…';
+
+  @override
+  String get lanSyncRestoreConflictOverwriteSuccessSnack => '已以电脑数据覆盖手机库存';
+
+  @override
   String get lanSyncDefaultAndroidDeviceName => 'Android 手机';
 
   @override

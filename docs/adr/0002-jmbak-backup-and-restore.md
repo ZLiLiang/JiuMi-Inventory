@@ -22,6 +22,10 @@ JiuMi-Inventory Phase 1 runs offline-first on Windows and Android with a single 
 - **Automatic local snapshots & naming**:
   - Automatic snapshots trigger at most once per day upon the first data write, stored under `backups/auto/` (`auto_YYYYMMDD_HHmmss.jmbak`, rolling retention: **7** snapshots).
   - Manual backups use `JiuMi-Inventory_备份_YYYYMMDD_HHmm.jmbak` (suffix `_2`, etc. on same-minute collision); `pre-restore` snapshots use `pre_restore_YYYYMMDD_HHmmss.jmbak`.
+- **Cross-device `syncEpoch` guard & remote `.jmbak` overwrite (`LAN Sync`)**:
+  - Whenever Windows completes a local `.jmbak` restore, it rotates its persisted `hostSyncEpoch` in `sync_peers.json`; whenever Android completes a local `.jmbak` restore (while paired) or detects `hostSyncEpoch != lastPeerSyncEpoch` via handshake or SSE `hello`, Android persists `restoreConflictGuard` and pauses all automatic **LAN Sync**.
+  - To align Android with a restored Windows host without manual file transfer, Windows exposes an authenticated private-LAN endpoint `GET /sync/backup-snapshot` (private/loopback IP guard, `Authorization: Bearer <pairToken>`, client `schemaVersion` check) that generates a standard `.jmbak` archive via `VACUUM INTO`, streams it with the current `X-JiuMi-Host-Sync-Epoch` header, and deletes its temporary file immediately after transfer.
+  - Android downloads the snapshot to a temporary file and delegates directly to `BackupRestoreService`—reusing the exact same five-step validation, `pre-restore` safety snapshot, atomic replacement with automatic rollback, `device.json`/`sync_peers.json` preservation, and in-app hot reload. Only after atomic replacement succeeds does Android align `lastPeerSyncEpoch` to the host's `hostSyncEpoch`, clear `restoreConflictGuard`, and resume foreground SSE auto-sync (without re-triggering the local restore guard). Reverse phone-to-Windows remote overwrite is explicitly out of scope; Windows remains the authoritative host for one-tap overwrite.
 
 ## Considered Options
 
@@ -31,6 +35,6 @@ JiuMi-Inventory Phase 1 runs offline-first on Windows and Android with a single 
 
 ## Consequences
 
-- Both Windows ("Save As" + open folder) and Android (cache + system share primary, SAF save secondary, 24h cache cleanup) emit identical `.jmbak` archives that can be restored cross-platform without conversion.
-- The "Settings → Backup & Restore" UI can list local `backups/auto/` (7) and `backups/pre-restore/` (3) snapshots by reading only `manifest.json` without opening each SQLite file, enabling one-tap rollback with side-by-side summary comparison and a confirmation checkbox.
+- Both Windows ("Save As" + open folder) and Android (cache + system share primary, SAF save secondary, 24h cache cleanup) emit identical `.jmbak` archives that can be restored cross-platform without conversion, and the same container powers authenticated Windows → Android remote overwrite during restore conflicts.
+- The "Settings → Backup & Restore" UI can list local `backups/auto/` (7) and `backups/pre-restore/` (3) snapshots by reading only `manifest.json` without opening each SQLite file, enabling one-tap rollback with side-by-side summary comparison and a confirmation checkbox—including rolling back a remote overwrite via its automatically created `pre-restore` snapshot.
 - Phase 2 image support can pack `media/` into `.jmbak` and bump `format_version` while keeping older Phase 1 `.jmbak` files seamlessly restorable.

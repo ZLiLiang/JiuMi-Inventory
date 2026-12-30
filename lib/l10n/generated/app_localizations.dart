@@ -1049,6 +1049,18 @@ abstract class AppLocalizations {
   /// **'正在执行双向合并…'**
   String get lanSyncRestoreConflictMergingLabel;
 
+  /// No description provided for @lanSyncRestoreConflictOverwritingLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在下载并覆盖本机数据…'**
+  String get lanSyncRestoreConflictOverwritingLabel;
+
+  /// No description provided for @lanSyncRestoreConflictOverwriteSuccessSnack.
+  ///
+  /// In zh, this message translates to:
+  /// **'已以电脑数据覆盖手机库存'**
+  String get lanSyncRestoreConflictOverwriteSuccessSnack;
+
   /// No description provided for @lanSyncDefaultAndroidDeviceName.
   ///
   /// In zh, this message translates to:

@@ -1,4 +1,5 @@
 import 'package:jiumi_inventory/core/theme/app_tokens.dart';
+import 'package:jiumi_inventory/domain/backup/backup_exceptions.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
@@ -108,15 +109,19 @@ class LanSyncRestoreConflictDialog extends StatefulWidget {
       _LanSyncRestoreConflictDialogState();
 }
 
+enum _ConflictResolvingAction { none, merge, overwrite }
+
 class _LanSyncRestoreConflictDialogState
     extends State<LanSyncRestoreConflictDialog> {
-  bool _isResolving = false;
+  _ConflictResolvingAction _resolvingAction = _ConflictResolvingAction.none;
   String? _errorMessage;
+
+  bool get _isResolving => _resolvingAction != _ConflictResolvingAction.none;
 
   Future<void> _handleBidirectionalMerge() async {
     if (_isResolving) return;
     setState(() {
-      _isResolving = true;
+      _resolvingAction = _ConflictResolvingAction.merge;
       _errorMessage = null;
     });
     try {
@@ -127,7 +132,7 @@ class _LanSyncRestoreConflictDialogState
       if (!mounted) return;
       final l10n = AppLocalizations.of(context)!;
       setState(() {
-        _isResolving = false;
+        _resolvingAction = _ConflictResolvingAction.none;
         _errorMessage = l10n.localizeLanSyncError(error);
       });
     }
@@ -137,7 +142,7 @@ class _LanSyncRestoreConflictDialogState
     final handler = widget.onOverwriteFromHost;
     if (_isResolving || handler == null) return;
     setState(() {
-      _isResolving = true;
+      _resolvingAction = _ConflictResolvingAction.overwrite;
       _errorMessage = null;
     });
     try {
@@ -147,15 +152,18 @@ class _LanSyncRestoreConflictDialogState
         Navigator.of(context).pop(const LanSyncRestoreConflictOverwritten());
       } else {
         setState(() {
-          _isResolving = false;
+          _resolvingAction = _ConflictResolvingAction.none;
         });
       }
     } catch (error) {
       if (!mounted) return;
       final l10n = AppLocalizations.of(context)!;
+      final localized = error is BackupException
+          ? l10n.localizeBackupError(error)
+          : l10n.localizeLanSyncError(error);
       setState(() {
-        _isResolving = false;
-        _errorMessage = l10n.localizeLanSyncError(error);
+        _resolvingAction = _ConflictResolvingAction.none;
+        _errorMessage = localized;
       });
     }
   }
@@ -177,71 +185,86 @@ class _LanSyncRestoreConflictDialogState
         l10n.lanSyncRestoreConflictLocalBody,
     };
 
-    return AlertDialog(
-      key: const Key('lan_sync_restore_conflict_dialog'),
-      title: Row(
-        children: [
-          Icon(Icons.warning_amber_rounded, color: colorScheme.error),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(l10n.lanSyncRestoreConflictDialogTitle),
-          ),
-        ],
-      ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return PopScope(
+      canPop: !_isResolving,
+      child: AlertDialog(
+        key: const Key('lan_sync_restore_conflict_dialog'),
+        title: Row(
           children: [
-            Text(
-              description,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: tokens.primaryLabel,
-              ),
+            Icon(Icons.warning_amber_rounded, color: colorScheme.error),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(l10n.lanSyncRestoreConflictDialogTitle),
             ),
-            if (_errorMessage != null) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: colorScheme.errorContainer,
-                  borderRadius: AppRadius.controlBorder,
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                description,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: tokens.primaryLabel,
                 ),
-                child: Text(
-                  _errorMessage!,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onErrorContainer,
+              ),
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: colorScheme.errorContainer,
+                    borderRadius: AppRadius.controlBorder,
+                  ),
+                  child: Text(
+                    _errorMessage!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onErrorContainer,
+                    ),
                   ),
                 ),
+              ],
+              const SizedBox(height: 16),
+              if (widget.onOverwriteFromHost != null) ...[
+                FilledButton(
+                  key: const Key('lan_sync_conflict_overwrite_button'),
+                  onPressed: _isResolving ? null : _handleOverwriteFromHost,
+                  child: _resolvingAction == _ConflictResolvingAction.overwrite
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(l10n.lanSyncRestoreConflictOverwritingLabel),
+                          ],
+                        )
+                      : Text(l10n.lanSyncRestoreConflictOverwriteButton),
+                ),
+                const SizedBox(height: 10),
+              ],
+              FilledButton.tonal(
+                key: const Key('lan_sync_conflict_merge_button'),
+                onPressed: _isResolving ? null : _handleBidirectionalMerge,
+                child: _resolvingAction == _ConflictResolvingAction.merge
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(l10n.lanSyncRestoreConflictMergingLabel),
+                        ],
+                      )
+                    : Text(l10n.lanSyncRestoreConflictMergeButton),
               ),
-            ],
-            const SizedBox(height: 16),
-            if (widget.onOverwriteFromHost != null) ...[
-              FilledButton(
-                key: const Key('lan_sync_conflict_overwrite_button'),
-                onPressed: _isResolving ? null : _handleOverwriteFromHost,
-                child: Text(l10n.lanSyncRestoreConflictOverwriteButton),
-              ),
-              const SizedBox(height: 10),
-            ],
-            FilledButton.tonal(
-              key: const Key('lan_sync_conflict_merge_button'),
-              onPressed: _isResolving ? null : _handleBidirectionalMerge,
-              child: _isResolving
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(l10n.lanSyncRestoreConflictMergingLabel),
-                      ],
-                    )
-                  : Text(l10n.lanSyncRestoreConflictMergeButton),
-            ),
             if (widget.onOverwriteFromHost == null) ...[
               const SizedBox(height: 14),
               Container(
@@ -302,6 +325,7 @@ class _LanSyncRestoreConflictDialogState
           child: Text(l10n.lanSyncRestoreConflictLaterButton),
         ),
       ],
+      ),
     );
   }
 }

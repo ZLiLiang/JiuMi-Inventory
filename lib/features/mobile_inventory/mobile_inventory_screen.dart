@@ -562,32 +562,45 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       orElse: () => peers.first,
     );
 
+    final navigator = Navigator.of(context);
+    final l10n = AppLocalizations.of(context)!;
+    final backupRestoreService = widget.backupRestoreService;
+
     final resolution = await showDialog<LanSyncRestoreConflictResolution>(
       context: context,
-      barrierDismissible: true,
+      barrierDismissible: false,
       builder: (context) => LanSyncRestoreConflictDialog(
         guard: guard,
+        onOverwriteFromHost: backupRestoreService != null
+            ? () async {
+                await service.resolveRestoreConflictWithHostOverwrite(
+                  peer: targetPeer,
+                  backupRestoreService: backupRestoreService,
+                );
+                return true;
+              }
+            : null,
         onBidirectionalMerge: () =>
             service.resolveRestoreConflictWithBidirectionalMerge(targetPeer),
         onOpenBackupRestore:
             widget.onBackupRestore ??
-                (widget.backupRestoreService != null
+                (backupRestoreService != null
                     ? () {
                         unawaited(_openSettingsPage());
                       }
                     : null),
       ),
     );
-    if (!mounted || resolution == null) return;
+    if (resolution == null) return;
 
     switch (resolution) {
       case LanSyncRestoreConflictMerged(:final summary):
+        if (!mounted) return;
         setState(() {
           _restoreConflictGuard = null;
         });
         await _refreshInventory(reloadWarehouses: true);
         if (!mounted) return;
-        final l10n = AppLocalizations.of(context)!;
         _showSnackBar(
           l10n.lanSyncCompletedSnack(summary.sentCount, summary.receivedCount),
         );
@@ -595,12 +608,21 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
           _foregroundSseWatcher?.start();
         }
       case LanSyncRestoreConflictOverwritten():
-        setState(() {
-          _restoreConflictGuard = null;
-        });
-        await _refreshInventory(reloadWarehouses: true);
-        if (_isForeground) {
-          _foregroundSseWatcher?.start();
+        if (mounted) {
+          setState(() {
+            _restoreConflictGuard = null;
+          });
+          await _refreshInventory(reloadWarehouses: true);
+          if (!mounted) return;
+          _showSnackBar(l10n.lanSyncRestoreConflictOverwriteSuccessSnack);
+          if (_isForeground) {
+            _foregroundSseWatcher?.start();
+          }
+        } else if (navigator.mounted) {
+          showAppToast(
+            navigator.context,
+            l10n.lanSyncRestoreConflictOverwriteSuccessSnack,
+          );
         }
     }
   }
