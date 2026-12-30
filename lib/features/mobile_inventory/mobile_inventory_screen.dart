@@ -82,15 +82,61 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
   bool _isManageMode = false;
   bool _isQuickSyncing = false;
   bool _isSyncInFlight = false;
+  final Set<String> _focusedSkuIds = <String>{};
+  ModalRoute<dynamic>? _modalRoute;
+  bool _isCurrentRoute = true;
+  bool _flushScheduled = false;
   bool _isForeground = true;
   bool _hasPendingSseSync = false;
   DateTime? _lastAutoSyncAt;
   LanSyncForegroundWatcher? _foregroundSseWatcher;
 
-  void _toggleManageMode() {
-    setState(() {
-      _isManageMode = !_isManageMode;
+  bool get _isBusyForAutoSync {
+    if (_focusedSkuIds.isNotEmpty) return true;
+    if (_isManageMode) return true;
+    final isCurrent = _modalRoute?.isCurrent ?? _isCurrentRoute;
+    if (!isCurrent) return true;
+    return false;
+  }
+
+  void _scheduleFlushPendingSseSync() {
+    if (_flushScheduled) return;
+    _flushScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _flushScheduled = false;
+      _flushPendingSseSyncIfIdle();
     });
+  }
+
+  void _flushPendingSseSyncIfIdle() {
+    if (!mounted ||
+        !_isForeground ||
+        !_hasPendingSseSync ||
+        _isSyncInFlight ||
+        _isBusyForAutoSync) {
+      return;
+    }
+    _hasPendingSseSync = false;
+    unawaited(_runSilentAutoSync(bypassCooldown: true));
+  }
+
+  void _handleSkuQuantityFocusChanged(String skuId, bool hasFocus) {
+    if (hasFocus) {
+      _focusedSkuIds.add(skuId);
+      return;
+    }
+    _focusedSkuIds.remove(skuId);
+    _flushPendingSseSyncIfIdle();
+  }
+
+  void _toggleManageMode() {
+    final next = !_isManageMode;
+    setState(() {
+      _isManageMode = next;
+    });
+    if (!next) {
+      _flushPendingSseSyncIfIdle();
+    }
   }
 
   void _configureForegroundSseWatcher({bool startIfForeground = false}) {
@@ -109,7 +155,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
 
   void _handleRemoteSseChange(int _) {
     if (!mounted || !_isForeground) return;
-    if (_isSyncInFlight) {
+    if (_isSyncInFlight || _isBusyForAutoSync) {
       _hasPendingSseSync = true;
       return;
     }
@@ -123,6 +169,19 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     widget.updateController?.addListener(_handleUpdateControllerChanged);
     _configureForegroundSseWatcher();
     _loadInitial();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    final isCurrent = route?.isCurrent ?? true;
+    final wasCurrent = _isCurrentRoute;
+    _modalRoute = route;
+    _isCurrentRoute = isCurrent;
+    if (!wasCurrent && isCurrent && _hasPendingSseSync) {
+      _scheduleFlushPendingSseSync();
+    }
   }
 
   @override
@@ -226,6 +285,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       final resolvedActiveId = resolveActiveWarehouseId(warehouses, activeId);
       if (resolvedActiveId == null) {
         if (!mounted || seq != _refreshRequestSeq) return false;
+        final exitedManageMode = _isManageMode && _activeWarehouseId != null;
         setState(() {
           if (_activeWarehouseId != null) {
             _isManageMode = false;
@@ -236,6 +296,9 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
           _isLoading = false;
           _loadError = null;
         });
+        if (exitedManageMode) {
+          _flushPendingSseSyncIfIdle();
+        }
         return true;
       }
 
@@ -244,6 +307,8 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         query: query,
       );
       if (!mounted || seq != _refreshRequestSeq) return false;
+      final exitedManageMode =
+          _isManageMode && resolvedActiveId != _activeWarehouseId;
       setState(() {
         if (resolvedActiveId != _activeWarehouseId) {
           _isManageMode = false;
@@ -254,6 +319,9 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         _isLoading = false;
         _loadError = null;
       });
+      if (exitedManageMode) {
+        _flushPendingSseSyncIfIdle();
+      }
       return true;
     } catch (error) {
       if (!mounted || seq != _refreshRequestSeq) return false;
@@ -284,11 +352,15 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         if (warehouseId == _activeWarehouseId) {
           return;
         }
+        final exitedManageMode = _isManageMode;
         setState(() {
           _activeWarehouseId = warehouseId;
           _isManageMode = false;
         });
         await _refreshInventory();
+        if (exitedManageMode) {
+          _flushPendingSseSyncIfIdle();
+        }
     }
   }
 
@@ -298,12 +370,16 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       inventoryService: widget.inventoryService,
     );
     if (!mounted || created == null) return;
+    final exitedManageMode = _isManageMode;
     setState(() {
       _activeWarehouseId = created.id;
       _isManageMode = false;
     });
     await _refreshInventory(reloadWarehouses: true);
     if (!mounted) return;
+    if (exitedManageMode) {
+      _flushPendingSseSyncIfIdle();
+    }
     final l10n = AppLocalizations.of(context)!;
     _showSnackBar(l10n.warehouseCreatedSnack(created.name));
   }
@@ -475,10 +551,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         _lastAutoSyncAt = widget.clock.nowUtc();
       }
       _isSyncInFlight = false;
-      if (_hasPendingSseSync && mounted && _isForeground) {
-        _hasPendingSseSync = false;
-        unawaited(_runSilentAutoSync(bypassCooldown: true));
-      }
+      _flushPendingSseSyncIfIdle();
     }
   }
 
@@ -538,10 +611,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
           _isQuickSyncing = false;
         });
       }
-      if (_hasPendingSseSync && mounted && _isForeground) {
-        _hasPendingSseSync = false;
-        unawaited(_runSilentAutoSync(bypassCooldown: true));
-      }
+      _flushPendingSseSyncIfIdle();
     }
   }
 
@@ -587,6 +657,8 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     if (!anySaved) return;
 
     final last = outcome?.lastResult ?? lastSaved;
+    final exitedManageMode =
+        last != null && last.warehouseId != _activeWarehouseId && _isManageMode;
     if (last != null && last.warehouseId != _activeWarehouseId) {
       setState(() {
         _activeWarehouseId = last.warehouseId;
@@ -594,6 +666,9 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       });
     }
     await _refreshInventory();
+    if (exitedManageMode) {
+      _flushPendingSseSyncIfIdle();
+    }
 
     if (!mounted || last == null || outcome == null || !outcome.savedOnClose) {
       return;
@@ -986,6 +1061,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       onSetSkuQuantity: _setSkuQuantity,
       onEditSku: _editSku,
       onDeleteSku: (skuEntry) => _deleteSku(detail.style, skuEntry),
+      onSkuQuantityFocusChanged: _handleSkuQuantityFocusChanged,
     );
   }
 
