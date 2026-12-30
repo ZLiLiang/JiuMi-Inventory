@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_network_utils.dart';
@@ -70,7 +71,8 @@ class LanSyncService {
     required Duration sseReadTimeout,
     LanSyncEventStreamOpener? eventStreamOpener,
     this._onDataMutated,
-  })  : _discoveryTransport = discoveryTransport,
+  })  : _clock = clock ?? const SystemClock(),
+        _discoveryTransport = discoveryTransport,
         _discoveryTimeout = discoveryTimeout,
         _eventStreamOpener = eventStreamOpener ??
             LanSyncEventClient(readTimeout: sseReadTimeout).openEventStream,
@@ -106,6 +108,7 @@ class LanSyncService {
 
   final String deviceId;
   final SyncPeerStore peerStore;
+  final Clock _clock;
   final InternetAddress? hostBindAddress;
   final String? hostAdvertisedIp;
   final int? hostPreferredPort;
@@ -117,6 +120,8 @@ class LanSyncService {
   final LanSyncClient _client;
   final StreamController<void> _peersChangedController =
       StreamController<void>.broadcast();
+  final StreamController<SyncRestoreConflictGuard?> _restoreGuardController =
+      StreamController<SyncRestoreConflictGuard?>.broadcast();
   StreamSubscription<LanSyncSummary>? _hostSyncSubscription;
   Future<void>? _clientSyncQueue;
   final Map<String, Future<LanSyncSummary>> _inFlightPeerSyncs = {};
@@ -128,6 +133,9 @@ class LanSyncService {
 
   Stream<void> get onPeersChanged => _peersChangedController.stream;
 
+  Stream<SyncRestoreConflictGuard?> get onRestoreConflictGuardChanged =>
+      _restoreGuardController.stream;
+
   LanSyncHostSession? get currentHostSession => _server.currentSession;
 
   bool get isHosting => _server.isRunning;
@@ -135,6 +143,49 @@ class LanSyncService {
   int get activeHostSseClientCount => _server.activeSseClientCount;
 
   void notifyLocalDataChanged() => _server.notifyDataChanged();
+
+  Future<String> rotateHostSyncEpoch() => _server.rotateHostSyncEpoch();
+
+  Future<SyncRestoreConflictGuard?> getRestoreConflictGuard() =>
+      peerStore.getRestoreConflictGuard();
+
+  Future<SyncRestoreConflictGuard?> markLocalBackupRestored({
+    bool requireRememberedPeer = false,
+  }) async {
+    final peers = await peerStore.listPeers();
+    if (requireRememberedPeer && peers.isEmpty) {
+      return null;
+    }
+    final primaryPeer = peers.isNotEmpty ? peers.first : null;
+    final guard = SyncRestoreConflictGuard(
+      reason: SyncRestoreConflictReason.localBackupRestored,
+      detectedAtUtc: _clock.nowUtcEpochMs(),
+      peerDeviceId: primaryPeer?.peerDeviceId,
+      peerName: primaryPeer?.displayName,
+    );
+    await peerStore.setRestoreConflictGuard(guard);
+    _emitRestoreGuardChanged(guard);
+    return guard;
+  }
+
+  Future<SyncRestoreConflictGuard> activateHostEpochMismatchGuard({
+    required String peerDeviceId,
+    String? peerName,
+    String? expectedEpoch,
+    required String observedHostEpoch,
+  }) async {
+    final guard = SyncRestoreConflictGuard(
+      reason: SyncRestoreConflictReason.hostEpochMismatch,
+      detectedAtUtc: _clock.nowUtcEpochMs(),
+      peerDeviceId: peerDeviceId,
+      peerName: peerName,
+      expectedEpoch: expectedEpoch,
+      observedHostEpoch: observedHostEpoch,
+    );
+    await peerStore.setRestoreConflictGuard(guard);
+    _emitRestoreGuardChanged(guard);
+    return guard;
+  }
 
   Stream<LanSyncSseEvent> openEventStream(SyncPeerRecord peer) =>
       _eventStreamOpener(peer);
@@ -179,14 +230,26 @@ class LanSyncService {
 
   Future<List<SyncPeerRecord>> listRememberedPeers() => peerStore.listPeers();
 
+  Future<({List<SyncPeerRecord> peers, SyncRestoreConflictGuard? guard})>
+      loadClientSyncState() => peerStore.loadClientState();
+
   Future<void> removeRememberedPeer(String peerDeviceId) async {
-    await peerStore.removePeer(peerDeviceId);
+    final result = await peerStore.removePeer(peerDeviceId);
+    if (result.guardChanged) {
+      _emitRestoreGuardChanged(result.guard);
+    }
     _emitPeersChanged();
   }
 
   void _emitPeersChanged() {
     if (!_peersChangedController.isClosed) {
       _peersChangedController.add(null);
+    }
+  }
+
+  void _emitRestoreGuardChanged(SyncRestoreConflictGuard? guard) {
+    if (!_restoreGuardController.isClosed) {
+      _restoreGuardController.add(guard);
     }
   }
 
@@ -237,16 +300,30 @@ class LanSyncService {
     );
   }
 
-  Future<LanSyncSummary> syncWithPeer(SyncPeerRecord peer) {
+  Future<LanSyncSummary> syncWithPeer(
+    SyncPeerRecord peer, {
+    bool allowConflictOverride = false,
+  }) {
     return _enqueueClientSync(
-      () => _client.syncWithPeer(peer),
-      coalescePeerDeviceId: peer.peerDeviceId,
+      () => _client.syncWithPeer(
+        peer,
+        allowConflictOverride: allowConflictOverride,
+      ),
+      coalescePeerDeviceId: allowConflictOverride ? null : peer.peerDeviceId,
+      emitGuardOnSuccess: allowConflictOverride,
     );
+  }
+
+  Future<LanSyncSummary> resolveRestoreConflictWithBidirectionalMerge(
+    SyncPeerRecord peer,
+  ) {
+    return syncWithPeer(peer, allowConflictOverride: true);
   }
 
   Future<LanSyncSummary> _enqueueClientSync(
     Future<LanSyncSummary> Function() action, {
     String? coalescePeerDeviceId,
+    bool emitGuardOnSuccess = false,
   }) {
     if (coalescePeerDeviceId != null) {
       final existing = _inFlightPeerSyncs[coalescePeerDeviceId];
@@ -273,9 +350,18 @@ class LanSyncService {
         if (summary.receivedCount > 0) {
           _onDataMutated?.call();
         }
+        if (emitGuardOnSuccess) {
+          final nextGuard = await peerStore.getRestoreConflictGuard();
+          _emitRestoreGuardChanged(nextGuard);
+        }
         _emitPeersChanged();
         resultCompleter.complete(summary);
       } catch (error, stackTrace) {
+        if (error is LanSyncException &&
+            error.code == LanSyncErrorCode.restoreConflictGuardActive) {
+          final activeGuard = await peerStore.getRestoreConflictGuard();
+          _emitRestoreGuardChanged(activeGuard);
+        }
         resultCompleter.completeError(error, stackTrace);
       } finally {
         if (coalescePeerDeviceId != null &&
@@ -302,6 +388,7 @@ class LanSyncService {
     await _hostSyncSubscription?.cancel();
     _hostSyncSubscription = null;
     await _peersChangedController.close();
+    await _restoreGuardController.close();
     await _server.dispose();
   }
 

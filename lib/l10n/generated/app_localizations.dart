@@ -971,6 +971,84 @@ abstract class AppLocalizations {
   /// **'未检测到可用的局域网 IPv4 地址，请检查是否已连接 Wi-Fi 或局域网。'**
   String get lanSyncErrorLocalNetworkUnavailable;
 
+  /// No description provided for @lanSyncErrorRestoreConflictGuard.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到备份恢复，自动同步已暂停，请先处理同步冲突。'**
+  String get lanSyncErrorRestoreConflictGuard;
+
+  /// No description provided for @lanSyncRestoreGuardBannerMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到备份恢复，自动同步已暂停'**
+  String get lanSyncRestoreGuardBannerMessage;
+
+  /// No description provided for @lanSyncRestoreGuardBannerAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'立即处理'**
+  String get lanSyncRestoreGuardBannerAction;
+
+  /// No description provided for @lanSyncRestoreConflictDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到备份恢复冲突'**
+  String get lanSyncRestoreConflictDialogTitle;
+
+  /// No description provided for @lanSyncRestoreConflictHostBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'已配对的电脑「{deviceName}」刚执行过备份恢复，为防止旧数据被自动同步静默覆盖，已暂停自动同步。请选择后续处理方式：'**
+  String lanSyncRestoreConflictHostBody(String deviceName);
+
+  /// No description provided for @lanSyncRestoreConflictLocalBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机刚执行过备份恢复，为防止手机数据与电脑静默双向合并，已暂停自动同步。请选择后续处理方式：'**
+  String get lanSyncRestoreConflictLocalBody;
+
+  /// No description provided for @lanSyncRestoreConflictMergeButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'常规双向合并（保留手机新增记录）'**
+  String get lanSyncRestoreConflictMergeButton;
+
+  /// No description provided for @lanSyncRestoreConflictOverwriteButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'以电脑数据覆盖手机'**
+  String get lanSyncRestoreConflictOverwriteButton;
+
+  /// No description provided for @lanSyncRestoreConflictManualGuideTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'需要以电脑数据覆盖手机？'**
+  String get lanSyncRestoreConflictManualGuideTitle;
+
+  /// No description provided for @lanSyncRestoreConflictManualGuideBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在电脑端「设置 → 备份与恢复」导出最新 .jmbak 备份文件发送到手机，再在手机端「设置 → 备份与恢复」导入恢复。'**
+  String get lanSyncRestoreConflictManualGuideBody;
+
+  /// No description provided for @lanSyncRestoreConflictOpenBackupButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'前往备份与恢复'**
+  String get lanSyncRestoreConflictOpenBackupButton;
+
+  /// No description provided for @lanSyncRestoreConflictLaterButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'稍后处理'**
+  String get lanSyncRestoreConflictLaterButton;
+
+  /// No description provided for @lanSyncRestoreConflictMergingLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在执行双向合并…'**
+  String get lanSyncRestoreConflictMergingLabel;
+
   /// No description provided for @lanSyncDefaultAndroidDeviceName.
   ///
   /// In zh, this message translates to:

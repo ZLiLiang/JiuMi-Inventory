@@ -356,6 +356,8 @@ void main() {
       final peer = await store.findPeer('legacy-host');
       expect(peer, isNotNull);
       expect(peer!.pairToken, 'legacy-peer-tok');
+      expect(peer.lastPeerSyncEpoch, isNull);
+      expect(await store.getRestoreConflictGuard(), isNull);
       expect(
         await store.verifyIssuedToken(
           peerDeviceId: 'legacy-phone',
@@ -364,6 +366,114 @@ void main() {
         ),
         isTrue,
       );
+    });
+
+    test('initializes hostSyncEpoch once and rotates it across reloads without losing peers',
+        () async {
+      final io = FakePlatformIO();
+      final path = p.join(tempDir.path, 'sync_peers.json');
+      final store = SyncPeerStore(filePath: path, platformIO: io);
+
+      await store.upsertPeer(
+        const SyncPeerRecord(
+          peerDeviceId: 'peer-win-1',
+          displayName: '收银台电脑',
+          lastHost: '192.168.1.50',
+          lastPort: 45890,
+          pairToken: 'tok-abc',
+          tokenExpiresAtUtc: 2000000,
+          lastSyncedAtUtc: 1000000,
+          lastPeerSyncEpoch: 'epoch-host-1',
+        ),
+      );
+
+      final firstEpoch = await store.getOrCreateHostSyncEpoch();
+      expect(firstEpoch, isNotEmpty);
+      expect(await store.getOrCreateHostSyncEpoch(), firstEpoch);
+
+      final reloaded = SyncPeerStore(filePath: path, platformIO: io);
+      expect(await reloaded.getOrCreateHostSyncEpoch(), firstEpoch);
+      final peerBeforeRotate = await reloaded.findPeer('peer-win-1');
+      expect(peerBeforeRotate?.lastPeerSyncEpoch, 'epoch-host-1');
+
+      final rotatedEpoch = await reloaded.rotateHostSyncEpoch();
+      expect(rotatedEpoch, isNotEmpty);
+      expect(rotatedEpoch, isNot(firstEpoch));
+
+      final reloadedAfterRotate = SyncPeerStore(filePath: path, platformIO: io);
+      expect(await reloadedAfterRotate.getOrCreateHostSyncEpoch(), rotatedEpoch);
+      final peerAfterRotate = await reloadedAfterRotate.findPeer('peer-win-1');
+      expect(peerAfterRotate?.lastPeerSyncEpoch, 'epoch-host-1');
+    });
+
+    test('persists and clears restore conflict guard across reloads and peer removal',
+        () async {
+      final io = FakePlatformIO();
+      final path = p.join(tempDir.path, 'sync_peers.json');
+      final store = SyncPeerStore(filePath: path, platformIO: io);
+
+      await store.upsertPeer(
+        const SyncPeerRecord(
+          peerDeviceId: 'peer-win-1',
+          displayName: '收银台电脑',
+          lastHost: '192.168.1.50',
+          lastPort: 45890,
+          pairToken: 'tok-abc',
+          tokenExpiresAtUtc: 2000000,
+          lastSyncedAtUtc: 1000000,
+          lastPeerSyncEpoch: 'epoch-v1',
+        ),
+      );
+
+      const hostGuard = SyncRestoreConflictGuard(
+        reason: SyncRestoreConflictReason.hostEpochMismatch,
+        detectedAtUtc: 1700000001000,
+        peerDeviceId: 'peer-win-1',
+        peerName: '收银台电脑',
+        expectedEpoch: 'epoch-v1',
+        observedHostEpoch: 'epoch-v2',
+      );
+      await store.setRestoreConflictGuard(hostGuard);
+
+      final reloaded = SyncPeerStore(filePath: path, platformIO: io);
+      final loadedHostGuard = await reloaded.getRestoreConflictGuard();
+      expect(loadedHostGuard, isNotNull);
+      expect(
+        loadedHostGuard!.reason,
+        SyncRestoreConflictReason.hostEpochMismatch,
+      );
+      expect(loadedHostGuard.detectedAtUtc, 1700000001000);
+      expect(loadedHostGuard.peerDeviceId, 'peer-win-1');
+      expect(loadedHostGuard.peerName, '收银台电脑');
+      expect(loadedHostGuard.expectedEpoch, 'epoch-v1');
+      expect(loadedHostGuard.observedHostEpoch, 'epoch-v2');
+
+      const localGuard = SyncRestoreConflictGuard(
+        reason: SyncRestoreConflictReason.localBackupRestored,
+        detectedAtUtc: 1700000002000,
+        peerDeviceId: 'peer-win-1',
+        peerName: '收银台电脑',
+      );
+      await reloaded.setRestoreConflictGuard(localGuard);
+      final loadedLocalGuard =
+          await SyncPeerStore(filePath: path, platformIO: io)
+              .getRestoreConflictGuard();
+      expect(
+        loadedLocalGuard?.reason,
+        SyncRestoreConflictReason.localBackupRestored,
+      );
+
+      await reloaded.clearRestoreConflictGuard();
+      expect(
+        await SyncPeerStore(filePath: path, platformIO: io)
+            .getRestoreConflictGuard(),
+        isNull,
+      );
+
+      // Removing the conflicting peer clears its guard automatically.
+      await reloaded.setRestoreConflictGuard(hostGuard);
+      await reloaded.removePeer('peer-win-1');
+      expect(await reloaded.getRestoreConflictGuard(), isNull);
     });
   });
 }

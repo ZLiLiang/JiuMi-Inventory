@@ -503,6 +503,49 @@ class AppLocalizationsZh extends AppLocalizations {
       '未检测到可用的局域网 IPv4 地址，请检查是否已连接 Wi-Fi 或局域网。';
 
   @override
+  String get lanSyncErrorRestoreConflictGuard => '检测到备份恢复，自动同步已暂停，请先处理同步冲突。';
+
+  @override
+  String get lanSyncRestoreGuardBannerMessage => '检测到备份恢复，自动同步已暂停';
+
+  @override
+  String get lanSyncRestoreGuardBannerAction => '立即处理';
+
+  @override
+  String get lanSyncRestoreConflictDialogTitle => '检测到备份恢复冲突';
+
+  @override
+  String lanSyncRestoreConflictHostBody(String deviceName) {
+    return '已配对的电脑「$deviceName」刚执行过备份恢复，为防止旧数据被自动同步静默覆盖，已暂停自动同步。请选择后续处理方式：';
+  }
+
+  @override
+  String get lanSyncRestoreConflictLocalBody =>
+      '本机刚执行过备份恢复，为防止手机数据与电脑静默双向合并，已暂停自动同步。请选择后续处理方式：';
+
+  @override
+  String get lanSyncRestoreConflictMergeButton => '常规双向合并（保留手机新增记录）';
+
+  @override
+  String get lanSyncRestoreConflictOverwriteButton => '以电脑数据覆盖手机';
+
+  @override
+  String get lanSyncRestoreConflictManualGuideTitle => '需要以电脑数据覆盖手机？';
+
+  @override
+  String get lanSyncRestoreConflictManualGuideBody =>
+      '请在电脑端「设置 → 备份与恢复」导出最新 .jmbak 备份文件发送到手机，再在手机端「设置 → 备份与恢复」导入恢复。';
+
+  @override
+  String get lanSyncRestoreConflictOpenBackupButton => '前往备份与恢复';
+
+  @override
+  String get lanSyncRestoreConflictLaterButton => '稍后处理';
+
+  @override
+  String get lanSyncRestoreConflictMergingLabel => '正在执行双向合并…';
+
+  @override
   String get lanSyncDefaultAndroidDeviceName => 'Android 手机';
 
   @override
