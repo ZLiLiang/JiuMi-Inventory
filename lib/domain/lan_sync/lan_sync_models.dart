@@ -12,6 +12,8 @@ class LanSyncProtocol {
   static const Duration defaultDiscoveryTimeout = Duration(milliseconds: 1200);
   static const Duration defaultTokenTtl = Duration(days: 365);
   static const Duration tokenRenewalThreshold = Duration(days: 30);
+  static const Duration defaultSseDebounce = Duration(seconds: 1);
+  static const Duration defaultSseMaxWait = Duration(seconds: 3);
   static final RegExp pairCodePattern = RegExp(r'^\d{6}$');
 }
 
@@ -396,3 +398,76 @@ class LanSyncSummary {
   final int receivedCount;
   final int syncedAtUtc;
 }
+
+enum LanSyncSseEventType {
+  hello,
+  change,
+}
+
+class LanSyncSseEvent {
+  const LanSyncSseEvent({
+    required this.type,
+    required this.hostSessionId,
+    required this.revision,
+    this.originDeviceId,
+  });
+
+  final LanSyncSseEventType type;
+  final String hostSessionId;
+  final int revision;
+  final String? originDeviceId;
+
+  String get eventName => switch (type) {
+        LanSyncSseEventType.hello => 'hello',
+        LanSyncSseEventType.change => 'change',
+      };
+
+  Map<String, Object?> toJson() => {
+        'hostSessionId': hostSessionId,
+        'revision': revision,
+        if (originDeviceId != null) 'originDeviceId': originDeviceId,
+      };
+
+  String toSseFrame() => 'event: $eventName\ndata: ${jsonEncode(toJson())}\n\n';
+
+  static LanSyncSseEvent? fromSseData({
+    required String eventName,
+    required String rawData,
+  }) {
+    final LanSyncSseEventType type;
+    switch (eventName.trim()) {
+      case 'hello':
+        type = LanSyncSseEventType.hello;
+      case 'change':
+        type = LanSyncSseEventType.change;
+      default:
+        return null;
+    }
+
+    try {
+      final decoded = jsonDecode(rawData);
+      if (decoded is! Map<String, dynamic>) return null;
+      final hostSessionId = decoded['hostSessionId'];
+      final revision = decoded['revision'];
+      final originDeviceId = decoded['originDeviceId'];
+      if (hostSessionId is! String ||
+          hostSessionId.trim().isEmpty ||
+          revision is! int ||
+          revision < 0) {
+        return null;
+      }
+      return LanSyncSseEvent(
+        type: type,
+        hostSessionId: hostSessionId.trim(),
+        revision: revision,
+        originDeviceId:
+            originDeviceId is String && originDeviceId.trim().isNotEmpty
+                ? originDeviceId.trim()
+                : null,
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+}
+

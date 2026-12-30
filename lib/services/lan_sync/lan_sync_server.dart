@@ -44,6 +44,8 @@ class LanSyncServer {
     Future<String?> Function()? localIpResolver,
     this.discoveryTransport,
     Future<bool> Function(HttpServer server)? httpHealthCheck,
+    this._sseDebounce = LanSyncProtocol.defaultSseDebounce,
+    this._sseMaxWait = LanSyncProtocol.defaultSseMaxWait,
   })  : _clock = clock ?? const SystemClock(),
         _localIpResolver = localIpResolver ?? discoverLocalLanIpv4,
         _httpHealthCheck = httpHealthCheck ?? _defaultHttpServerHealthCheck,
@@ -64,16 +66,26 @@ class LanSyncServer {
   final Future<String?> Function() _localIpResolver;
   final LanDiscoveryTransport? discoveryTransport;
   final Future<bool> Function(HttpServer server) _httpHealthCheck;
+  final Duration _sseDebounce;
+  final Duration _sseMaxWait;
   final LanSyncMergeEngine _mergeEngine;
 
   final StreamController<LanSyncSummary> _syncCompletedController =
       StreamController<LanSyncSummary>.broadcast();
   final StreamController<LanSyncHostSession?> _hostSessionController =
       StreamController<LanSyncHostSession?>.broadcast();
+  final Set<_SseClientConnection> _sseClients = <_SseClientConnection>{};
 
   HttpServer? _httpServer;
   LanSyncHostSession? _session;
   String? _activePairCode;
+  String _hostSessionId = '';
+  int _revision = 0;
+  Timer? _sseDebounceTimer;
+  Timer? _sseMaxWaitTimer;
+  bool _hasPendingSseChange = false;
+  String? _pendingSseOriginDeviceId;
+  bool _pendingSseOriginMixed = false;
   Future<LanSyncHostSession>? _lifecycleTransitionFuture;
   int _lifecycleEpoch = 0;
   bool _disposed = false;
@@ -86,6 +98,13 @@ class LanSyncServer {
   LanSyncHostSession? get currentSession => _session;
 
   bool get isRunning => _httpServer != null;
+
+  String? get currentHostSessionId =>
+      isRunning && _hostSessionId.isNotEmpty ? _hostSessionId : null;
+
+  int get currentRevision => _revision;
+
+  int get activeSseClientCount => _sseClients.length;
 
   Future<LanSyncHostSession> start({
     InternetAddress? bindAddress,
@@ -201,6 +220,8 @@ class LanSyncServer {
 
     if (ipChanged || !httpAlive) {
       final preservedCode = _activePairCode;
+      _cancelPendingSseChange();
+      _closeAllSseClients();
       _httpServer = null;
       _session = null;
       await discoveryTransport?.stopResponder();
@@ -307,6 +328,8 @@ class LanSyncServer {
     }
 
     _activePairCode = preservedPairCode ?? _generatePairCode();
+    _hostSessionId = _uuid.v4();
+    _revision = 0;
     _httpServer = server;
 
     final qrPayload = LanSyncQrPayload(
@@ -396,11 +419,15 @@ class LanSyncServer {
 
   Future<void> stop() async {
     _lifecycleEpoch++;
+    _cancelPendingSseChange();
+    _closeAllSseClients();
     final server = _httpServer;
     final hadSession = _session != null || server != null;
     _httpServer = null;
     _session = null;
     _activePairCode = null;
+    _hostSessionId = '';
+    _revision = 0;
     final closeServerFuture = server?.close(force: true);
     await discoveryTransport?.stopResponder();
     if (closeServerFuture != null) {
@@ -443,6 +470,9 @@ class LanSyncServer {
       }
       if (request.method == 'POST' && request.url.path == 'sync/exchange') {
         return _handleExchange(request);
+      }
+      if (request.method == 'GET' && request.url.path == 'sync/events') {
+        return _handleEvents(request);
       }
 
       return _jsonResponse(HttpStatus.notFound, {'error': 'not_found'});
@@ -524,24 +554,149 @@ class LanSyncServer {
     });
   }
 
-  Future<Response> _handleExchange(Request request) async {
+  Future<({String peerDeviceId, String token})?> _authenticateBearerToken(
+    Request request, {
+    required int nowUtcMs,
+  }) async {
     final authHeader = request.headers[HttpHeaders.authorizationHeader];
     if (authHeader == null || !authHeader.startsWith('Bearer ')) {
-      return _jsonResponse(HttpStatus.unauthorized, {'error': 'unauthorized'});
+      return null;
     }
     final token = authHeader.substring('Bearer '.length).trim();
     if (token.isEmpty) {
+      return null;
+    }
+    final peerDeviceId = await peerStore.findPeerByIssuedToken(
+      token: token,
+      nowUtcMs: nowUtcMs,
+    );
+    if (peerDeviceId == null) {
+      return null;
+    }
+    return (peerDeviceId: peerDeviceId, token: token);
+  }
+
+  Future<Response> _handleEvents(Request request) async {
+    final now = _clock.nowUtcEpochMs();
+    final auth = await _authenticateBearerToken(request, nowUtcMs: now);
+    if (auth == null) {
       return _jsonResponse(HttpStatus.unauthorized, {'error': 'unauthorized'});
     }
 
-    final now = _clock.nowUtcEpochMs();
-    final peerDeviceId = await peerStore.findPeerByIssuedToken(
-      token: token,
-      nowUtcMs: now,
+    final controller = StreamController<List<int>>();
+    final connection = _SseClientConnection(
+      peerDeviceId: auth.peerDeviceId,
+      controller: controller,
     );
-    if (peerDeviceId == null) {
+    _sseClients.add(connection);
+    controller.onCancel = () {
+      _sseClients.remove(connection);
+      if (!controller.isClosed) {
+        unawaited(controller.close());
+      }
+    };
+
+    final helloEvent = LanSyncSseEvent(
+      type: LanSyncSseEventType.hello,
+      hostSessionId: _hostSessionId.isNotEmpty ? _hostSessionId : _uuid.v4(),
+      revision: _revision,
+    );
+    connection.sendFrame(helloEvent.toSseFrame());
+
+    return Response.ok(
+      controller.stream,
+      headers: const {
+        HttpHeaders.contentTypeHeader: 'text/event-stream; charset=utf-8',
+        HttpHeaders.cacheControlHeader: 'no-cache, no-transform',
+        HttpHeaders.connectionHeader: 'keep-alive',
+      },
+      context: const {'shelf.io.buffer_output': false},
+    );
+  }
+
+  /// Schedules a debounced SSE `change` broadcast to all connected clients.
+  ///
+  /// Uses a trailing debounce window ([_sseDebounce]) capped by a maximum wait
+  /// duration ([_sseMaxWait]) so rapid edits coalesce while continuous edits
+  /// still flush promptly. When all mutations in a batch originate from the
+  /// same remote peer, [originDeviceId] is preserved so that peer can suppress
+  /// its own echo; mixed-origin batches clear `originDeviceId` so all peers pull.
+  void notifyDataChanged({String? originDeviceId}) {
+    if (_disposed || !isRunning || _hostSessionId.isEmpty) return;
+
+    final normalizedOrigin =
+        originDeviceId != null && originDeviceId.trim().isNotEmpty
+            ? originDeviceId.trim()
+            : null;
+    if (!_hasPendingSseChange) {
+      _hasPendingSseChange = true;
+      _pendingSseOriginDeviceId = normalizedOrigin;
+      _pendingSseOriginMixed = false;
+    } else if (!_pendingSseOriginMixed &&
+        _pendingSseOriginDeviceId != normalizedOrigin) {
+      _pendingSseOriginMixed = true;
+      _pendingSseOriginDeviceId = null;
+    }
+
+    _sseDebounceTimer?.cancel();
+    _sseDebounceTimer = Timer(_sseDebounce, _flushPendingSseChange);
+    _sseMaxWaitTimer ??= Timer(_sseMaxWait, _flushPendingSseChange);
+  }
+
+  void _flushPendingSseChange() {
+    _sseDebounceTimer?.cancel();
+    _sseDebounceTimer = null;
+    _sseMaxWaitTimer?.cancel();
+    _sseMaxWaitTimer = null;
+
+    if (!_hasPendingSseChange) return;
+    final origin = _pendingSseOriginMixed ? null : _pendingSseOriginDeviceId;
+    _hasPendingSseChange = false;
+    _pendingSseOriginDeviceId = null;
+    _pendingSseOriginMixed = false;
+
+    if (_disposed || !isRunning || _hostSessionId.isEmpty) return;
+
+    _revision++;
+    final event = LanSyncSseEvent(
+      type: LanSyncSseEventType.change,
+      hostSessionId: _hostSessionId,
+      revision: _revision,
+      originDeviceId: origin,
+    );
+    final frame = event.toSseFrame();
+    for (final client in _sseClients.toList(growable: false)) {
+      client.sendFrame(frame);
+    }
+  }
+
+  void _cancelPendingSseChange() {
+    _sseDebounceTimer?.cancel();
+    _sseDebounceTimer = null;
+    _sseMaxWaitTimer?.cancel();
+    _sseMaxWaitTimer = null;
+    _hasPendingSseChange = false;
+    _pendingSseOriginDeviceId = null;
+    _pendingSseOriginMixed = false;
+  }
+
+  void _closeAllSseClients() {
+    if (_sseClients.isEmpty) return;
+    final clients = _sseClients.toList(growable: false);
+    _sseClients.clear();
+    for (final client in clients) {
+      client.close();
+    }
+  }
+
+  Future<Response> _handleExchange(Request request) async {
+    final now = _clock.nowUtcEpochMs();
+    final auth = await _authenticateBearerToken(request, nowUtcMs: now);
+    if (auth == null) {
       return _jsonResponse(HttpStatus.unauthorized, {'error': 'unauthorized'});
     }
+    final peerDeviceId = auth.peerDeviceId;
+    final token = auth.token;
 
     final body = await _readJsonObject(request);
     if (body == null) {
@@ -589,6 +744,9 @@ class LanSyncServer {
           syncedAtUtc: now,
         ),
       );
+    }
+    if (mergeResult.receivedCount > 0) {
+      notifyDataChanged(originDeviceId: peerDeviceId);
     }
 
     return _jsonResponse(HttpStatus.ok, {
@@ -691,3 +849,29 @@ class LanSyncServer {
     );
   }
 }
+
+class _SseClientConnection {
+  _SseClientConnection({
+    required this.peerDeviceId,
+    required this.controller,
+  });
+
+  final String peerDeviceId;
+  final StreamController<List<int>> controller;
+
+  void sendFrame(String frame) {
+    if (controller.isClosed) return;
+    try {
+      controller.add(utf8.encode(frame));
+    } catch (_) {
+      // Ignore writes to closing/cancelled streams.
+    }
+  }
+
+  void close() {
+    if (!controller.isClosed) {
+      unawaited(controller.close());
+    }
+  }
+}
+
