@@ -28,9 +28,11 @@ typedef LanSyncEventStreamOpener = Stream<LanSyncSseEvent> Function(
 class LanSyncEventClient {
   const LanSyncEventClient({
     this.connectionTimeout = const Duration(seconds: 5),
+    this.readTimeout = LanSyncProtocol.defaultSseReadTimeout,
   });
 
   final Duration connectionTimeout;
+  final Duration readTimeout;
 
   Stream<LanSyncSseEvent> openEventStream(SyncPeerRecord peer) {
     final trimmedHost = peer.lastHost.trim();
@@ -47,10 +49,17 @@ class LanSyncEventClient {
     late final StreamController<LanSyncSseEvent> controller;
     HttpClient? httpClient;
     StreamSubscription<String>? lineSub;
+    Timer? readTimeoutTimer;
     var cancelled = false;
+
+    void cancelReadTimer() {
+      readTimeoutTimer?.cancel();
+      readTimeoutTimer = null;
+    }
 
     void cleanup() {
       cancelled = true;
+      cancelReadTimer();
       final sub = lineSub;
       lineSub = null;
       if (sub != null) {
@@ -59,6 +68,21 @@ class LanSyncEventClient {
       final client = httpClient;
       httpClient = null;
       client?.close(force: true);
+    }
+
+    void armReadTimeout() {
+      cancelReadTimer();
+      if (cancelled || readTimeout <= Duration.zero) return;
+      readTimeoutTimer = Timer(readTimeout, () {
+        if (cancelled) return;
+        if (!controller.isClosed) {
+          controller.addError(
+            TimeoutException('SSE read timeout', readTimeout),
+          );
+          unawaited(controller.close());
+        }
+        cleanup();
+      });
     }
 
     controller = StreamController<LanSyncSseEvent>(
@@ -120,12 +144,14 @@ class LanSyncEventClient {
               }
             }
 
+            armReadTimeout();
             lineSub = response
                 .transform(utf8.decoder)
                 .transform(const LineSplitter())
                 .listen(
               (line) {
                 if (cancelled) return;
+                armReadTimeout();
                 if (line.isEmpty) {
                   dispatchFrame();
                   return;

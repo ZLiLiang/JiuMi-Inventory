@@ -46,6 +46,7 @@ class LanSyncServer {
     Future<bool> Function(HttpServer server)? httpHealthCheck,
     this._sseDebounce = LanSyncProtocol.defaultSseDebounce,
     this._sseMaxWait = LanSyncProtocol.defaultSseMaxWait,
+    this._sseHeartbeatInterval = LanSyncProtocol.defaultSseHeartbeatInterval,
   })  : _clock = clock ?? const SystemClock(),
         _localIpResolver = localIpResolver ?? discoverLocalLanIpv4,
         _httpHealthCheck = httpHealthCheck ?? _defaultHttpServerHealthCheck,
@@ -68,13 +69,15 @@ class LanSyncServer {
   final Future<bool> Function(HttpServer server) _httpHealthCheck;
   final Duration _sseDebounce;
   final Duration _sseMaxWait;
+  final Duration _sseHeartbeatInterval;
   final LanSyncMergeEngine _mergeEngine;
 
   final StreamController<LanSyncSummary> _syncCompletedController =
       StreamController<LanSyncSummary>.broadcast();
   final StreamController<LanSyncHostSession?> _hostSessionController =
       StreamController<LanSyncHostSession?>.broadcast();
-  final Set<_SseClientConnection> _sseClients = <_SseClientConnection>{};
+  final Map<String, _SseClientConnection> _sseClients =
+      <String, _SseClientConnection>{};
 
   HttpServer? _httpServer;
   LanSyncHostSession? _session;
@@ -83,6 +86,7 @@ class LanSyncServer {
   int _revision = 0;
   Timer? _sseDebounceTimer;
   Timer? _sseMaxWaitTimer;
+  Timer? _sseHeartbeatTimer;
   bool _hasPendingSseChange = false;
   String? _pendingSseOriginDeviceId;
   bool _pendingSseOriginMixed = false;
@@ -221,11 +225,11 @@ class LanSyncServer {
     if (ipChanged || !httpAlive) {
       final preservedCode = _activePairCode;
       _cancelPendingSseChange();
-      _closeAllSseClients();
+      await _closeAllSseClients();
       _httpServer = null;
       _session = null;
       await discoveryTransport?.stopResponder();
-      await currentServer.close(force: true);
+      await _closeHttpServerGracefully(currentServer);
       if (_disposed || epoch != _lifecycleEpoch) {
         _emitHostSession(null);
         throw StateError('LanSyncServer was stopped');
@@ -420,7 +424,7 @@ class LanSyncServer {
   Future<void> stop() async {
     _lifecycleEpoch++;
     _cancelPendingSseChange();
-    _closeAllSseClients();
+    await _closeAllSseClients();
     final server = _httpServer;
     final hadSession = _session != null || server != null;
     _httpServer = null;
@@ -428,13 +432,22 @@ class LanSyncServer {
     _activePairCode = null;
     _hostSessionId = '';
     _revision = 0;
-    final closeServerFuture = server?.close(force: true);
+    final closeServerFuture =
+        server == null ? null : _closeHttpServerGracefully(server);
     await discoveryTransport?.stopResponder();
     if (closeServerFuture != null) {
       await closeServerFuture;
     }
     if (hadSession) {
       _emitHostSession(null);
+    }
+  }
+
+  static Future<void> _closeHttpServerGracefully(HttpServer server) async {
+    try {
+      await server.close().timeout(const Duration(milliseconds: 150));
+    } on TimeoutException {
+      await server.close(force: true);
     }
   }
 
@@ -588,9 +601,19 @@ class LanSyncServer {
       peerDeviceId: auth.peerDeviceId,
       controller: controller,
     );
-    _sseClients.add(connection);
+    final previous = _sseClients.remove(auth.peerDeviceId);
+    if (previous != null) {
+      unawaited(previous.close());
+    }
+    _sseClients[auth.peerDeviceId] = connection;
+    _ensureSseHeartbeatTimer();
     controller.onCancel = () {
-      _sseClients.remove(connection);
+      if (identical(_sseClients[auth.peerDeviceId], connection)) {
+        _sseClients.remove(auth.peerDeviceId);
+        if (_sseClients.isEmpty) {
+          _stopSseHeartbeatTimer();
+        }
+      }
       if (!controller.isClosed) {
         unawaited(controller.close());
       }
@@ -665,7 +688,7 @@ class LanSyncServer {
       originDeviceId: origin,
     );
     final frame = event.toSseFrame();
-    for (final client in _sseClients.toList(growable: false)) {
+    for (final client in _sseClients.values.toList(growable: false)) {
       client.sendFrame(frame);
     }
   }
@@ -680,13 +703,34 @@ class LanSyncServer {
     _pendingSseOriginMixed = false;
   }
 
-  void _closeAllSseClients() {
-    if (_sseClients.isEmpty) return;
-    final clients = _sseClients.toList(growable: false);
-    _sseClients.clear();
-    for (final client in clients) {
-      client.close();
+  void _ensureSseHeartbeatTimer() {
+    if (_sseHeartbeatTimer != null ||
+        _sseClients.isEmpty ||
+        _sseHeartbeatInterval <= Duration.zero) {
+      return;
     }
+    _sseHeartbeatTimer = Timer.periodic(_sseHeartbeatInterval, (_) {
+      if (_disposed || !isRunning || _sseClients.isEmpty) {
+        _stopSseHeartbeatTimer();
+        return;
+      }
+      for (final client in _sseClients.values.toList(growable: false)) {
+        client.sendFrame(LanSyncProtocol.sseHeartbeatFrame);
+      }
+    });
+  }
+
+  void _stopSseHeartbeatTimer() {
+    _sseHeartbeatTimer?.cancel();
+    _sseHeartbeatTimer = null;
+  }
+
+  Future<void> _closeAllSseClients() async {
+    _stopSseHeartbeatTimer();
+    if (_sseClients.isEmpty) return;
+    final clients = _sseClients.values.toList(growable: false);
+    _sseClients.clear();
+    await Future.wait(clients.map((client) => client.close()));
   }
 
   Future<Response> _handleExchange(Request request) async {
@@ -868,9 +912,9 @@ class _SseClientConnection {
     }
   }
 
-  void close() {
+  Future<void> close() async {
     if (!controller.isClosed) {
-      unawaited(controller.close());
+      await controller.close();
     }
   }
 }

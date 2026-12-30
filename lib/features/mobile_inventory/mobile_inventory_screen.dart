@@ -584,6 +584,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
 
       final summary = await service.syncWithPeer(peers.first);
       if (!mounted) return;
+      _foregroundSseWatcher?.resetBackoff();
       await _refreshInventory(reloadWarehouses: true);
       if (!mounted) return;
       final l10n = AppLocalizations.of(context)!;

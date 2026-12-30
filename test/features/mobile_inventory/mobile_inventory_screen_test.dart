@@ -3421,6 +3421,125 @@ void main() {
         expect(activeClientPeers, isEmpty);
       },
     );
+
+    testWidgets(
+      'legacy host returning 404 on GET /sync/events degrades silently without error toast while resume and manual sync keep working (#119)',
+      (tester) async {
+        final clockHost = FakeClock(DateTime.utc(2026, 12, 20, 12, 0, 0));
+        final clockClient = FakeClock(DateTime.utc(2026, 12, 20, 12, 0, 0));
+
+        final dbHost = createInMemoryTestDatabase(
+          deviceId: 'host-legacy-404',
+          clock: clockHost,
+        );
+        final dbClient = createInMemoryTestDatabase(
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+        addTearDown(dbHost.close);
+        addTearDown(dbClient.close);
+
+        final hostSync = LanSyncService(
+          db: dbHost,
+          deviceId: 'host-legacy-404',
+          deviceName: 'Legacy-Windows',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/legacy_404_host.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockHost,
+          hostBindAddress: InternetAddress.loopbackIPv4,
+          hostAdvertisedIp: '127.0.0.1',
+          hostPreferredPort: 0,
+          discoveryTransport: NoopDiscoveryTransport(),
+        );
+        var sseAttempts = 0;
+        final clientSync = LanSyncService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          deviceName: 'Android-Phone',
+          peerStore: SyncPeerStore(
+            filePath: '/mem/legacy_404_client.json',
+            platformIO: InMemoryPeerIO(),
+          ),
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+          eventStreamOpener: (_) {
+            sseAttempts++;
+            return Stream<LanSyncSseEvent>.error(
+              const LanSyncSseHttpException(HttpStatus.notFound),
+            );
+          },
+        );
+        addTearDown(hostSync.dispose);
+        addTearDown(clientSync.dispose);
+
+        final inventoryHost = InventoryService(
+          db: dbHost,
+          deviceId: 'host-legacy-404',
+          clock: clockHost,
+        );
+        final inventoryClient = InventoryService(
+          db: dbClient,
+          deviceId: kTestDeviceId,
+          clock: clockClient,
+        );
+
+        final session = await tester.runAsync(() => hostSync.startHost());
+        await tester.runAsync(
+          () => clientSync.syncWithPairCode(
+            host: session!.host,
+            port: session.port,
+            pairCode: session.pairCode,
+          ),
+        );
+
+        await _pumpMobileScreen(
+          tester,
+          service: inventoryClient,
+          clock: clockClient,
+          lanSyncService: clientSync,
+        );
+        await _drainRealAsync(tester, duration: const Duration(milliseconds: 200));
+
+        // 404 was received once, no error SnackBar shown, no SSE retry loop.
+        expect(sseAttempts, 1);
+        expect(find.byType(SnackBar), findsNothing);
+
+        // Windows adds stock -> app resume auto-sync still pulls it.
+        clockHost.advance(const Duration(seconds: 10));
+        clockClient.advance(const Duration(seconds: 10));
+        await tester.runAsync(
+          () => inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'LEGACY-RESUME-1',
+            color: '黑色',
+            size: 'M',
+            quantity: 3,
+          ),
+        );
+        _simulateAppResume(tester);
+        await _waitForFinder(tester, find.text('LEGACY-RESUME-1'));
+        expect(sseAttempts, 1);
+
+        // Windows adds another style -> manual one-tap sync still pulls it.
+        clockHost.advance(const Duration(seconds: 10));
+        clockClient.advance(const Duration(seconds: 10));
+        await tester.runAsync(
+          () => inventoryHost.registerStock(
+            warehouseId: WarehouseIds.warehouseA,
+            itemCode: 'LEGACY-MANUAL-2',
+            color: '白色',
+            size: 'L',
+            quantity: 5,
+          ),
+        );
+        await tester.tap(find.byKey(const Key('mobile_lan_sync_button')));
+        await tester.pump();
+        await _waitForFinder(tester, find.text('LEGACY-MANUAL-2'));
+        expect(sseAttempts, 1);
+      },
+    );
   });
 
   group('MobileInventoryScreen foreground SSE active-edit safety (#120)', () {
