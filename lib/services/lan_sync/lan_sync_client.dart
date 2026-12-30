@@ -80,56 +80,19 @@ class LanSyncClient {
       }
     }
 
-    final effectivePeer =
-        await peerStore.findPeer(peer.peerDeviceId) ?? peer;
-    final trimmedHost =
-        _validateLanHost(effectivePeer.lastHost, effectivePeer.lastPort);
-    final handshakeBody = <String, Object?>{
-      'peerDeviceId': deviceId,
-      'peerName': deviceName,
-      'pairToken': effectivePeer.pairToken,
-    };
-
-    try {
-      return await _performSync(
-        host: trimmedHost,
-        port: effectivePeer.lastPort,
-        handshakeBody: handshakeBody,
+    return _runWithDiscoveryFallback(
+      peer,
+      (host, port, effectivePeer) => _performSync(
+        host: host,
+        port: port,
+        handshakeBody: {
+          'peerDeviceId': deviceId,
+          'peerName': deviceName,
+          'pairToken': effectivePeer.pairToken,
+        },
         allowConflictOverride: allowConflictOverride,
-      );
-    } on LanSyncException catch (e) {
-      if (e.code != LanSyncErrorCode.serverUnavailable ||
-          discoveryTransport == null) {
-        rethrow;
-      }
-
-      final discovered = await discoveryTransport!.discoverPeer(
-        targetDeviceId: effectivePeer.peerDeviceId,
-        timeout: discoveryTimeout,
-      );
-      if (discovered == null) {
-        rethrow;
-      }
-
-      final String discoveredHost;
-      try {
-        discoveredHost = _validateLanHost(discovered.host, discovered.port);
-      } on LanSyncException {
-        throw e;
-      }
-
-      if (discoveredHost == trimmedHost &&
-          discovered.port == effectivePeer.lastPort) {
-        rethrow;
-      }
-
-      return _performSync(
-        host: discoveredHost,
-        port: discovered.port,
-        handshakeBody: handshakeBody,
-        allowConflictOverride: allowConflictOverride,
-      );
-    }
+      ),
+    );
   }
 
   /// Downloads a standard `.jmbak` snapshot from [peer] via
@@ -138,19 +101,30 @@ class LanSyncClient {
   Future<LanSyncBackupSnapshotDownload> downloadBackupSnapshot(
     SyncPeerRecord peer, {
     required String destinationPath,
-  }) async {
+  }) {
+    return _runWithDiscoveryFallback(
+      peer,
+      (host, port, effectivePeer) => _performBackupSnapshotDownload(
+        host: host,
+        port: port,
+        peer: effectivePeer,
+        destinationPath: destinationPath,
+      ),
+    );
+  }
+
+  Future<T> _runWithDiscoveryFallback<T>(
+    SyncPeerRecord peer,
+    Future<T> Function(String host, int port, SyncPeerRecord effectivePeer)
+        operation,
+  ) async {
     final effectivePeer =
         await peerStore.findPeer(peer.peerDeviceId) ?? peer;
     final trimmedHost =
         _validateLanHost(effectivePeer.lastHost, effectivePeer.lastPort);
 
     try {
-      return await _performBackupSnapshotDownload(
-        host: trimmedHost,
-        port: effectivePeer.lastPort,
-        peer: effectivePeer,
-        destinationPath: destinationPath,
-      );
+      return await operation(trimmedHost, effectivePeer.lastPort, effectivePeer);
     } on LanSyncException catch (e) {
       if (e.code != LanSyncErrorCode.serverUnavailable ||
           discoveryTransport == null) {
@@ -177,12 +151,7 @@ class LanSyncClient {
         rethrow;
       }
 
-      return _performBackupSnapshotDownload(
-        host: discoveredHost,
-        port: discovered.port,
-        peer: effectivePeer,
-        destinationPath: destinationPath,
-      );
+      return operation(discoveredHost, discovered.port, effectivePeer);
     }
   }
 

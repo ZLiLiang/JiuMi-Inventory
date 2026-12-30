@@ -111,6 +111,28 @@ class SyncPeerRecord {
   final int? lastSyncedAtUtc;
   final String? lastPeerSyncEpoch;
 
+  SyncPeerRecord copyWith({
+    String? peerDeviceId,
+    String? displayName,
+    String? lastHost,
+    int? lastPort,
+    String? pairToken,
+    int? tokenExpiresAtUtc,
+    int? lastSyncedAtUtc,
+    String? lastPeerSyncEpoch,
+  }) {
+    return SyncPeerRecord(
+      peerDeviceId: peerDeviceId ?? this.peerDeviceId,
+      displayName: displayName ?? this.displayName,
+      lastHost: lastHost ?? this.lastHost,
+      lastPort: lastPort ?? this.lastPort,
+      pairToken: pairToken ?? this.pairToken,
+      tokenExpiresAtUtc: tokenExpiresAtUtc ?? this.tokenExpiresAtUtc,
+      lastSyncedAtUtc: lastSyncedAtUtc ?? this.lastSyncedAtUtc,
+      lastPeerSyncEpoch: lastPeerSyncEpoch ?? this.lastPeerSyncEpoch,
+    );
+  }
+
   Map<String, Object?> toJson() => {
         'peerDeviceId': peerDeviceId,
         'displayName': displayName,

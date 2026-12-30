@@ -345,13 +345,13 @@ class LanSyncServer {
     }
 
     if (_disposed || epoch != _lifecycleEpoch) {
-      await server.close(force: true);
+      await _forceCloseHttpServer(server);
       _assertTransitionActive(epoch);
     }
 
     final hostSyncEpoch = await peerStore.getOrCreateHostSyncEpoch();
     if (_disposed || epoch != _lifecycleEpoch) {
-      await server.close(force: true);
+      await _forceCloseHttpServer(server);
       _assertTransitionActive(epoch);
     }
 
@@ -387,7 +387,7 @@ class LanSyncServer {
     );
     if (_disposed || epoch != _lifecycleEpoch) {
       await discoveryTransport?.stopResponder();
-      await server.close(force: true);
+      await _forceCloseHttpServer(server);
       if (identical(_httpServer, server)) {
         _httpServer = null;
         _session = null;
@@ -469,11 +469,17 @@ class LanSyncServer {
   }
 
   static Future<void> _closeHttpServerGracefully(HttpServer server) async {
+    server.idleTimeout = null;
     try {
       await server.close().timeout(const Duration(milliseconds: 150));
     } on TimeoutException {
       await server.close(force: true);
     }
+  }
+
+  static Future<void> _forceCloseHttpServer(HttpServer server) async {
+    server.idleTimeout = null;
+    await server.close(force: true);
   }
 
   Future<void> dispose() async {

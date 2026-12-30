@@ -821,6 +821,100 @@ void main() {
         expect(watcher.isPeerAuthStopped('host-resilience-1'), isFalse);
       },
     );
+
+    test(
+      'transient SSE disconnect and reconnect to same hostSessionId with higher revision triggers catch-up sync',
+      () async {
+        await peerStoreClient.upsertPeer(
+          const SyncPeerRecord(
+            peerDeviceId: 'host-resilience-1',
+            displayName: 'Windows-PC',
+            lastHost: '127.0.0.1',
+            lastPort: 45890,
+            pairToken: 'token-1',
+            tokenExpiresAtUtc: 4102444800000,
+            lastSyncedAtUtc: 1700000000000,
+          ),
+        );
+
+        var openCount = 0;
+        late StreamController<LanSyncSseEvent> firstStream;
+        late StreamController<LanSyncSseEvent> secondStream;
+        final secondOpened = Completer<void>();
+
+        final clientService = LanSyncService(
+          db: tempClient.db,
+          deviceId: 'client-resilience-1',
+          deviceName: 'Android-Phone',
+          peerStore: peerStoreClient,
+          clock: clockClient,
+          discoveryTransport: NoopDiscoveryTransport(),
+          eventStreamOpener: (_) {
+            openCount++;
+            if (openCount == 1) {
+              firstStream = StreamController<LanSyncSseEvent>();
+              return firstStream.stream;
+            }
+            secondStream = StreamController<LanSyncSseEvent>();
+            if (!secondOpened.isCompleted) {
+              secondOpened.complete();
+            }
+            return secondStream.stream;
+          },
+        );
+        addTearDown(clientService.dispose);
+
+        final detectedRevisions = <int>[];
+        final watcher = LanSyncForegroundWatcher(
+          lanSyncService: clientService,
+          onRemoteChangeDetected: detectedRevisions.add,
+          reconnectBaseDelay: const Duration(milliseconds: 20),
+          reconnectMaxDelay: const Duration(milliseconds: 100),
+        );
+        addTearDown(() async {
+          watcher.dispose();
+          if (!firstStream.isClosed) await firstStream.close();
+          if (openCount >= 2 && !secondStream.isClosed) {
+            await secondStream.close();
+          }
+        });
+
+        watcher.start();
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        expect(openCount, 1);
+
+        // Initial hello establishes baseline at revision 2.
+        firstStream.add(
+          const LanSyncSseEvent(
+            type: LanSyncSseEventType.hello,
+            hostSessionId: 'session-A',
+            revision: 2,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(detectedRevisions, isEmpty);
+
+        // Simulate a transient disconnect (e.g. Wi-Fi hiccup / heartbeat timeout).
+        firstStream.addError(const SocketException('Connection reset'));
+        await firstStream.close();
+
+        // Wait for watcher to reconnect automatically.
+        await secondOpened.future.timeout(const Duration(seconds: 2));
+        expect(openCount, 2);
+
+        // Reconnect hello in the SAME hostSessionId with a higher revision (5)
+        // MUST trigger catch-up sync.
+        secondStream.add(
+          const LanSyncSseEvent(
+            type: LanSyncSseEventType.hello,
+            hostSessionId: 'session-A',
+            revision: 5,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(detectedRevisions, [5]);
+      },
+    );
   });
 }
 

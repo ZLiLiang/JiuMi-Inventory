@@ -222,14 +222,9 @@ class LanSyncService {
       return null;
     }
 
-    final updated = SyncPeerRecord(
-      peerDeviceId: latest.peerDeviceId,
-      displayName: latest.displayName,
+    final updated = latest.copyWith(
       lastHost: trimmedHost,
       lastPort: discovered.port,
-      pairToken: latest.pairToken,
-      tokenExpiresAtUtc: latest.tokenExpiresAtUtc,
-      lastSyncedAtUtc: latest.lastSyncedAtUtc,
     );
     await peerStore.upsertPeer(updated);
     return updated;
@@ -293,6 +288,7 @@ class LanSyncService {
         port: port,
         pairCode: pairCode,
       ),
+      emitGuardOnSuccess: true,
     );
   }
 
@@ -304,6 +300,7 @@ class LanSyncService {
         port: parsed.port,
         pairCode: parsed.pairCode,
       ),
+      emitGuardOnSuccess: true,
     );
   }
 
@@ -363,18 +360,24 @@ class LanSyncService {
         download.archivePath,
         onRestoreCompletedOverride: () async {
           final existingPeer = await peerStore.findPeer(download.peerDeviceId);
+          final now = _clock.nowUtcEpochMs();
           await peerStore.upsertPeer(
-            SyncPeerRecord(
-              peerDeviceId: download.peerDeviceId,
-              displayName: existingPeer?.displayName ?? download.peerName,
-              lastHost: download.host,
-              lastPort: download.port,
-              pairToken: existingPeer?.pairToken ?? download.pairToken,
-              tokenExpiresAtUtc:
-                  existingPeer?.tokenExpiresAtUtc ?? download.tokenExpiresAtUtc,
-              lastSyncedAtUtc: _clock.nowUtcEpochMs(),
-              lastPeerSyncEpoch: download.hostSyncEpoch,
-            ),
+            existingPeer?.copyWith(
+                  lastHost: download.host,
+                  lastPort: download.port,
+                  lastSyncedAtUtc: now,
+                  lastPeerSyncEpoch: download.hostSyncEpoch,
+                ) ??
+                SyncPeerRecord(
+                  peerDeviceId: download.peerDeviceId,
+                  displayName: download.peerName,
+                  lastHost: download.host,
+                  lastPort: download.port,
+                  pairToken: download.pairToken,
+                  tokenExpiresAtUtc: download.tokenExpiresAtUtc,
+                  lastSyncedAtUtc: now,
+                  lastPeerSyncEpoch: download.hostSyncEpoch,
+                ),
           );
           await peerStore.clearRestoreConflictGuard();
           _emitRestoreGuardChanged(null);

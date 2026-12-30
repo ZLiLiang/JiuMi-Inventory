@@ -107,6 +107,23 @@ class _PeerStoreState {
   final List<_IssuedTokenRecord> issuedTokens;
   final String? hostSyncEpoch;
   final SyncRestoreConflictGuard? restoreConflictGuard;
+
+  _PeerStoreState copyWith({
+    List<SyncPeerRecord>? peers,
+    List<_IssuedTokenRecord>? issuedTokens,
+    String? hostSyncEpoch,
+    SyncRestoreConflictGuard? restoreConflictGuard,
+    bool clearRestoreConflictGuard = false,
+  }) {
+    return _PeerStoreState(
+      peers: peers ?? this.peers,
+      issuedTokens: issuedTokens ?? this.issuedTokens,
+      hostSyncEpoch: hostSyncEpoch ?? this.hostSyncEpoch,
+      restoreConflictGuard: clearRestoreConflictGuard
+          ? null
+          : (restoreConflictGuard ?? this.restoreConflictGuard),
+    );
+  }
 }
 
 /// Persists remembered LAN sync peers, host-issued pairing tokens,
@@ -174,14 +191,7 @@ class SyncPeerStore {
           .where((p) => p.peerDeviceId != record.peerDeviceId)
           .toList(growable: true)
         ..add(record);
-      await _save(
-        _PeerStoreState(
-          peers: updatedPeers,
-          issuedTokens: state.issuedTokens,
-          hostSyncEpoch: state.hostSyncEpoch,
-          restoreConflictGuard: state.restoreConflictGuard,
-        ),
-      );
+      await _save(state.copyWith(peers: updatedPeers));
     });
   }
 
@@ -194,17 +204,14 @@ class SyncPeerStore {
           .where((p) => p.peerDeviceId != peerDeviceId)
           .toList(growable: false);
       final currentGuard = state.restoreConflictGuard;
-      final nextGuard = currentGuard != null &&
-              (updatedPeers.isEmpty ||
-                  currentGuard.peerDeviceId == peerDeviceId)
-          ? null
-          : currentGuard;
+      final shouldClearGuard = currentGuard != null &&
+          (updatedPeers.isEmpty ||
+              currentGuard.peerDeviceId == peerDeviceId);
+      final nextGuard = shouldClearGuard ? null : currentGuard;
       await _save(
-        _PeerStoreState(
+        state.copyWith(
           peers: updatedPeers,
-          issuedTokens: state.issuedTokens,
-          hostSyncEpoch: state.hostSyncEpoch,
-          restoreConflictGuard: nextGuard,
+          clearRestoreConflictGuard: shouldClearGuard,
         ),
       );
       return (guardChanged: currentGuard != nextGuard, guard: nextGuard);
@@ -231,14 +238,7 @@ class SyncPeerStore {
         return existing;
       }
       final generated = _uuid.v4();
-      await _save(
-        _PeerStoreState(
-          peers: state.peers,
-          issuedTokens: state.issuedTokens,
-          hostSyncEpoch: generated,
-          restoreConflictGuard: state.restoreConflictGuard,
-        ),
-      );
+      await _save(state.copyWith(hostSyncEpoch: generated));
       return generated;
     });
   }
@@ -250,14 +250,7 @@ class SyncPeerStore {
       while (nextEpoch == state.hostSyncEpoch) {
         nextEpoch = _uuid.v4();
       }
-      await _save(
-        _PeerStoreState(
-          peers: state.peers,
-          issuedTokens: state.issuedTokens,
-          hostSyncEpoch: nextEpoch,
-          restoreConflictGuard: state.restoreConflictGuard,
-        ),
-      );
+      await _save(state.copyWith(hostSyncEpoch: nextEpoch));
       return nextEpoch;
     });
   }
@@ -272,14 +265,7 @@ class SyncPeerStore {
   Future<void> setRestoreConflictGuard(SyncRestoreConflictGuard guard) {
     return _synchronized(() async {
       final state = await _load();
-      await _save(
-        _PeerStoreState(
-          peers: state.peers,
-          issuedTokens: state.issuedTokens,
-          hostSyncEpoch: state.hostSyncEpoch,
-          restoreConflictGuard: guard,
-        ),
-      );
+      await _save(state.copyWith(restoreConflictGuard: guard));
     });
   }
 
@@ -287,13 +273,7 @@ class SyncPeerStore {
     return _synchronized(() async {
       final state = await _load();
       if (state.restoreConflictGuard == null) return;
-      await _save(
-        _PeerStoreState(
-          peers: state.peers,
-          issuedTokens: state.issuedTokens,
-          hostSyncEpoch: state.hostSyncEpoch,
-        ),
-      );
+      await _save(state.copyWith(clearRestoreConflictGuard: true));
     });
   }
 
@@ -349,14 +329,7 @@ class SyncPeerStore {
             previousTokenExpiresAtUtc: previousTokenExpiresAtUtc,
           ),
         );
-      await _save(
-        _PeerStoreState(
-          peers: state.peers,
-          issuedTokens: updatedTokens,
-          hostSyncEpoch: state.hostSyncEpoch,
-          restoreConflictGuard: state.restoreConflictGuard,
-        ),
-      );
+      await _save(state.copyWith(issuedTokens: updatedTokens));
     });
   }
 
@@ -423,14 +396,7 @@ class SyncPeerStore {
       }).toList(growable: false);
 
       if (changed) {
-        await _save(
-          _PeerStoreState(
-            peers: state.peers,
-            issuedTokens: updatedTokens,
-            hostSyncEpoch: state.hostSyncEpoch,
-            restoreConflictGuard: state.restoreConflictGuard,
-          ),
-        );
+        await _save(state.copyWith(issuedTokens: updatedTokens));
       }
     });
   }

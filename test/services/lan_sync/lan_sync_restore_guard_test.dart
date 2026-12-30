@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_exceptions.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_discovery_transport.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_event_client.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_foreground_watcher.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_server.dart';
@@ -424,5 +425,106 @@ void main() {
         expect(await clientService.getRestoreConflictGuard(), isNull);
       },
     );
+
+    test(
+      'rediscoverPeerAddress preserves lastPeerSyncEpoch when host endpoint changes',
+      () async {
+        final peer = const SyncPeerRecord(
+          peerDeviceId: 'win-host-1',
+          displayName: 'Windows-Store-PC',
+          lastHost: '192.168.1.10',
+          lastPort: 45890,
+          pairToken: 'tok-abc',
+          tokenExpiresAtUtc: 4102444800000,
+          lastSyncedAtUtc: 1700000000000,
+          lastPeerSyncEpoch: 'epoch-keep-me',
+        );
+        await clientPeerStore.upsertPeer(peer);
+
+        final discovery = _StaticDiscoveryTransport(
+          const LanDiscoveryAnnouncement(
+            deviceId: 'win-host-1',
+            deviceName: 'Windows-Store-PC',
+            host: '192.168.1.99',
+            port: 45892,
+            protocolVersion: LanSyncProtocol.protocolVersion,
+          ),
+        );
+        final rediscoveryClientService = LanSyncService(
+          db: clientDbHandle.db,
+          deviceId: 'android-client-1',
+          deviceName: 'Android-Phone',
+          peerStore: clientPeerStore,
+          clock: clock,
+          discoveryTransport: discovery,
+        );
+        addTearDown(rediscoveryClientService.dispose);
+
+        final updated =
+            await rediscoveryClientService.rediscoverPeerAddress(peer);
+        expect(updated, isNotNull);
+        expect(updated!.lastHost, '192.168.1.99');
+        expect(updated.lastPort, 45892);
+        expect(updated.lastPeerSyncEpoch, 'epoch-keep-me');
+
+        final persisted = await clientPeerStore.findPeer('win-host-1');
+        expect(persisted, isNotNull);
+        expect(persisted!.lastHost, '192.168.1.99');
+        expect(persisted.lastPort, 45892);
+        expect(persisted.lastPeerSyncEpoch, 'epoch-keep-me');
+      },
+    );
+
+    test(
+      're-pairing via pair code clears persisted restore conflict guard and notifies onRestoreConflictGuardChanged(null)',
+      () async {
+        final session = await pairAndInitialSync();
+
+        // Simulate a restore conflict guard active on the client (e.g. local restore).
+        final activeGuard = await clientService.markLocalBackupRestored(
+          requireRememberedPeer: true,
+        );
+        expect(activeGuard, isNotNull);
+
+        final guardEvents = <SyncRestoreConflictGuard?>[];
+        final sub = clientService.onRestoreConflictGuardChanged.listen(
+          guardEvents.add,
+        );
+        addTearDown(sub.cancel);
+
+        // Re-pair via pair code should clear the guard and emit null.
+        await clientService.syncWithPairCode(
+          host: session.host,
+          port: session.port,
+          pairCode: session.pairCode,
+        );
+
+        expect(await clientPeerStore.getRestoreConflictGuard(), isNull);
+        expect(guardEvents, [null]);
+      },
+    );
   });
+}
+
+class _StaticDiscoveryTransport implements LanDiscoveryTransport {
+  const _StaticDiscoveryTransport(this._announcement);
+
+  final LanDiscoveryAnnouncement? _announcement;
+
+  @override
+  bool get isResponderRunning => false;
+
+  @override
+  Future<void> startResponder({required LanDiscoveryHostInfo hostInfo}) async {}
+
+  @override
+  Future<void> stopResponder() async {}
+
+  @override
+  Future<LanDiscoveryAnnouncement?> discoverPeer({
+    required String targetDeviceId,
+    Duration timeout = LanSyncProtocol.defaultDiscoveryTimeout,
+  }) async {
+    return _announcement?.deviceId == targetDeviceId ? _announcement : null;
+  }
 }
