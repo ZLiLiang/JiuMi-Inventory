@@ -13,9 +13,12 @@ import 'package:jiumi_inventory/data/database/warehouse_ids.dart';
 import 'package:jiumi_inventory/domain/backup/backup_models.dart';
 import 'package:jiumi_inventory/services/backup/backup_restore_service.dart';
 import 'package:jiumi_inventory/services/inventory_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
+import 'package:jiumi_inventory/services/lan_sync/sync_peer_store.dart';
 import 'package:path/path.dart' as p;
 
 import '../../support/fake_clock.dart';
+import '../../support/fake_lan_sync_support.dart';
 import '../../support/fake_platform_io.dart';
 
 Future<void> _pumpUntil(
@@ -97,9 +100,26 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      // Seed external identity files that must remain untouched.
+      // Seed external identity files: device.json remains untouched, and
+      // sync_peers.json preserves paired peers while rotating hostSyncEpoch.
       const deviceJson = '{"device_id":"$deviceId","created_at":1}\n';
-      const syncPeersJson = '{"peers":[{"device_id":"peer-win"}]}\n';
+      const initialHostSyncEpoch = 'epoch-before-restore';
+      final syncPeersJson = '${jsonEncode({
+        'version': 1,
+        'hostSyncEpoch': initialHostSyncEpoch,
+        'peers': [
+          {
+            'peerDeviceId': 'peer-android',
+            'displayName': 'Android-Phone',
+            'lastHost': '192.168.1.50',
+            'lastPort': 45890,
+            'pairToken': 'token-peer-android',
+            'tokenExpiresAtUtc': 4102444800000,
+            'lastSyncedAtUtc': 1700000000000,
+          },
+        ],
+        'issuedTokens': const <Object>[],
+      })}\n';
       const validSnapshotName = 'auto_20261216_110000.jmbak';
       const manifestOnlyName = 'pre_restore_20261215_090000.jmbak';
 
@@ -172,6 +192,20 @@ void main() {
         );
       });
 
+      final lanSyncService = LanSyncService(
+        db: db,
+        deviceId: deviceId,
+        deviceName: 'Windows-Test',
+        peerStore: SyncPeerStore(
+          filePath: layout.syncPeersJsonPath,
+          platformIO: platformIO,
+        ),
+        clock: clock,
+        localIpResolver: () async => null,
+        discoveryTransport: NoopDiscoveryTransport(),
+      );
+      addTearDown(lanSyncService.dispose);
+
       await tester.pumpWidget(
         JiuMiInventoryApp(
           targetPlatformOverride: TargetPlatform.windows,
@@ -186,6 +220,7 @@ void main() {
               exportPrefsJsonPath: layout.exportPrefsJsonPath,
               exportCacheDir: layout.exportCacheDir,
               platformIO: platformIO,
+              lanSyncService: lanSyncService,
               databaseOpener: openTrackedDb,
             ),
           ),
@@ -262,11 +297,21 @@ void main() {
       expect(find.text('已恢复备份数据'), findsOneWidget);
       expect(find.textContaining('热重载'), findsNothing);
 
-      // External identity files remain untouched.
+      // External identity files: device.json untouched, sync_peers.json
+      // preserves peers while rotating hostSyncEpoch after Windows restore.
       expect(File(layout.deviceJsonPath).readAsStringSync(), deviceJson);
-      expect(
+      final updatedSyncPeers = jsonDecode(
         File(layout.syncPeersJsonPath).readAsStringSync(),
-        syncPeersJson,
+      ) as Map<String, dynamic>;
+      final rotatedEpoch = updatedSyncPeers['hostSyncEpoch'] as String?;
+      expect(rotatedEpoch, isNotNull);
+      expect(rotatedEpoch, isNotEmpty);
+      expect(rotatedEpoch, isNot(initialHostSyncEpoch));
+      final preservedPeers = updatedSyncPeers['peers'] as List<dynamic>;
+      expect(preservedPeers, hasLength(1));
+      expect(
+        (preservedPeers.single as Map<String, dynamic>)['peerDeviceId'],
+        'peer-android',
       );
     },
   );

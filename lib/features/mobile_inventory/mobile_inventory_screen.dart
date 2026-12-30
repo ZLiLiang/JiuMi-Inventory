@@ -135,14 +135,39 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     _flushPendingSseSyncIfIdle();
   }
 
-  void _toggleManageMode() {
-    final next = !_isManageMode;
+  bool _exitManageModeIfNeeded({bool flush = true}) {
+    if (!_isManageMode) return false;
     setState(() {
-      _isManageMode = next;
+      _isManageMode = false;
     });
-    if (!next) {
+    if (flush) {
       _flushPendingSseSyncIfIdle();
     }
+    return true;
+  }
+
+  Future<void> _switchActiveWarehouse(
+    String nextWarehouseId, {
+    bool reloadWarehouses = false,
+  }) async {
+    final exitedManageMode = _exitManageModeIfNeeded(flush: false);
+    setState(() {
+      _activeWarehouseId = nextWarehouseId;
+    });
+    await _refreshInventory(reloadWarehouses: reloadWarehouses);
+    if (exitedManageMode) {
+      _flushPendingSseSyncIfIdle();
+    }
+  }
+
+  void _toggleManageMode() {
+    if (_isManageMode) {
+      _exitManageModeIfNeeded();
+      return;
+    }
+    setState(() {
+      _isManageMode = true;
+    });
   }
 
   void _configureForegroundSseWatcher({bool startIfForeground = false}) {
@@ -276,29 +301,42 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         warehouseId: defaultWarehouse.id,
         query: _searchController.text,
       );
-      final persistedGuard =
-          await widget.lanSyncService?.getRestoreConflictGuard();
       if (!mounted || seq != _refreshRequestSeq) return;
       setState(() {
         _warehouses = warehouses;
         _activeWarehouseId = defaultWarehouse.id;
         _styles = styles;
-        _restoreConflictGuard = persistedGuard;
         _isLoading = false;
         _loadError = null;
       });
-      if (persistedGuard == null) {
-        unawaited(_runSilentAutoSync());
-        if (_isForeground) {
-          _foregroundSseWatcher?.start();
-        }
-      }
+      unawaited(_initializeLanSyncState());
     } catch (error) {
       if (!mounted || seq != _refreshRequestSeq) return;
       setState(() {
         _isLoading = false;
         _loadError = error;
       });
+    }
+  }
+
+  Future<void> _initializeLanSyncState() async {
+    final service = widget.lanSyncService;
+    if (service == null) return;
+    SyncRestoreConflictGuard? persistedGuard;
+    try {
+      persistedGuard = await service.getRestoreConflictGuard();
+    } catch (_) {
+      persistedGuard = null;
+    }
+    if (!mounted) return;
+    if (persistedGuard != null) {
+      _handleRestoreConflictGuardChanged(persistedGuard);
+      return;
+    }
+    if (_restoreConflictGuard != null) return;
+    unawaited(_runSilentAutoSync());
+    if (_isForeground) {
+      _foregroundSseWatcher?.start();
     }
   }
 
@@ -318,19 +356,16 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       final resolvedActiveId = resolveActiveWarehouseId(warehouses, activeId);
       if (resolvedActiveId == null) {
         if (!mounted || seq != _refreshRequestSeq) return false;
-        final exitedManageMode = _isManageMode && _activeWarehouseId != null;
+        final warehouseChanged = _activeWarehouseId != null;
         setState(() {
-          if (_activeWarehouseId != null) {
-            _isManageMode = false;
-          }
           _warehouses = warehouses;
           _activeWarehouseId = null;
           _styles = const [];
           _isLoading = false;
           _loadError = null;
         });
-        if (exitedManageMode) {
-          _flushPendingSseSyncIfIdle();
+        if (warehouseChanged) {
+          _exitManageModeIfNeeded();
         }
         return true;
       }
@@ -340,20 +375,16 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         query: query,
       );
       if (!mounted || seq != _refreshRequestSeq) return false;
-      final exitedManageMode =
-          _isManageMode && resolvedActiveId != _activeWarehouseId;
+      final warehouseChanged = resolvedActiveId != _activeWarehouseId;
       setState(() {
-        if (resolvedActiveId != _activeWarehouseId) {
-          _isManageMode = false;
-        }
         _warehouses = warehouses;
         _activeWarehouseId = resolvedActiveId;
         _styles = styles;
         _isLoading = false;
         _loadError = null;
       });
-      if (exitedManageMode) {
-        _flushPendingSseSyncIfIdle();
+      if (warehouseChanged) {
+        _exitManageModeIfNeeded();
       }
       return true;
     } catch (error) {
@@ -385,15 +416,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
         if (warehouseId == _activeWarehouseId) {
           return;
         }
-        final exitedManageMode = _isManageMode;
-        setState(() {
-          _activeWarehouseId = warehouseId;
-          _isManageMode = false;
-        });
-        await _refreshInventory();
-        if (exitedManageMode) {
-          _flushPendingSseSyncIfIdle();
-        }
+        await _switchActiveWarehouse(warehouseId);
     }
   }
 
@@ -403,16 +426,8 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       inventoryService: widget.inventoryService,
     );
     if (!mounted || created == null) return;
-    final exitedManageMode = _isManageMode;
-    setState(() {
-      _activeWarehouseId = created.id;
-      _isManageMode = false;
-    });
-    await _refreshInventory(reloadWarehouses: true);
+    await _switchActiveWarehouse(created.id, reloadWarehouses: true);
     if (!mounted) return;
-    if (exitedManageMode) {
-      _flushPendingSseSyncIfIdle();
-    }
     final l10n = AppLocalizations.of(context)!;
     _showSnackBar(l10n.warehouseCreatedSnack(created.name));
   }
@@ -834,17 +849,10 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
     if (!anySaved) return;
 
     final last = outcome?.lastResult ?? lastSaved;
-    final exitedManageMode =
-        last != null && last.warehouseId != _activeWarehouseId && _isManageMode;
     if (last != null && last.warehouseId != _activeWarehouseId) {
-      setState(() {
-        _activeWarehouseId = last.warehouseId;
-        _isManageMode = false;
-      });
-    }
-    await _refreshInventory();
-    if (exitedManageMode) {
-      _flushPendingSseSyncIfIdle();
+      await _switchActiveWarehouse(last.warehouseId);
+    } else {
+      await _refreshInventory();
     }
 
     if (!mounted || last == null || outcome == null || !outcome.savedOnClose) {

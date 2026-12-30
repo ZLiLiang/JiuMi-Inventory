@@ -38,6 +38,7 @@ class LanSyncForegroundWatcher {
   final Map<String, String> _authStoppedTokens = <String, String>{};
   final Set<String> _authRenewalAttemptedPeers = <String>{};
   SyncPeerRecord? _activeTarget;
+  String? _lastSessionPeerDeviceId;
   String? _hostSessionId;
   int? _lastSeenRevision;
   int _reconcileSeq = 0;
@@ -64,14 +65,10 @@ class LanSyncForegroundWatcher {
   void start() {
     if (_disposed) return;
     _isActive = true;
-    _cancelReconnectTimer();
-    _reconnectAttempt = 0;
-    _lastFailureWasUnreachable = false;
+    _stopRetrying();
     _peersChangedSubscription ??= lanSyncService.onPeersChanged.listen((_) {
       if (_isActive && !_disposed && !_isRecoveringAuth) {
-        _cancelReconnectTimer();
-        _reconnectAttempt = 0;
-        _lastFailureWasUnreachable = false;
+        _stopRetrying();
         unawaited(_reconcile());
       }
     });
@@ -81,12 +78,11 @@ class LanSyncForegroundWatcher {
       if (guard != null) {
         _pausedByGuard = true;
         _reconcileSeq++;
-        _cancelReconnectTimer();
-        _disconnectCurrentStream();
+        _stopRetrying(disconnect: true);
+        _clearSessionBaseline();
       } else if (_pausedByGuard && _isActive) {
         _pausedByGuard = false;
-        _cancelReconnectTimer();
-        _reconnectAttempt = 0;
+        _stopRetrying();
         unawaited(_reconcile());
       }
     });
@@ -97,9 +93,7 @@ class LanSyncForegroundWatcher {
   /// if the watcher is currently active (e.g. after a manual sync succeeds).
   void resetBackoff() {
     if (_disposed) return;
-    _cancelReconnectTimer();
-    _reconnectAttempt = 0;
-    _lastFailureWasUnreachable = false;
+    _stopRetrying();
     _authStoppedTokens.clear();
     _authRenewalAttemptedPeers.clear();
     if (_isActive) {
@@ -110,9 +104,8 @@ class LanSyncForegroundWatcher {
   void stop() {
     _isActive = false;
     _reconcileSeq++;
-    _lastFailureWasUnreachable = false;
-    _cancelReconnectTimer();
-    _disconnectCurrentStream();
+    _stopRetrying(disconnect: true);
+    _clearSessionBaseline();
   }
 
   void dispose() {
@@ -146,35 +139,30 @@ class LanSyncForegroundWatcher {
     if (!_isActive || _disposed || seq != _reconcileSeq) return;
     if (activeGuard != null) {
       _pausedByGuard = true;
-      _disconnectCurrentStream();
+      _stopRetrying(disconnect: true);
+      _clearSessionBaseline();
       return;
     }
     _pausedByGuard = false;
 
     if (peers.isEmpty) {
-      _cancelReconnectTimer();
-      _reconnectAttempt = 0;
-      _lastFailureWasUnreachable = false;
-      _disconnectCurrentStream();
+      _stopRetrying(disconnect: true);
+      _clearSessionBaseline();
       return;
     }
 
     var target = peers.first;
     if (_unsupportedSsePeers.contains(target.peerDeviceId)) {
-      _cancelReconnectTimer();
-      _reconnectAttempt = 0;
-      _lastFailureWasUnreachable = false;
-      _disconnectCurrentStream();
+      _stopRetrying(disconnect: true);
+      _clearSessionBaseline();
       return;
     }
 
     final stoppedToken = _authStoppedTokens[target.peerDeviceId];
     if (stoppedToken != null) {
       if (stoppedToken == target.pairToken) {
-        _cancelReconnectTimer();
-        _reconnectAttempt = 0;
-        _lastFailureWasUnreachable = false;
-        _disconnectCurrentStream();
+        _stopRetrying(disconnect: true);
+        _clearSessionBaseline();
         return;
       }
       // Token changed (e.g. manual re-pair): resume SSE for this peer.
@@ -204,10 +192,12 @@ class LanSyncForegroundWatcher {
 
     _cancelReconnectTimer();
     _disconnectCurrentStream();
+    if (_lastSessionPeerDeviceId != target.peerDeviceId) {
+      _clearSessionBaseline();
+      _lastSessionPeerDeviceId = target.peerDeviceId;
+    }
     final streamEpoch = ++_streamEpoch;
     _activeTarget = target;
-    _hostSessionId = null;
-    _lastSeenRevision = null;
 
     _sseSubscription = lanSyncService.openEventStream(target).listen(
       (event) {
@@ -221,9 +211,7 @@ class LanSyncForegroundWatcher {
         if (error is LanSyncSseHttpException &&
             error.statusCode == HttpStatus.notFound) {
           _unsupportedSsePeers.add(target.peerDeviceId);
-          _cancelReconnectTimer();
-          _reconnectAttempt = 0;
-          _lastFailureWasUnreachable = false;
+          _stopRetrying();
           return;
         }
         if (error is LanSyncSseHttpException &&
@@ -254,9 +242,7 @@ class LanSyncForegroundWatcher {
 
     if (_authRenewalAttemptedPeers.contains(target.peerDeviceId)) {
       _authStoppedTokens[target.peerDeviceId] = target.pairToken;
-      _cancelReconnectTimer();
-      _reconnectAttempt = 0;
-      _lastFailureWasUnreachable = false;
+      _stopRetrying();
       return;
     }
 
@@ -273,9 +259,7 @@ class LanSyncForegroundWatcher {
       if (!_isActive || _disposed || streamEpoch != _streamEpoch) return;
       if (e.code == LanSyncErrorCode.unauthorized) {
         _authStoppedTokens[target.peerDeviceId] = target.pairToken;
-        _cancelReconnectTimer();
-        _reconnectAttempt = 0;
-        _lastFailureWasUnreachable = false;
+        _stopRetrying();
         return;
       }
       _authRenewalAttemptedPeers.remove(target.peerDeviceId);
@@ -337,6 +321,21 @@ class LanSyncForegroundWatcher {
     return Duration(microseconds: delayUs);
   }
 
+  void _stopRetrying({bool disconnect = false}) {
+    _cancelReconnectTimer();
+    _reconnectAttempt = 0;
+    _lastFailureWasUnreachable = false;
+    if (disconnect) {
+      _disconnectCurrentStream();
+    }
+  }
+
+  void _clearSessionBaseline() {
+    _lastSessionPeerDeviceId = null;
+    _hostSessionId = null;
+    _lastSeenRevision = null;
+  }
+
   void _cancelReconnectTimer() {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
@@ -353,7 +352,8 @@ class LanSyncForegroundWatcher {
         observedEpoch != null &&
         expectedEpoch != observedEpoch) {
       _reconcileSeq++;
-      _disconnectCurrentStream();
+      _stopRetrying(disconnect: true);
+      _clearSessionBaseline();
       unawaited(
         lanSyncService.activateHostEpochMismatchGuard(
           peerDeviceId: target.peerDeviceId,
@@ -367,20 +367,30 @@ class LanSyncForegroundWatcher {
 
     switch (event.type) {
       case LanSyncSseEventType.hello:
-        _reconnectAttempt = 0;
-        _lastFailureWasUnreachable = false;
+        _stopRetrying();
         final peerId = _activeTarget?.peerDeviceId;
         if (peerId != null) {
           _authRenewalAttemptedPeers.remove(peerId);
           _authStoppedTokens.remove(peerId);
         }
-        _cancelReconnectTimer();
+        final previousPeerId = _lastSessionPeerDeviceId;
+        final previousSessionId = _hostSessionId;
+        final previousRevision = _lastSeenRevision;
+        _lastSessionPeerDeviceId = peerId;
         _hostSessionId = event.hostSessionId;
         _lastSeenRevision = event.revision;
+        if (peerId != null &&
+            previousPeerId == peerId &&
+            previousSessionId == event.hostSessionId &&
+            previousRevision != null &&
+            event.revision > previousRevision) {
+          onRemoteChangeDetected(event.revision);
+        }
       case LanSyncSseEventType.change:
         if (_hostSessionId == null || event.hostSessionId != _hostSessionId) {
           // New host session (e.g. after restart or restore): establish
           // baseline only and do not trigger an immediate auto-sync.
+          _lastSessionPeerDeviceId = _activeTarget?.peerDeviceId;
           _hostSessionId = event.hostSessionId;
           _lastSeenRevision = event.revision;
           return;
@@ -403,8 +413,6 @@ class LanSyncForegroundWatcher {
     final sub = _sseSubscription;
     _sseSubscription = null;
     _activeTarget = null;
-    _hostSessionId = null;
-    _lastSeenRevision = null;
     if (sub != null) {
       unawaited(sub.cancel());
     }

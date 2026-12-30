@@ -168,6 +168,28 @@ class _LanSyncRestoreConflictDialogState
     }
   }
 
+  Widget _buildActionLabel({
+    required bool isLoading,
+    required String idleLabel,
+    required String loadingLabel,
+  }) {
+    if (!isLoading) {
+      return Text(idleLabel);
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(
+          width: 16,
+          height: 16,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        const SizedBox(width: 8),
+        Text(loadingLabel),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -230,101 +252,85 @@ class _LanSyncRestoreConflictDialogState
                 FilledButton(
                   key: const Key('lan_sync_conflict_overwrite_button'),
                   onPressed: _isResolving ? null : _handleOverwriteFromHost,
-                  child: _resolvingAction == _ConflictResolvingAction.overwrite
-                      ? Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(l10n.lanSyncRestoreConflictOverwritingLabel),
-                          ],
-                        )
-                      : Text(l10n.lanSyncRestoreConflictOverwriteButton),
+                  child: _buildActionLabel(
+                    isLoading:
+                        _resolvingAction == _ConflictResolvingAction.overwrite,
+                    idleLabel: l10n.lanSyncRestoreConflictOverwriteButton,
+                    loadingLabel: l10n.lanSyncRestoreConflictOverwritingLabel,
+                  ),
                 ),
                 const SizedBox(height: 10),
               ],
               FilledButton.tonal(
                 key: const Key('lan_sync_conflict_merge_button'),
                 onPressed: _isResolving ? null : _handleBidirectionalMerge,
-                child: _resolvingAction == _ConflictResolvingAction.merge
-                    ? Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(l10n.lanSyncRestoreConflictMergingLabel),
-                        ],
-                      )
-                    : Text(l10n.lanSyncRestoreConflictMergeButton),
-              ),
-            if (widget.onOverwriteFromHost == null) ...[
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: tokens.subtleFill,
-                  borderRadius: AppRadius.controlBorder,
-                  border: Border.all(color: tokens.hairlineBorder),
+                child: _buildActionLabel(
+                  isLoading:
+                      _resolvingAction == _ConflictResolvingAction.merge,
+                  idleLabel: l10n.lanSyncRestoreConflictMergeButton,
+                  loadingLabel: l10n.lanSyncRestoreConflictMergingLabel,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      l10n.lanSyncRestoreConflictManualGuideTitle,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: tokens.primaryLabel,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      l10n.lanSyncRestoreConflictManualGuideBody,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: tokens.secondaryLabel,
-                      ),
-                    ),
-                    if (widget.onOpenBackupRestore != null) ...[
-                      const SizedBox(height: 6),
-                      Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: TextButton(
-                          key: const Key(
-                            'lan_sync_conflict_open_backup_button',
-                          ),
-                          onPressed: _isResolving
-                              ? null
-                              : () {
-                                  Navigator.of(context).pop();
-                                  widget.onOpenBackupRestore!.call();
-                                },
-                          child: Text(
-                            l10n.lanSyncRestoreConflictOpenBackupButton,
-                          ),
+              ),
+              if (widget.onOverwriteFromHost == null) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: tokens.subtleFill,
+                    borderRadius: AppRadius.controlBorder,
+                    border: Border.all(color: tokens.hairlineBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.lanSyncRestoreConflictManualGuideTitle,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: tokens.primaryLabel,
                         ),
                       ),
+                      const SizedBox(height: 4),
+                      Text(
+                        l10n.lanSyncRestoreConflictManualGuideBody,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.secondaryLabel,
+                        ),
+                      ),
+                      if (widget.onOpenBackupRestore != null) ...[
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: TextButton(
+                            key: const Key(
+                              'lan_sync_conflict_open_backup_button',
+                            ),
+                            onPressed: _isResolving
+                                ? null
+                                : () {
+                                    Navigator.of(context).pop();
+                                    widget.onOpenBackupRestore!.call();
+                                  },
+                            child: Text(
+                              l10n.lanSyncRestoreConflictOpenBackupButton,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
-      ),
-      actions: [
-        TextButton(
-          key: const Key('lan_sync_conflict_later_button'),
-          onPressed: _isResolving ? null : () => Navigator.of(context).pop(),
-          child: Text(l10n.lanSyncRestoreConflictLaterButton),
-        ),
-      ],
+        actions: [
+          TextButton(
+            key: const Key('lan_sync_conflict_later_button'),
+            onPressed: _isResolving ? null : () => Navigator.of(context).pop(),
+            child: Text(l10n.lanSyncRestoreConflictLaterButton),
+          ),
+        ],
       ),
     );
   }
