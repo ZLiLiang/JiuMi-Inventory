@@ -256,11 +256,11 @@ void main() {
     );
 
     testWidgets(
-      'Android mobile: create Style/SKU, adjust On-Hand Quantity, Soft Delete, and persist across real restart',
+      'Mobile (Android/iOS): create Style/SKU, adjust On-Hand Quantity, Soft Delete, and persist across real restart',
       (tester) async {
         final harness = E2eAppHarness(
           runName: 'journey_1_inventory_persistence',
-          targetPlatform: TargetPlatform.android,
+          targetPlatform: resolveMobileE2eTargetPlatform(),
         );
         final session1 = await harness.launch(tester);
         final dbFile = File(session1.storageLayout!.databasePath);

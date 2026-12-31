@@ -183,7 +183,7 @@ void main() {
 
         final harness = E2eAppHarness(
           runName: 'journey_2_ui_matrix',
-          targetPlatform: TargetPlatform.android,
+          targetPlatform: resolveMobileE2eTargetPlatform(),
           viewportSize: mobileViewport,
           themeMode: ThemeMode.light,
           textScaleFactor: 1.0,

@@ -479,7 +479,7 @@ void main() {
     );
 
     testWidgets(
-      'Android mobile: unattended .xlsx export, .jmbak backup/mutate/restore, and loopback 127.0.0.1 LAN Sync via QR payload injection',
+      'Mobile (Android/iOS): unattended .xlsx export, .jmbak backup/mutate/restore, and loopback 127.0.0.1 LAN Sync via QR payload injection',
       (tester) async {
         final previousHttpOverrides = HttpOverrides.current;
         HttpOverrides.global = null;
@@ -488,7 +488,7 @@ void main() {
         final qrInjector = TestQrPayloadInjector();
         final harness = E2eAppHarness(
           runName: 'journey_3_export_backup_sync',
-          targetPlatform: TargetPlatform.android,
+          targetPlatform: resolveMobileE2eTargetPlatform(),
           platformIOBuilder: (rootDir) {
             testIO = TestModePlatformIO(
               defaultOutputDir: p.join(rootDir.path, 'preset_io'),

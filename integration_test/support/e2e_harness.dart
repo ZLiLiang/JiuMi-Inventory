@@ -13,6 +13,34 @@ import 'package:material_ui/material_ui.dart';
 
 import 'e2e_artifacts.dart';
 
+const String _kRawMobilePlatformDefine = String.fromEnvironment(
+  'AI_E2E_MOBILE_PLATFORM',
+  defaultValue: '',
+);
+
+/// Resolves the mobile [TargetPlatform] for shared mobile E2E journeys.
+///
+/// Priority:
+/// 1. Explicit [platformOverride] / `--dart-define=AI_E2E_MOBILE_PLATFORM=ios|android`
+/// 2. Runtime host detection (`Platform.isIOS` -> [TargetPlatform.iOS],
+///    otherwise [TargetPlatform.android]).
+TargetPlatform resolveMobileE2eTargetPlatform({
+  String? platformOverride,
+  bool? isIosHost,
+}) {
+  final raw = (platformOverride ?? _kRawMobilePlatformDefine)
+      .trim()
+      .toLowerCase();
+  if (raw == 'ios') {
+    return TargetPlatform.iOS;
+  }
+  if (raw == 'android') {
+    return TargetPlatform.android;
+  }
+  final runningOnIos = isIosHost ?? Platform.isIOS;
+  return runningOnIos ? TargetPlatform.iOS : TargetPlatform.android;
+}
+
 String platformTagForTarget(TargetPlatform platform) {
   switch (platform) {
     case TargetPlatform.windows:

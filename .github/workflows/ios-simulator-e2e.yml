@@ -1,0 +1,373 @@
+name: iOS Simulator E2E & Visual Artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      ios_simulator_name:
+        description: 'Optional iOS Simulator device name (e.g. "iPhone 16"). Leave blank to auto-select.'
+        required: false
+        default: ''
+        type: string
+      journeys:
+        description: 'Journeys to execute on the iOS Simulator'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - journey_1
+          - journey_2
+          - journey_3
+  pull_request:
+    branches:
+      - dev
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - labeled
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-simulator-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-simulator-e2e:
+    name: iOS Simulator E2E (Journey 1-3)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.pull_request.labels.*.name, 'run-ios-e2e')
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter 3.50.3
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies and generate localizations
+        run: |
+          flutter pub get
+          flutter gen-l10n
+
+      - name: Select and boot iOS Simulator
+        id: simulator
+        env:
+          REQUESTED_SIMULATOR: ${{ inputs.ios_simulator_name || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > /tmp/selected_simulator.env
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+
+          requested = os.environ.get('REQUESTED_SIMULATOR', '').strip()
+          raw = subprocess.check_output(
+              ['xcrun', 'simctl', 'list', 'devices', 'available', '-j'],
+              text=True,
+          )
+          data = json.loads(raw)
+
+          def runtime_version(runtime_id: str) -> tuple[int, ...]:
+              m = re.search(r'iOS-(\d+(?:-\d+)*)$', runtime_id)
+              if not m:
+                  return ()
+              return tuple(int(part) for part in m.group(1).split('-'))
+
+          candidates = []
+          for runtime_id, devices in data.get('devices', {}).items():
+              if 'SimRuntime.iOS-' not in runtime_id:
+                  continue
+              ver = runtime_version(runtime_id)
+              for dev in devices:
+                  if not dev.get('isAvailable', False):
+                      continue
+                  name = dev.get('name', '')
+                  udid = dev.get('udid', '')
+                  if 'iPhone' not in name or not udid:
+                      continue
+                  candidates.append((ver, runtime_id, name, udid))
+
+          if not candidates:
+              print('ERROR: No available iPhone Simulator found.', file=sys.stderr)
+              sys.exit(1)
+
+          candidates.sort(key=lambda item: item[0], reverse=True)
+
+          selected = None
+          if requested:
+              exact = [c for c in candidates if c[2].lower() == requested.lower()]
+              partial = [c for c in candidates if requested.lower() in c[2].lower()]
+              if exact:
+                  selected = exact[0]
+              elif partial:
+                  selected = partial[0]
+              else:
+                  avail = ', '.join(sorted({c[2] for c in candidates}))
+                  print(
+                      f'ERROR: Requested simulator "{requested}" not found. Available: {avail}',
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+          else:
+              preferred_names = [
+                  'iPhone 16',
+                  'iPhone 16 Pro',
+                  'iPhone 17',
+                  'iPhone 17 Pro',
+                  'iPhone 15',
+                  'iPhone 15 Pro',
+                  'iPhone 16e',
+                  'iPhone 14',
+              ]
+              for pref in preferred_names:
+                  matches = [c for c in candidates if c[2] == pref]
+                  if matches:
+                      selected = matches[0]
+                      break
+              if selected is None:
+                  selected = candidates[0]
+
+          ver, runtime_id, name, udid = selected
+          print(f'SIM_UDID={udid}')
+          print(f'SIM_NAME={name}')
+          print(f'SIM_RUNTIME={runtime_id}')
+          PY
+
+          cat /tmp/selected_simulator.env
+          source /tmp/selected_simulator.env
+          echo "udid=${SIM_UDID}" >> "${GITHUB_OUTPUT}"
+          echo "name=${SIM_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "runtime=${SIM_RUNTIME}" >> "${GITHUB_OUTPUT}"
+
+          xcrun simctl boot "${SIM_UDID}" || true
+          xcrun simctl bootstatus "${SIM_UDID}" -b
+          xcrun simctl status_bar "${SIM_UDID}" override \
+            --time 09:41 \
+            --batteryState charged \
+            --batteryLevel 100 || true
+          flutter devices
+
+      - name: Run Flutter integration_test journeys on iOS Simulator
+        id: run_e2e
+        env:
+          SIM_UDID: ${{ steps.simulator.outputs.udid }}
+          SELECTED_JOURNEYS: ${{ inputs.journeys || 'all' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          rm -rf build/ai_e2e_artifacts
+          mkdir -p build/ai_e2e_artifacts/logs
+
+          case "${SELECTED_JOURNEYS}" in
+            all)
+              JOURNEY_SPECS=(
+                "journey_1_inventory_persistence:journey_1_inventory_persistence_test.dart"
+                "journey_2_ui_matrix:journey_2_ui_matrix_test.dart"
+                "journey_3_export_backup_sync:journey_3_export_backup_sync_test.dart"
+              )
+              ;;
+            journey_1)
+              JOURNEY_SPECS=(
+                "journey_1_inventory_persistence:journey_1_inventory_persistence_test.dart"
+              )
+              ;;
+            journey_2)
+              JOURNEY_SPECS=(
+                "journey_2_ui_matrix:journey_2_ui_matrix_test.dart"
+              )
+              ;;
+            journey_3)
+              JOURNEY_SPECS=(
+                "journey_3_export_backup_sync:journey_3_export_backup_sync_test.dart"
+              )
+              ;;
+            *)
+              echo "ERROR: Unsupported journeys input: ${SELECTED_JOURNEYS}" >&2
+              exit 1
+              ;;
+          esac
+
+          # Clean any stale artifacts inside an existing simulator app container.
+          EXISTING_CONTAINER="$(xcrun simctl get_app_container "${SIM_UDID}" com.jiumi.inventory data 2>/dev/null || true)"
+          if [ -n "${EXISTING_CONTAINER}" ]; then
+            rm -rf "${EXISTING_CONTAINER}/Documents/ai_e2e_artifacts" \
+                   "${EXISTING_CONTAINER}/tmp/jiumi_ai_e2e_artifacts"
+          fi
+
+          : > build/ai_e2e_artifacts/logs/exit_codes.txt
+
+          for spec in "${JOURNEY_SPECS[@]}"; do
+            journey_slug="${spec%%:*}"
+            test_file="${spec##*:}"
+            log_file="build/ai_e2e_artifacts/logs/${journey_slug}_ios.log"
+
+            echo "================================================================"
+            echo "Running ${journey_slug} (${test_file}) on iOS Simulator ${SIM_UDID}"
+            echo "================================================================"
+
+            set +e
+            flutter test "integration_test/${test_file}" \
+              -d "${SIM_UDID}" \
+              --dart-define=AI_TEST_MODE=true \
+              --dart-define=AI_E2E_MOBILE_PLATFORM=ios \
+              --reporter=expanded \
+              2>&1 | tee "${log_file}"
+            rc=${PIPESTATUS[0]}
+            set -e
+
+            echo "${journey_slug}=${rc}" >> build/ai_e2e_artifacts/logs/exit_codes.txt
+            echo "Journey ${journey_slug} finished with exit code ${rc}."
+
+            # Immediately extract PNG screenshots and error summaries from the
+            # iOS Simulator app sandbox container after each journey so partial
+            # artifacts are preserved even if a journey fails or a later run
+            # resets the container.
+            DATA_CONTAINER="$(xcrun simctl get_app_container "${SIM_UDID}" com.jiumi.inventory data 2>/dev/null || true)"
+            if [ -n "${DATA_CONTAINER}" ]; then
+              for src_root in \
+                "${DATA_CONTAINER}/Documents/ai_e2e_artifacts" \
+                "${DATA_CONTAINER}/tmp/jiumi_ai_e2e_artifacts"; do
+                if [ -d "${src_root}/${journey_slug}/ios" ]; then
+                  mkdir -p "build/ai_e2e_artifacts/${journey_slug}/ios"
+                  cp -R "${src_root}/${journey_slug}/ios/." "build/ai_e2e_artifacts/${journey_slug}/ios/"
+                fi
+              done
+            else
+              echo "WARNING: Could not resolve iOS app container for com.jiumi.inventory after ${journey_slug}."
+            fi
+          done
+
+      - name: Enforce P0 zero-error / zero-overflow gate and write summary
+        if: steps.run_e2e.outcome != 'skipped'
+        env:
+          SIM_NAME: ${{ steps.simulator.outputs.name }}
+          SIM_UDID: ${{ steps.simulator.outputs.udid }}
+          SIM_RUNTIME: ${{ steps.simulator.outputs.runtime }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          artifacts_root = Path('build/ai_e2e_artifacts')
+          exit_codes_file = artifacts_root / 'logs' / 'exit_codes.txt'
+          if not exit_codes_file.exists():
+              print('ERROR: Missing exit_codes.txt; no journeys were recorded.', file=sys.stderr)
+              sys.exit(1)
+
+          rows = []
+          failures = []
+          for line in exit_codes_file.read_text(encoding='utf-8').splitlines():
+              line = line.strip()
+              if not line or '=' not in line:
+                  continue
+              journey, rc_str = line.split('=', 1)
+              rc = int(rc_str)
+              ios_dir = artifacts_root / journey / 'ios'
+              summary_json_path = ios_dir / 'error_summary.json'
+              summary_txt_path = ios_dir / 'error_summary.txt'
+              pngs = sorted(ios_dir.glob('*.png')) if ios_dir.exists() else []
+
+              p0_passed = False
+              total_errors = 'missing'
+              overflow_count = 'missing'
+              reported_shots = 0
+
+              if summary_json_path.exists():
+                  data = json.loads(summary_json_path.read_text(encoding='utf-8'))
+                  p0_passed = bool(data.get('p0Passed', False))
+                  total_errors = int(data.get('totalErrors', -1))
+                  overflow_count = int(data.get('overflowCount', -1))
+                  reported_shots = int(data.get('screenshotCount', 0))
+              else:
+                  failures.append(f'{journey}: missing error_summary.json in {ios_dir}')
+
+              if not summary_txt_path.exists():
+                  failures.append(f'{journey}: missing error_summary.txt in {ios_dir}')
+              if rc != 0:
+                  failures.append(f'{journey}: flutter test exited with code {rc}')
+              if not p0_passed:
+                  failures.append(
+                      f'{journey}: P0 gate failed (totalErrors={total_errors}, overflowCount={overflow_count})'
+                  )
+              if total_errors != 0:
+                  failures.append(f'{journey}: totalErrors={total_errors} (expected 0)')
+              if overflow_count != 0:
+                  failures.append(f'{journey}: overflowCount={overflow_count} (expected 0)')
+              if len(pngs) == 0:
+                  failures.append(f'{journey}: 0 PNG screenshots extracted in {ios_dir}')
+              elif reported_shots and len(pngs) != reported_shots:
+                  failures.append(
+                      f'{journey}: extracted {len(pngs)} PNGs but error_summary.json reported {reported_shots}'
+                  )
+
+              rows.append(
+                  (journey, rc, len(pngs), total_errors, overflow_count, p0_passed)
+              )
+
+          if not rows:
+              print('ERROR: No journey results found.', file=sys.stderr)
+              sys.exit(1)
+
+          summary_lines = [
+              '## iOS Simulator E2E Summary',
+              '',
+              f"- **Simulator**: `{os.environ.get('SIM_NAME', '')}` (`{os.environ.get('SIM_UDID', '')}`)",
+              f"- **Runtime**: `{os.environ.get('SIM_RUNTIME', '')}`",
+              '',
+              '| Journey | Exit Code | PNGs | Total Errors | Overflows | P0 Gate |',
+              '| --- | ---: | ---: | ---: | ---: | --- |',
+          ]
+          for journey, rc, png_count, errs, overflows, p0 in rows:
+              status = 'PASS' if (rc == 0 and p0 and errs == 0 and overflows == 0 and png_count > 0) else 'FAIL'
+              summary_lines.append(
+                  f'| `{journey}` | `{rc}` | {png_count} | {errs} | {overflows} | **{status}** |'
+              )
+
+          summary_md = '\n'.join(summary_lines) + '\n'
+          print(summary_md)
+
+          step_summary = os.environ.get('GITHUB_STEP_SUMMARY')
+          if step_summary:
+              with open(step_summary, 'a', encoding='utf-8') as f:
+                  f.write(summary_md)
+
+          if failures:
+              print('P0 Gate / E2E verification failures:', file=sys.stderr)
+              for msg in failures:
+                  print(f'  - {msg}', file=sys.stderr)
+              sys.exit(1)
+
+          print('All iOS Simulator E2E journeys passed P0 gate with artifacts verified.')
+          PY
+
+      - name: Upload iOS Simulator E2E screenshots and error logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-e2e-artifacts-${{ github.run_id }}
+          path: build/ai_e2e_artifacts
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Shutdown iOS Simulator
+        if: always() && steps.simulator.outputs.udid != ''
+        shell: bash
+        run: xcrun simctl shutdown "${{ steps.simulator.outputs.udid }}" || true
