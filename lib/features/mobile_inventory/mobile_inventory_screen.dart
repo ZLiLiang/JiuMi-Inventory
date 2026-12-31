@@ -41,6 +41,7 @@ class MobileInventoryScreen extends StatefulWidget {
     this.schemaVersion = AppDatabase.currentSchemaVersion,
     this.clock = const SystemClock(),
     this.lanSyncService,
+    this.lanSyncQrScannerOverride,
     this.exportService,
     this.backupRestoreService,
     this.updateController,
@@ -57,6 +58,7 @@ class MobileInventoryScreen extends StatefulWidget {
   final int schemaVersion;
   final Clock clock;
   final LanSyncService? lanSyncService;
+  final Future<String?> Function(BuildContext context)? lanSyncQrScannerOverride;
   final ExportService? exportService;
   final BackupRestoreService? backupRestoreService;
   final UpdateController? updateController;
@@ -552,6 +554,7 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
       context: context,
       lanSyncService: widget.lanSyncService,
       enableQrScanner: true,
+      scanQrOverride: widget.lanSyncQrScannerOverride,
       onRefreshInventory: () => _refreshInventory(reloadWarehouses: true),
       onShowMessage: _showSnackBar,
     );

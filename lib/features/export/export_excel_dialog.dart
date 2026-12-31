@@ -207,6 +207,7 @@ class _ExportExcelDialogState extends State<ExportExcelDialog> {
     return PopScope(
       canPop: !_isExporting,
       child: AlertDialog(
+        key: const Key('export_excel_dialog'),
         title: Text(l10n.exportDialogTitle),
         content: SizedBox(
           width: 420,
@@ -221,6 +222,7 @@ class _ExportExcelDialogState extends State<ExportExcelDialog> {
                   children: [
                     if (summary != null) ...[
                       _ScopeOptionTile(
+                        key: const Key('export_scope_current_warehouse'),
                         title: l10n.exportScopeCurrentWarehouse(
                           summary.currentWarehouseName,
                         ),
@@ -239,6 +241,7 @@ class _ExportExcelDialogState extends State<ExportExcelDialog> {
                       ),
                       const SizedBox(height: 10),
                       _ScopeOptionTile(
+                        key: const Key('export_scope_all_warehouses'),
                         title: l10n.exportScopeAllWarehouses(
                           summary.allWarehousesCount,
                         ),
@@ -303,10 +306,12 @@ class _ExportExcelDialogState extends State<ExportExcelDialog> {
         ),
         actions: [
           TextButton(
+            key: const Key('export_cancel_button'),
             onPressed: _isExporting ? null : () => Navigator.of(context).pop(),
             child: Text(l10n.cancelButton),
           ),
           FilledButton.icon(
+            key: const Key('export_confirm_button'),
             onPressed: canConfirm ? _confirmExport : null,
             icon: _isExporting
                 ? const SizedBox(
@@ -327,6 +332,7 @@ class _ExportExcelDialogState extends State<ExportExcelDialog> {
 
 class _ScopeOptionTile extends StatelessWidget {
   const _ScopeOptionTile({
+    super.key,
     required this.title,
     required this.subtitle,
     required this.selected,

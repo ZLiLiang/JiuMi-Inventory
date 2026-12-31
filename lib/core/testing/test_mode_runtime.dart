@@ -8,10 +8,14 @@ import 'package:jiumi_inventory/core/testing/ai_test_display_controller.dart';
 import 'package:jiumi_inventory/core/testing/isolated_test_bootstrap.dart';
 import 'package:jiumi_inventory/core/testing/test_error_collector.dart';
 import 'package:jiumi_inventory/core/testing/test_mode_config.dart';
+import 'package:jiumi_inventory/core/testing/test_mode_platform_io.dart';
+import 'package:jiumi_inventory/core/testing/test_qr_payload_injector.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 /// Holds Test Mode runtime state (error collector, isolated temp directory,
+/// real-file-backed [TestModePlatformIO], [TestQrPayloadInjector],
 /// display override controller, and optional loopback AI Test Bridge) only
 /// when activated via compile-time [kAiTestModeEnabled].
 class TestModeRuntime {
@@ -24,6 +28,7 @@ class TestModeRuntime {
   static final TestModeRuntime instance = TestModeRuntime();
 
   final TestErrorCollector errorCollector;
+  final TestQrPayloadInjector qrPayloadInjector = TestQrPayloadInjector();
   final AiTestDisplayController displayController;
   final GlobalKey screenshotBoundaryKey = GlobalKey();
   final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -31,11 +36,13 @@ class TestModeRuntime {
   bool _active = false;
   Directory? _ownedTempDir;
   String? _activeDataDir;
+  TestModePlatformIO? _platformIO;
   AppDatabase? _activeDatabase;
   AiTestBridgeServer? _bridgeServer;
 
   bool get isActive => _active;
   String? get activeDataDir => _activeDataDir;
+  TestModePlatformIO? get platformIO => _platformIO;
   AppDatabase? get activeDatabase => _activeDatabase;
   AiTestBridgeServer? get bridgeServer => _bridgeServer;
 
@@ -72,6 +79,10 @@ class TestModeRuntime {
       resolvedRootDir = created.path;
     }
     _activeDataDir = resolvedRootDir;
+    final testPlatformIO = TestModePlatformIO(
+      defaultOutputDir: p.join(resolvedRootDir, 'test_io'),
+    );
+    _platformIO = testPlatformIO;
 
     final targetOs = config.targetPlatformOverride != null
         ? targetOsForPlatform(config.targetPlatformOverride!)
@@ -80,7 +91,9 @@ class TestModeRuntime {
     final session = await bootstrapIsolatedTestSession(
       rootDir: resolvedRootDir,
       targetOs: targetOs,
+      platformIO: testPlatformIO,
       disableAutoUpdateCheck: true,
+      lanSyncQrScannerOverride: qrPayloadInjector.scanQr,
     );
     _activeDatabase = session.database;
 
@@ -133,6 +146,8 @@ class TestModeRuntime {
     }
     errorCollector.detach();
     displayController.reset();
+    qrPayloadInjector.clear();
+    _platformIO = null;
     _active = false;
     _activeDatabase = null;
     final tempDir = _ownedTempDir;

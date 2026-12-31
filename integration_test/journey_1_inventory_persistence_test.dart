@@ -157,21 +157,22 @@ void main() {
           );
 
           // 3. Adjust On-Hand Quantity via Stock Movements (+1, +1, -1 => 10 -> 11)
-          await tester.tap(find.byKey(Key('sku_inc_${skuBlackL.sku.id}')));
-          await harness.pumpFor(tester, const Duration(milliseconds: 100));
-          await tester.tap(find.byKey(Key('sku_inc_${skuBlackL.sku.id}')));
-          await harness.pumpFor(tester, const Duration(milliseconds: 100));
-          await tester.tap(find.byKey(Key('sku_dec_${skuBlackL.sku.id}')));
-          await harness.waitUntil(
+          Future<void> waitForBlackLQty(String expected) => harness.waitUntil(
             tester,
             () {
               final field = tester.widget<TextField>(
                 find.byKey(Key('sku_qty_input_${skuBlackL.sku.id}')),
               );
-              return field.controller?.text == '11';
+              return field.controller?.text == expected;
             },
-            reason: 'Expected JM-1001 黑色/L quantity to update to 11.',
+            reason: 'Expected JM-1001 黑色/L quantity to update to $expected.',
           );
+          await tester.tap(find.byKey(Key('sku_inc_${skuBlackL.sku.id}')));
+          await waitForBlackLQty('11');
+          await tester.tap(find.byKey(Key('sku_inc_${skuBlackL.sku.id}')));
+          await waitForBlackLQty('12');
+          await tester.tap(find.byKey(Key('sku_dec_${skuBlackL.sku.id}')));
+          await waitForBlackLQty('11');
           await harness.captureScreenshot(tester, 'quantity_adjusted');
 
           // 4. Soft Delete SKU (白色/M) and Soft Delete Style (JM-2002)
@@ -184,6 +185,10 @@ void main() {
           await harness.waitUntilGone(
             tester,
             find.byKey(Key('sku_row_${skuWhiteM.sku.id}')),
+          );
+          await harness.waitUntilGone(
+            tester,
+            find.byKey(const Key('confirm_delete_button')),
           );
 
           await tester.tap(find.byKey(Key('style_delete_${style2002.style.id}')));
@@ -435,6 +440,10 @@ void main() {
           await harness.waitUntilGone(
             tester,
             find.byKey(Key('mobile_sku_row_${skuWhiteM.sku.id}')),
+          );
+          await harness.waitUntilGone(
+            tester,
+            find.byKey(const Key('confirm_delete_button')),
           );
 
           await tester.ensureVisible(

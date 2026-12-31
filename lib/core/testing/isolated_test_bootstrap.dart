@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:jiumi_inventory/app/app.dart';
 import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/migration_guard.dart';
@@ -14,6 +13,7 @@ import 'package:jiumi_inventory/services/export/export_service.dart';
 import 'package:jiumi_inventory/services/lan_sync/lan_sync_service.dart';
 import 'package:jiumi_inventory/services/update/update_controller.dart';
 import 'package:jiumi_inventory/services/update/update_platform_installer.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// [StorageEnvironment] pointing to an isolated on-disk root directory so Test
 /// Mode and E2E journeys exercise the real [StorageBootstrap] and
@@ -77,7 +77,9 @@ Future<AppSession> bootstrapIsolatedTestSession({
   BackupRestoreService? backupRestoreService,
   UpdateController? updateController,
   UpdatePlatformInstaller? updatePlatformInstaller,
+  Future<AppDatabase> Function(File dbFile)? databaseOpener,
   AppBuildInfo appBuildInfo = AppBuildInfo.current,
+  Future<String?> Function(BuildContext context)? lanSyncQrScannerOverride,
 }) async {
   final rootDirectory = Directory(rootDir);
   if (!await rootDirectory.exists()) {
@@ -100,12 +102,14 @@ Future<AppSession> bootstrapIsolatedTestSession({
     targetSchemaVersion: AppDatabase.currentSchemaVersion,
     appVersion: appBuildInfo.semver,
   );
+  final openDb = databaseOpener ??
+      (file) async => AppDatabase.forFile(
+            file,
+            deviceId: result.deviceId,
+            clock: clock,
+          );
   final database = await migrationGuard.openProtectedDatabase(
-    openDatabase: (file) async => AppDatabase.forFile(
-      file,
-      deviceId: result.deviceId,
-      clock: clock,
-    ),
+    openDatabase: openDb,
   );
 
   return AppSession(
@@ -123,8 +127,10 @@ Future<AppSession> bootstrapIsolatedTestSession({
     backupRestoreService: backupRestoreService,
     updateController: updateController,
     updatePlatformInstaller: updatePlatformInstaller,
+    databaseOpener: databaseOpener,
     appBuildInfo: appBuildInfo,
     disableAutoUpdateCheck: disableAutoUpdateCheck,
     disableBackgroundLanSyncHost: disableBackgroundLanSyncHost,
+    lanSyncQrScannerOverride: lanSyncQrScannerOverride,
   );
 }
