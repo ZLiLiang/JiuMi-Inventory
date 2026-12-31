@@ -50,12 +50,21 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   if (kAiTestModeEnabled) {
     final config = TestModeConfig.current;
+    final runtime = TestModeRuntime.instance;
+    if (config.themeModeOverride != null) {
+      runtime.displayController.update(themeMode: config.themeModeOverride);
+    }
     runApp(
       JiuMiInventoryApp(
         targetPlatformOverride: config.targetPlatformOverride,
         themeMode: config.themeModeOverride ?? ThemeMode.system,
-        sessionFuture: TestModeRuntime.instance.activateAndBootstrap(
+        screenshotBoundaryKey: runtime.screenshotBoundaryKey,
+        displayController: runtime.displayController,
+        navigatorKey: runtime.navigatorKey,
+        onActiveDatabaseChanged: runtime.setActiveDatabase,
+        sessionFuture: runtime.activateAndBootstrap(
           config: config,
+          startBridge: true,
         ),
       ),
     );

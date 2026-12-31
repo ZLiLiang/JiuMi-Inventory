@@ -17,6 +17,8 @@ const bool kAiTestModeFlagEnabled = bool.fromEnvironment(
 
 const bool kAiTestModeEnabled = kAiTestBridgeEnabled || kAiTestModeFlagEnabled;
 
+const int kDefaultAiTestBridgePort = 19317;
+
 const String _kRawTestDataDir = String.fromEnvironment(
   'AI_TEST_DATA_DIR',
   defaultValue: '',
@@ -32,6 +34,11 @@ const String _kRawTestThemeMode = String.fromEnvironment(
   defaultValue: '',
 );
 
+const String _kRawBridgePort = String.fromEnvironment(
+  'AI_TEST_BRIDGE_PORT',
+  defaultValue: '',
+);
+
 /// Immutable configuration resolved from compile-time `--dart-define` flags
 /// when [kAiTestModeEnabled] is true.
 @immutable
@@ -41,6 +48,7 @@ class TestModeConfig {
     this.dataDir,
     this.targetPlatformOverride,
     this.themeModeOverride,
+    this.bridgePort = kDefaultAiTestBridgePort,
   });
 
   factory TestModeConfig.fromRaw({
@@ -48,6 +56,7 @@ class TestModeConfig {
     String rawDataDir = '',
     String rawTargetPlatform = '',
     String rawThemeMode = '',
+    String rawBridgePort = '',
   }) {
     final trimmedDataDir = rawDataDir.trim();
     return TestModeConfig(
@@ -55,6 +64,7 @@ class TestModeConfig {
       dataDir: trimmedDataDir.isEmpty ? null : trimmedDataDir,
       targetPlatformOverride: parseTargetPlatform(rawTargetPlatform),
       themeModeOverride: parseThemeMode(rawThemeMode),
+      bridgePort: parseBridgePort(rawBridgePort),
     );
   }
 
@@ -64,6 +74,7 @@ class TestModeConfig {
           rawDataDir: _kRawTestDataDir,
           rawTargetPlatform: _kRawTestTargetPlatform,
           rawThemeMode: _kRawTestThemeMode,
+          rawBridgePort: _kRawBridgePort,
         )
       : const TestModeConfig(enabled: false);
 
@@ -71,6 +82,7 @@ class TestModeConfig {
   final String? dataDir;
   final TargetPlatform? targetPlatformOverride;
   final ThemeMode? themeModeOverride;
+  final int bridgePort;
 
   static TargetPlatform? parseTargetPlatform(String raw) {
     switch (raw.trim().toLowerCase()) {
@@ -96,5 +108,13 @@ class TestModeConfig {
       default:
         return null;
     }
+  }
+
+  static int parseBridgePort(String raw) {
+    final parsed = int.tryParse(raw.trim());
+    if (parsed == null || parsed < 0 || parsed > 65535) {
+      return kDefaultAiTestBridgePort;
+    }
+    return parsed;
   }
 }

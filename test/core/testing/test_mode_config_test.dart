@@ -10,6 +10,8 @@ void main() {
       expect(TestModeConfig.current.dataDir, isNull);
       expect(TestModeConfig.current.targetPlatformOverride, isNull);
       expect(TestModeConfig.current.themeModeOverride, isNull);
+      expect(TestModeConfig.current.bridgePort, kDefaultAiTestBridgePort);
+      expect(kDefaultAiTestBridgePort, 19317);
     });
 
     test('parses target platform override names cleanly', () {
@@ -37,17 +39,29 @@ void main() {
       expect(TestModeConfig.parseThemeMode('invalid'), isNull);
     });
 
-    test('normalizes blank dataDir to null', () {
+    test('parses bridge port with safe fallback to default 19317', () {
+      expect(TestModeConfig.parseBridgePort('19317'), 19317);
+      expect(TestModeConfig.parseBridgePort(' 20001 '), 20001);
+      expect(TestModeConfig.parseBridgePort('0'), 0);
+      expect(TestModeConfig.parseBridgePort(''), kDefaultAiTestBridgePort);
+      expect(TestModeConfig.parseBridgePort('-1'), kDefaultAiTestBridgePort);
+      expect(TestModeConfig.parseBridgePort('70000'), kDefaultAiTestBridgePort);
+      expect(TestModeConfig.parseBridgePort('abc'), kDefaultAiTestBridgePort);
+    });
+
+    test('normalizes blank dataDir to null and parses bridgePort', () {
       final config = TestModeConfig.fromRaw(
         enabled: true,
         rawDataDir: '   ',
         rawTargetPlatform: 'windows',
         rawThemeMode: 'dark',
+        rawBridgePort: '19400',
       );
       expect(config.enabled, isTrue);
       expect(config.dataDir, isNull);
       expect(config.targetPlatformOverride, TargetPlatform.windows);
       expect(config.themeModeOverride, ThemeMode.dark);
+      expect(config.bridgePort, 19400);
     });
   });
 }
