@@ -1,0 +1,150 @@
+---
+name: ai-e2e-test
+description: Runs JiuMi-Inventory end-to-end functional regression (Journey 1-3), targeted exploratory testing via the Loopback AI Test Bridge (127.0.0.1:19317), and unified 3-platform (Windows, Android, iOS CI) UI visual review. Use when asked to run E2E tests, verify a branch/PR visually, inspect iOS CI screenshots, or produce a pre-release QA report.
+---
+
+# JiuMi-Inventory AI E2E & Visual Review
+
+Execute end-to-end functional verification, targeted exploratory testing, and 3-platform visual review for **JiuMi-Inventory** (Windows, Android, iOS) and deliver a structured, evidence-backed Markdown report.
+
+## Hard Boundary: Test-Only, Do-Not-Modify
+
+Treat every test session as strictly read-only against repository source code:
+- Produce only the structured Markdown test report (using [report-template.md](../../../docs/testing/report-template.md)) with P0/P1 findings, reproduction steps, screenshot paths, and log excerpts for human sign-off.
+- Do **not** edit application source files, fix bugs, commit code, or open PRs during a test run. When defects appear, document them with exact evidence so a human can triage or file a follow-up issue.
+
+## Workflow
+
+Execute the steps in order. Do not advance past a step until its completion criterion is met.
+
+### 1. Prepare Targets & Artifacts
+
+Choose the platforms in scope for this run:
+
+- **Headless cross-platform dry-run (Windows + Android layouts via `flutter-tester`)**:
+  ```bash
+  flutter test -d flutter-tester integration_test/journey_1_inventory_persistence_test.dart
+  flutter test -d flutter-tester integration_test/journey_2_ui_matrix_test.dart
+  flutter test -d flutter-tester integration_test/journey_3_export_backup_sync_test.dart
+  ```
+- **Local Windows desktop (interactive / exploratory via Loopback Bridge)**:
+  ```bash
+  flutter run -d windows \
+    --dart-define=AI_TEST_BRIDGE=true \
+    --dart-define=AI_TEST_BRIDGE_PORT=19317
+  ```
+- **Local Android device or emulator (interactive / exploratory via Loopback Bridge)**:
+  ```bash
+  adb devices
+  adb forward tcp:19317 tcp:19317
+  flutter run -d <android-device-id> \
+    --dart-define=AI_TEST_BRIDGE=true \
+    --dart-define=AI_TEST_BRIDGE_PORT=19317
+  ```
+- **Optional compile-time `--dart-define` overrides** (all stripped in standard/release builds where `AI_TEST_BRIDGE` and `AI_TEST_MODE` default to `false`):
+  - `AI_TEST_BRIDGE=true` (canonical) or `AI_TEST_MODE=true` — enables Test Mode, isolated temp SQLite storage, `TestErrorCollector`, `TestModePlatformIO`, and starts the loopback bridge on `127.0.0.1`.
+  - `AI_TEST_BRIDGE_PORT=19317` — override loopback bridge port (`0`–`65535`, default `19317`).
+  - `AI_TEST_DATA_DIR=<abs-path>` — pin an isolated on-disk SQLite root directory (defaults to a fresh system temp directory).
+  - `AI_TEST_TARGET_PLATFORM=windows|android|ios` — override `TargetPlatform` layout.
+  - `AI_TEST_THEME_MODE=light|dark|system` — initial theme override.
+  - `AI_TEST_TEXT_SCALE=1.0|1.3` — initial text scale factor (`0.5`–`3.0`).
+  - `AI_E2E_OUTPUT_DIR=<abs-path>` — override artifact root (default `build/ai_e2e_artifacts`).
+  - `AI_E2E_ALL_PLATFORMS=true` — force both desktop and mobile test cases to run regardless of host OS.
+- **Pull GitHub Actions iOS Simulator artifacts (when iOS CI run is available)**:
+  ```bash
+  gh run list --workflow ios-e2e.yml --limit 5
+  gh run download <run-id> --dir build/ai_e2e_artifacts/ios_ci
+  ```
+  *(If the iOS workflow filename differs in `.github/workflows/`, check `gh workflow list` first; mark iOS as `Not Run (CI pending)` in the report if no artifact exists for the target commit.)*
+
+**Completion criterion**: Every in-scope target is either running (`GET http://127.0.0.1:19317/health` returns `{"status":"ok",...}` for bridge targets) or has its artifact directory ready.
+
+### 2. Run Deterministic `integration_test` Journeys (Journey 1–3)
+
+Read the natural-language journey specs in [docs/testing/journeys/README.md](../../../docs/testing/journeys/README.md) before evaluating results:
+- Journey 1: [journey-1-inventory-persistence.md](../../../docs/testing/journeys/journey-1-inventory-persistence.md) (`integration_test/journey_1_inventory_persistence_test.dart`)
+- Journey 2: [journey-2-ui-matrix.md](../../../docs/testing/journeys/journey-2-ui-matrix.md) (`integration_test/journey_2_ui_matrix_test.dart`)
+- Journey 3: [journey-3-export-backup-sync.md](../../../docs/testing/journeys/journey-3-export-backup-sync.md) (`integration_test/journey_3_export_backup_sync_test.dart`)
+
+Run on target device (`-d windows`, `-d <android-id>`, or `-d flutter-tester` for local verification):
+```bash
+flutter test -d <device> integration_test/journey_1_inventory_persistence_test.dart
+flutter test -d <device> integration_test/journey_2_ui_matrix_test.dart
+flutter test -d <device> integration_test/journey_3_export_backup_sync_test.dart
+```
+
+Artifacts are written to:
+```text
+build/ai_e2e_artifacts/<run_name>/<platform>/
+├── 01_<platform>_<step_slug>.png
+├── ...
+├── error_summary.json
+└── error_summary.txt
+```
+Where `<run_name>` is `journey_1_inventory_persistence`, `journey_2_ui_matrix`, or `journey_3_export_backup_sync`, and `<platform>` is `windows`, `android`, or `ios`.
+
+Inspect every generated `error_summary.json` and confirm:
+- `p0Passed == true`
+- `totalErrors == 0`
+- `overflowCount == 0`
+
+**Completion criterion**: Every in-scope journey has executed and every `error_summary.json` has been read and recorded.
+
+### 3. Exploratory Edge-Case Testing via Loopback Bridge
+
+When testing high-risk changed screens or edge cases on a live Windows or Android build (`AI_TEST_BRIDGE=true`), drive the app strictly through `http://127.0.0.1:19317` (never host mouse/keyboard automation):
+
+| Method & Path | Purpose | Request Body / Query |
+| --- | --- | --- |
+| `GET /health` | Verify bridge liveness, platform, active `themeMode` & `textScaleFactor` | — |
+| `GET /tree` | Inspect keyed/interactive widget nodes & semantics bounds | — |
+| `GET /screenshot` | Capture current viewport as PNG (`image/png`) | `?pixelRatio=1.0` (`0.5`–`4.0`) |
+| `POST /action` | Dispatch deterministic UI action | `{"type":"tap","key":"top_register_button"}` (or `"text"`, or `"x","y"`)<br>`{"type":"enter_text","key":"register_item_code_field","value":"JM-999","replace":true,"submit":false}`<br>`{"type":"scroll","dy":-300}` (optional `"dx"`, `"key"`, `"text"`, `"x"`, `"y"`)<br>`{"type":"back"}` |
+| `POST /display` | Switch theme or font scale at runtime | `{"themeMode":"dark","textScaleFactor":1.3}` or `{"reset":true}` |
+| `GET /errors` | Fetch captured Flutter/async errors & `RenderFlex overflowed` list | — |
+| `POST /errors/reset` | Clear error buffer before a focused exploratory scenario | `{}` |
+| `GET /db/summary` | Read-only SQLite counts & summaries for **Warehouses**, **Styles**, **SKUs**, **On-Hand Quantities**, and recent **Stock Movements** | — |
+
+Exploratory loop per high-risk screen:
+1. `POST /errors/reset`
+2. Navigate and interact via `GET /tree` + `POST /action` (test boundary inputs: zero quantity, rapid `+`/`−`, duplicate **Item Code**/**Color**/**Size**, narrow width, `dark` + `1.3x` via `POST /display`).
+3. Verify persisted state via `GET /db/summary`.
+4. Capture evidence via `GET /screenshot` and check `GET /errors` (`totalErrors == 0`, `overflowCount == 0`).
+
+**Completion criterion**: Every changed/high-risk flow has been exercised, its `GET /errors` output checked, and its `GET /db/summary` reconciled with UI state.
+
+### 4. Unified 3-Platform Visual Review Checklist
+
+Inspect **every** captured PNG across Windows (`1280×800`, `960×640`), Android (`390×844`, `1.0x`/`1.3x`), and iOS Simulator (`390×844`, `1.0x`/`1.3x`) covering light/dark themes and `empty` / `standardSeed` / `extremeStress` datasets. Check all 7 items on every screenshot:
+
+1. **No `RenderFlex overflowed` / yellow-black stripes**: Zero overflow banners in screenshots and `overflowCount == 0` in `error_summary.json`.
+2. **No truncation or clipping of core fields**: **Item Code**, **Color**, **Size**, **On-Hand Quantity** (including 5-digit numbers like `98765`), and primary action labels remain readable and unclipped.
+3. **No overlap or occlusion**: Buttons, stepper controls (`+`/`−`), text inputs, bottom sheets, dialogs, and FAB/CTAs never overlap or block tap targets.
+4. **Dark-mode contrast & surface separation**: Text, borders, badges (e.g. zero-stock badge), disabled states, and card elevations remain clearly legible in `dark` theme.
+5. **`1.3x` accessibility font scale**: Mobile portrait (`390×844`) at `1.3x` wraps or scrolls cleanly without squeezing controls out of bounds.
+6. **No raw error keys or invalid literals**: Zero occurrences of `null`, `NaN`, `Instance of`, unhandled exception text, or raw l10n key names.
+7. **Alignment & spacing consistency**: Card padding, row baselines, icon-to-text alignment, and dialog margins stay visually balanced across platforms.
+
+**Completion criterion**: Every screenshot in `build/ai_e2e_artifacts/` (plus any downloaded iOS CI artifacts) has been visually audited against all 7 checklist items.
+
+### 5. Defect Grading Gate (P0 vs P1)
+
+Classify every finding strictly:
+
+- **P0 — Blocking (Overall Verdict: FAIL)**:
+  - Any uncaught Flutter or platform async exception (`totalErrors > 0`).
+  - Any `RenderFlex overflowed` layout error (`overflowCount > 0` or visible overflow stripes).
+  - Any persisted data mismatch across restart, `.xlsx` export, `.jmbak` backup/restore, or loopback **LAN Sync**.
+  - Any occluded, unreachable, or unclickable interactive control.
+  - Any clipped or unreadable core number/label (**Item Code**, **Color**, **Size**, **On-Hand Quantity**, primary CTA).
+  - Raw exception text, `null`, `NaN`, or broken localization key visible in UI.
+- **P1 — Warning (Report Only, does not fail gate by itself)**:
+  - Minor alignment drift (1–4 px) or slightly uneven spacing.
+  - Suboptimal but still readable contrast in secondary text/borders.
+  - Graceful ellipsis truncation on extreme stress strings where core meaning and numbers remain intact.
+
+### 6. Produce Structured Report & Manual Smoke Handoff
+
+1. Fill out [docs/testing/report-template.md](../../../docs/testing/report-template.md) completely — include Overall Verdict (`PASS` if zero P0, `FAIL` if any P0), 3-platform matrix table, every P0/P1 finding with reproduction steps, and the full screenshot & `error_summary.json` evidence index.
+2. Remind the human reviewer to complete the 2-minute hardware smoke check in [pre-release-manual-smoke.md](../../../docs/testing/journeys/pre-release-manual-smoke.md) before cutting a release.
+3. Confirm `git status` is clean of any source-code edits.
