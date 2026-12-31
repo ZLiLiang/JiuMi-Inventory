@@ -582,7 +582,6 @@ class _BootstrapGateState extends State<_BootstrapGate>
           appBuildInfo: session.appBuildInfo,
           schemaVersion: _activeDatabase!.schemaVersion,
           lanSyncService: lanSyncService,
-          lanSyncQrScannerOverride: session.lanSyncQrScannerOverride,
           exportService: exportService,
           backupRestoreService: backupRestoreService,
           updateController: updateController,

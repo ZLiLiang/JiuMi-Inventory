@@ -52,10 +52,10 @@ Choose the platforms in scope for this run:
   - `AI_E2E_ALL_PLATFORMS=true` — force both desktop and mobile test cases to run regardless of host OS.
 - **Pull GitHub Actions iOS Simulator artifacts (when iOS CI run is available)**:
   ```bash
-  gh run list --workflow ios-e2e.yml --limit 5
+  gh run list --workflow ios-simulator-e2e.yml --limit 5
   gh run download <run-id> --dir build/ai_e2e_artifacts/ios_ci
   ```
-  *(If the iOS workflow filename differs in `.github/workflows/`, check `gh workflow list` first; mark iOS as `Not Run (CI pending)` in the report if no artifact exists for the target commit.)*
+  *(Mark iOS as `Not Run (CI pending)` in the report if no artifact exists yet for the target commit.)*
 
 **Completion criterion**: Every in-scope target is either running (`GET http://127.0.0.1:19317/health` returns `{"status":"ok",...}` for bridge targets) or has its artifact directory ready.
 
@@ -71,6 +71,13 @@ Run on target device (`-d windows`, `-d <android-id>`, or `-d flutter-tester` fo
 flutter test -d <device> integration_test/journey_1_inventory_persistence_test.dart
 flutter test -d <device> integration_test/journey_2_ui_matrix_test.dart
 flutter test -d <device> integration_test/journey_3_export_backup_sync_test.dart
+```
+
+When running on a physical Android device or emulator, `Directory.current` is read-only `/`, so `E2eArtifactWriter` writes to the app sandbox temp directory (`cache/jiumi_ai_e2e_artifacts/`) unless overridden via `--dart-define=AI_E2E_OUTPUT_DIR=<writable-path>`. Pull the Android artifacts into `build/ai_e2e_artifacts/` via `adb`:
+```bash
+mkdir -p build/ai_e2e_artifacts
+adb -s <android-device-id> exec-out run-as com.jiumi.inventory \
+  tar -cf - -C cache/jiumi_ai_e2e_artifacts . | tar -xf - -C build/ai_e2e_artifacts
 ```
 
 Artifacts are written to:

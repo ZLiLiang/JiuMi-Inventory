@@ -9,27 +9,6 @@ import 'package:jiumi_inventory/services/inventory_service.dart';
 
 void main() {
   group('TestFixtureSeeder', () {
-    test('parses preset aliases cleanly', () {
-      expect(TestFixtureSeeder.parsePreset('empty'), TestFixturePreset.empty);
-      expect(
-        TestFixtureSeeder.parsePreset('standard'),
-        TestFixturePreset.standardSeed,
-      );
-      expect(
-        TestFixtureSeeder.parsePreset('standard_seed'),
-        TestFixturePreset.standardSeed,
-      );
-      expect(
-        TestFixtureSeeder.parsePreset('extreme'),
-        TestFixturePreset.extremeStress,
-      );
-      expect(
-        TestFixtureSeeder.parsePreset('extreme_stress'),
-        TestFixturePreset.extremeStress,
-      );
-      expect(TestFixtureSeeder.parsePreset('unknown'), isNull);
-    });
-
     test('empty preset leaves real on-disk SQLite with default warehouses and zero Styles', () async {
       final rootDir = await Directory.systemTemp.createTemp('jiumi_seed_empty_');
       addTearDown(() async {

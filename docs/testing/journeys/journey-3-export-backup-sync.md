@@ -13,22 +13,21 @@
 
 1. **Excel (`.xlsx`) Export**:
    - Open the Export Excel dialog (`top_export_button` on Windows; `mobile_more_menu_button` -> `mobile_menu_export` on mobile).
-   - Capture screenshot: `export_dialog`.
-   - Select "All Warehouses" (`export_scope_all`) and confirm (`export_confirm_button`).
-   - Verify the output `.xlsx` file exists on disk, decodes cleanly with `Excel.decodeBytes`, contains both `仓库 A` and `仓库 B` sheets, and includes expected **Item Codes**, **Colors**, **Sizes**, and **On-Hand Quantities**.
+   - Select "All Warehouses" (`export_scope_all_warehouses`), capture screenshot `export_dialog`, and confirm (`export_confirm_button`).
+   - Verify the output `.xlsx` file exists on disk, decodes cleanly with `Excel.decodeBytes`, contains both `仓库 A` and `仓库 B` sheets, and includes expected **Item Codes** (`JM-3001`, `JM-3002`), **Colors**, **Sizes**, and **On-Hand Quantities**.
    - Capture screenshot: `export_completed`.
 2. **`.jmbak` Backup Creation & Restore Closed Loop**:
    - Navigate to Settings -> Backup & Restore (`windows_settings_backup_tile` / `mobile_settings_backup_tile`).
    - Create a manual `.jmbak` backup (`backup_manual_export_button`), verify the archive file exists on disk, and capture screenshot: `backup_created`.
-   - Mutate inventory after backup (add a temporary **Style** / adjust **On-Hand Quantity**) so the live database diverges from the snapshot.
-   - Trigger Restore from the `.jmbak` snapshot (`backup_restore_external_button` or snapshot restore action), inspect the comparison dialog (`backup_compare_dialog`), capture screenshot: `backup_restore_dialog`, check the confirmation box (`backup_restore_confirm_checkbox`), and confirm (`backup_restore_confirm_button`).
-   - Verify the UI hot-reloads to the pre-mutation state and the on-disk SQLite database matches the backup snapshot (post-backup temporary **Style** gone, original **On-Hand Quantities** restored).
+   - Mutate inventory after backup so the live database diverges from the snapshot: change `JM-3001` (`黑色` / `L`) **On-Hand Quantity** (`12 -> 99` on Windows; `12 -> 42` on mobile), **Soft Delete** **SKU** `JM-3001` (`白色` / `M`), and **Soft Delete** **Style** `JM-3002` in `仓库 B`.
+   - Enqueue the `.jmbak` path in `TestModePlatformIO`, trigger external restore (`backup_restore_external_button`), inspect the comparison dialog (`backup_compare_dialog`), capture screenshot `backup_restore_dialog`, check the confirmation box (`backup_restore_confirm_checkbox`), and confirm (`backup_restore_confirm_button`).
+   - Verify the UI hot-reloads to the pre-mutation state and the on-disk SQLite database matches the backup snapshot (`JM-3001` `黑色` / `L` = `12`, `JM-3001` `白色` / `M` = `6`, and `JM-3002` in `仓库 B` = `8` are all restored).
    - Capture screenshot: `after_backup_restore`.
 3. **Loopback LAN Sync (局域网同步)**:
-   - Spin up a second real on-disk SQLite peer (`_LoopbackPeer`) bound to `127.0.0.1` with a distinct **Style** / **SKU** and **Stock Movements**.
+   - Spin up a second real on-disk SQLite peer (`_LoopbackPeer`) bound to `127.0.0.1` with a distinct **Style** / **SKU** (`JM-PEER-WIN` on Windows; `JM-PEER-QR` on mobile) and **Stock Movements**.
    - Open the **LAN Sync** screen (`top_lan_sync_button` on Windows; `mobile_lan_sync_button` on mobile).
-   - On mobile, capture `lan_sync_connect` and trigger QR scan (`lan_sync_scan_qr_button`) backed by `TestQrPayloadInjector` (or manual pairing on Windows) to pair and sync with the loopback peer.
-   - Verify bidirectional convergence: both the app's UI + on-disk SQLite database and the loopback peer's SQLite database contain merged **Styles**, **SKUs**, and idempotent **Stock Movements** with exact **On-Hand Quantities**.
+   - Pair and sync with the loopback peer: manual `127.0.0.1` host/port/pair-code pairing on Windows, or QR payload injection (`lan_sync_scan_qr_button` backed by `TestQrPayloadInjector`, capturing `lan_sync_connect`) on mobile.
+   - Trigger a second re-sync via the remembered peer one-tap button (`lan_sync_one_tap_<peerDeviceId>`) and verify bidirectional convergence: both the app's UI + on-disk SQLite database and the loopback peer's SQLite database contain merged **Styles**, **SKUs**, and idempotent **Stock Movements** with exact **On-Hand Quantities**.
    - Capture screenshot: `after_lan_sync`.
 
 ## Acceptance Criteria

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -18,11 +17,6 @@ import 'package:path/path.dart' as p;
 
 import 'support/e2e_artifacts.dart';
 import 'support/e2e_harness.dart';
-
-const bool _kForceAllPlatforms = bool.fromEnvironment(
-  'AI_E2E_ALL_PLATFORMS',
-  defaultValue: false,
-);
 
 class _NoopDiscoveryTransport implements LanDiscoveryTransport {
   @override
@@ -462,20 +456,13 @@ void main() {
           report = await harness.finalize(tester);
         }
 
-        expect(report, isNotNull);
-        expect(report!.screenshots, hasLength(6));
-        final summaryJson =
-            jsonDecode(
-                  (await tester.runAsync(
-                    () => File(report!.errorSummaryJsonPath).readAsString(),
-                  ))!,
-                )
-                as Map<String, Object?>;
-        expect(summaryJson['p0Passed'], isTrue);
-        expect(summaryJson['totalErrors'], 0);
-        expect(summaryJson['overflowCount'], 0);
+        await expectP0SummaryPassed(
+          tester,
+          report,
+          expectedScreenshotCount: 6,
+        );
       },
-      skip: !_kForceAllPlatforms && (Platform.isAndroid || Platform.isIOS),
+      skip: !kForceAllPlatforms && (Platform.isAndroid || Platform.isIOS),
     );
 
     testWidgets(
@@ -799,20 +786,13 @@ void main() {
           report = await harness.finalize(tester);
         }
 
-        expect(report, isNotNull);
-        expect(report!.screenshots, hasLength(7));
-        final summaryJson =
-            jsonDecode(
-                  (await tester.runAsync(
-                    () => File(report!.errorSummaryJsonPath).readAsString(),
-                  ))!,
-                )
-                as Map<String, Object?>;
-        expect(summaryJson['p0Passed'], isTrue);
-        expect(summaryJson['totalErrors'], 0);
-        expect(summaryJson['overflowCount'], 0);
+        await expectP0SummaryPassed(
+          tester,
+          report,
+          expectedScreenshotCount: 7,
+        );
       },
-      skip: !_kForceAllPlatforms && Platform.isWindows,
+      skip: !kForceAllPlatforms && Platform.isWindows,
     );
   });
 }

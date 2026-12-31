@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:jiumi_inventory/core/testing/ai_test_db_summary.dart';
 import 'package:jiumi_inventory/core/testing/ai_test_display_controller.dart';
 import 'package:jiumi_inventory/core/testing/ai_test_ui_inspector.dart';
@@ -40,6 +41,7 @@ class AiTestBridgeServer {
   final AiTestUiInspector _uiInspector;
 
   HttpServer? _server;
+  SemanticsHandle? _semanticsHandle;
 
   bool get isRunning => _server != null;
   String get host => InternetAddress.loopbackIPv4.address;
@@ -58,13 +60,25 @@ class AiTestBridgeServer {
       InternetAddress.loopbackIPv4,
       config.bridgePort,
     );
+    _ensureSemanticsEnabled();
   }
 
   Future<void> stop() async {
+    _semanticsHandle?.dispose();
+    _semanticsHandle = null;
     final server = _server;
     _server = null;
     if (server != null) {
       await server.close(force: true);
+    }
+  }
+
+  void _ensureSemanticsEnabled() {
+    if (_semanticsHandle != null) return;
+    try {
+      _semanticsHandle = SemanticsBinding.instance.ensureSemantics();
+    } catch (_) {
+      // Non-widget unit tests may run without an initialized Flutter binding.
     }
   }
 

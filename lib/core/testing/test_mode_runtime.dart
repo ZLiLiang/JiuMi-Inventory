@@ -74,7 +74,7 @@ class TestModeRuntime {
     if (config.dataDir != null && config.dataDir!.isNotEmpty) {
       resolvedRootDir = config.dataDir!;
     } else {
-      final created = await Directory.systemTemp.createTemp('jiumi_test_mode_');
+      final created = Directory.systemTemp.createTempSync('jiumi_test_mode_');
       _ownedTempDir = created;
       resolvedRootDir = created.path;
     }
@@ -99,14 +99,7 @@ class TestModeRuntime {
 
     if (startBridge) {
       await startBridgeServer(
-        config: TestModeConfig(
-          enabled: config.enabled,
-          dataDir: resolvedRootDir,
-          targetPlatformOverride: config.targetPlatformOverride,
-          themeModeOverride: config.themeModeOverride,
-          textScaleFactorOverride: config.textScaleFactorOverride,
-          bridgePort: config.bridgePort,
-        ),
+        config: config.copyWith(dataDir: resolvedRootDir),
       );
     }
 

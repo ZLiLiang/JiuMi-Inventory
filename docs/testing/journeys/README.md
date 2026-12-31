@@ -1,6 +1,6 @@
 # AI E2E Testing Journeys
 
-Natural-language end-to-end test specifications for **JiuMi-Inventory** across Windows, Android, and iOS. All terminology follows [GLOSSARY.md](../../GLOSSARY.md) (**Warehouse**, **Default Warehouse**, **Style**, **Item Code**, **SKU**, **Color**, **Size**, **On-Hand Quantity**, **Stock Movement**, **Soft Delete**, **LAN Sync**).
+Natural-language end-to-end test specifications for **JiuMi-Inventory** across Windows, Android, and iOS. All terminology follows [GLOSSARY.md](../../../GLOSSARY.md) (**Warehouse**, **Default Warehouse**, **Style**, **Item Code**, **SKU**, **Color**, **Size**, **On-Hand Quantity**, **Stock Movement**, **Soft Delete**, **LAN Sync**).
 
 ## Journey Index
 
@@ -33,5 +33,5 @@ build/ai_e2e_artifacts/
 
 ## Related Assets
 
-- Agent Skill: [.agents/skills/ai-e2e-test/SKILL.md](../../.agents/skills/ai-e2e-test/SKILL.md)
+- Agent Skill: [.agents/skills/ai-e2e-test/SKILL.md](../../../.agents/skills/ai-e2e-test/SKILL.md)
 - Standardized Report Template: [docs/testing/report-template.md](../report-template.md)

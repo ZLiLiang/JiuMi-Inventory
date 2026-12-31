@@ -251,16 +251,13 @@ void main() {
         );
 
         await tester.runAsync(server.start);
-        addTearDown(() async {
-          await tester.runAsync(server.stop);
-          displayController.dispose();
-        });
         final port = server.boundPort!;
 
         var tapCount = 0;
         var lastEntered = '';
         final scrollController = ScrollController();
-        addTearDown(scrollController.dispose);
+
+        try {
 
         await tester.pumpWidget(
           RepaintBoundary(
@@ -348,7 +345,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. GET /tree
+        // 1. GET /tree (including live Flutter semantics enabled by the bridge)
         final treeResp = (await tester.runAsync(
           () => _sendHttp(method: 'GET', port: port, path: '/tree'),
         ))!;
@@ -363,6 +360,16 @@ void main() {
         expect(
           nodes.any(
             (n) => n['key'] == 'bridge_input_field' && n['role'] == 'text_field',
+          ),
+          isTrue,
+        );
+        final semantics = (treeJson['semantics']! as List<Object?>)
+            .cast<Map<String, Object?>>();
+        expect(treeJson['semanticsNodeCount'], greaterThan(0));
+        expect(semantics, isNotEmpty);
+        expect(
+          semantics.any(
+            (s) => s['label'] == 'Tap Target' && s['isButton'] == true,
           ),
           isTrue,
         );
@@ -492,6 +499,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Brightness:dark'), findsOneWidget);
         expect(find.text('Scale:13'), findsOneWidget);
+        } finally {
+          await tester.runAsync(server.stop);
+          scrollController.dispose();
+          displayController.dispose();
+        }
       },
     );
 

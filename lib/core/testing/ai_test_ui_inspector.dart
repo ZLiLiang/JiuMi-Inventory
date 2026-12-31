@@ -32,10 +32,17 @@ class AiTestUiInspector {
     }
 
     final semanticsNodes = <Map<String, Object?>>[];
-    final rootSemantics = RendererBinding
-        .instance.rootPipelineOwner.semanticsOwner?.rootSemanticsNode;
-    if (rootSemantics != null) {
-      _collectSemanticsNodes(rootSemantics, semanticsNodes);
+    final visitedRoots = <SemanticsNode>{};
+    void collectFromOwner(SemanticsOwner? owner) {
+      final root = owner?.rootSemanticsNode;
+      if (root != null && visitedRoots.add(root)) {
+        _collectSemanticsNodes(root, semanticsNodes);
+      }
+    }
+
+    collectFromOwner(RendererBinding.instance.rootPipelineOwner.semanticsOwner);
+    for (final renderView in RendererBinding.instance.renderViews) {
+      collectFromOwner(renderView.owner?.semanticsOwner);
     }
 
     return {
@@ -46,9 +53,9 @@ class AiTestUiInspector {
     };
   }
 
-  /// Captures a PNG screenshot of the root [RepaintBoundary] identified by
+  /// Captures a PNG screenshot of the [RepaintBoundary] identified by
   /// [boundaryKey]. Returns `null` if the boundary is not mounted yet.
-  Future<Uint8List?> captureScreenshotPng(
+  static Future<Uint8List?> captureRepaintBoundaryPng(
     GlobalKey boundaryKey, {
     double pixelRatio = 1.0,
   }) async {
@@ -65,6 +72,15 @@ class AiTestUiInspector {
     } finally {
       image.dispose();
     }
+  }
+
+  /// Captures a PNG screenshot of the root [RepaintBoundary] identified by
+  /// [boundaryKey]. Returns `null` if the boundary is not mounted yet.
+  Future<Uint8List?> captureScreenshotPng(
+    GlobalKey boundaryKey, {
+    double pixelRatio = 1.0,
+  }) {
+    return captureRepaintBoundaryPng(boundaryKey, pixelRatio: pixelRatio);
   }
 
   /// Dispatches a deterministic UI action (`tap`, `enter_text`, `scroll`, or
@@ -255,46 +271,47 @@ class AiTestUiInspector {
     final index = payload['index'] is int ? payload['index']! as int : 0;
     final key = payload['key'];
     if (key is String && key.isNotEmpty) {
-      final matches = _findElementsByKey(key);
-      if (index < 0 || index >= matches.length) {
-        throw AiTestActionException(
-          404,
-          'No widget found with ValueKey("$key") at index $index.',
-        );
-      }
-      final center = _elementCenter(matches[index]);
-      if (center == null) {
-        throw AiTestActionException(
-          404,
-          'Widget with ValueKey("$key") has no laid-out RenderBox.',
-        );
-      }
-      return center;
+      return _resolveMatchedCenter(
+        _findElementsByKey(key),
+        index: index,
+        description: 'ValueKey("$key")',
+      );
     }
 
     final text = payload['text'];
     if (text is String && text.isNotEmpty) {
-      final matches = _findElementsByText(text);
-      if (index < 0 || index >= matches.length) {
-        throw AiTestActionException(
-          404,
-          'No widget found with text "$text" at index $index.',
-        );
-      }
-      final center = _elementCenter(matches[index]);
-      if (center == null) {
-        throw AiTestActionException(
-          404,
-          'Widget with text "$text" has no laid-out RenderBox.',
-        );
-      }
-      return center;
+      return _resolveMatchedCenter(
+        _findElementsByText(text),
+        index: index,
+        description: 'text "$text"',
+      );
     }
 
     throw const AiTestActionException(
       400,
       'Target must specify "key", "text", or numeric "x" and "y" coordinates.',
     );
+  }
+
+  Offset _resolveMatchedCenter(
+    List<Element> matches, {
+    required int index,
+    required String description,
+  }) {
+    if (index < 0 || index >= matches.length) {
+      throw AiTestActionException(
+        404,
+        'No widget found with $description at index $index.',
+      );
+    }
+    final center = _elementCenter(matches[index]);
+    if (center == null) {
+      throw AiTestActionException(
+        404,
+        'Widget with $description has no laid-out RenderBox.',
+      );
+    }
+    return center;
   }
 
   EditableTextState? _resolveEditableTextState(Map<String, Object?> payload) {
@@ -573,7 +590,7 @@ class AiTestUiInspector {
     return parts.isEmpty ? null : parts.join(' ');
   }
 
-  Map<String, Object?>? _elementBoundsJson(Element element) {
+  Rect? _elementRect(Element element) {
     final renderObject = element.renderObject;
     if (renderObject is! RenderBox ||
         !renderObject.attached ||
@@ -584,27 +601,23 @@ class AiTestUiInspector {
     if (!size.width.isFinite || !size.height.isFinite) return null;
     final topLeft = renderObject.localToGlobal(Offset.zero);
     if (!topLeft.dx.isFinite || !topLeft.dy.isFinite) return null;
+    return topLeft & size;
+  }
+
+  Map<String, Object?>? _elementBoundsJson(Element element) {
+    final rect = _elementRect(element);
+    if (rect == null) return null;
     return {
-      'left': topLeft.dx,
-      'top': topLeft.dy,
-      'width': size.width,
-      'height': size.height,
-      'centerX': topLeft.dx + size.width / 2,
-      'centerY': topLeft.dy + size.height / 2,
+      'left': rect.left,
+      'top': rect.top,
+      'width': rect.width,
+      'height': rect.height,
+      'centerX': rect.center.dx,
+      'centerY': rect.center.dy,
     };
   }
 
-  Offset? _elementCenter(Element element) {
-    final renderObject = element.renderObject;
-    if (renderObject is! RenderBox ||
-        !renderObject.attached ||
-        !renderObject.hasSize) {
-      return null;
-    }
-    final topLeft = renderObject.localToGlobal(Offset.zero);
-    final size = renderObject.size;
-    return Offset(topLeft.dx + size.width / 2, topLeft.dy + size.height / 2);
-  }
+  Offset? _elementCenter(Element element) => _elementRect(element)?.center;
 
   double? _readDouble(Object? raw) {
     if (raw is double) return raw;

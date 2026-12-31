@@ -22,24 +22,24 @@
    - Register a second **Style** `JM-2002` (`米色` / `XL`, quantity `3`).
    - Capture screenshot: `styles_and_skus_created`.
 3. **Adjust On-Hand Quantity via Stock Movements**:
-   - Increment `JM-1001` (`黑色` / `L`) via inline `+` (`10 -> 11`), then set direct quantity input (`11 -> 12`), and decrement `JM-1001` (`白色` / `M`) via inline `−` (`5 -> 4`).
-   - Verify style total reflects `16` and append-only **Stock Movements** rows record the exact non-zero deltas.
+   - Adjust `JM-1001` (`黑色` / `L`) via inline `+`, `+`, `−` steppers (`10 -> 11 -> 12 -> 11`).
+   - Verify the quantity input updates to `11`.
    - Capture screenshot: `quantity_adjusted`.
 4. **Soft Delete SKU & Style**:
-   - **Soft Delete** **SKU** `JM-1001` (`白色` / `M`) and confirm it disappears from active views while `JM-1001` (`黑色` / `L`, quantity `12`) remains.
+   - **Soft Delete** **SKU** `JM-1001` (`白色` / `M`) (via mobile manage mode on mobile) and confirm it disappears from active views while `JM-1001` (`黑色` / `L`, quantity `11`) remains.
    - **Soft Delete** **Style** `JM-2002` and confirm it disappears from active views while historical **Stock Movements** remain intact in SQLite.
    - Capture screenshot: `after_soft_delete`.
 5. **Real App Restart & On-Disk Persistence Verification**:
    - Unmount the app, close the SQLite database connection, reopen the exact same on-disk directory through `StorageBootstrap` and `MigrationGuard`, and remount `JiuMiInventoryApp`.
    - Confirm `deviceId` and `databasePath` are unchanged.
-   - Confirm `JM-1001` (`黑色` / `L`, **On-Hand Quantity** `12`) is still visible, soft-deleted **SKU** (`白色` / `M`) and **Style** (`JM-2002`) remain absent, and SQLite `stock_movements` history is intact.
+   - Confirm `JM-1001` (`黑色` / `L`, **On-Hand Quantity** `11`) is still visible, soft-deleted **SKU** (`白色` / `M`) and **Style** (`JM-2002`) remain absent, and SQLite `stock_movements` contains at least 4 append-only rows for `JM-1001` (`黑色` / `L`) summing to `11`.
    - Capture screenshot: `after_restart_persisted`.
 
 ## Acceptance Criteria
 
 ### Functional (P0)
 - Real on-disk SQLite file exists and is non-empty before and after restart.
-- Inline `+`/`−` and direct quantity input derive **On-Hand Quantity** accurately from append-only **Stock Movements**.
+- Inline `+`/`−` steppers derive **On-Hand Quantity** accurately from append-only **Stock Movements**.
 - **Soft Delete** stamps `deleted_at` without deleting historical **Stock Movements** and survives app restart.
 - `error_summary.json` reports `p0Passed: true`, `totalErrors: 0`, `overflowCount: 0`.
 

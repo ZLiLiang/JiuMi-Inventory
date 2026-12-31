@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -9,11 +8,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support/e2e_artifacts.dart';
 import 'support/e2e_harness.dart';
-
-const bool _kForceAllPlatforms = bool.fromEnvironment(
-  'AI_E2E_ALL_PLATFORMS',
-  defaultValue: false,
-);
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -239,20 +233,13 @@ void main() {
           report = await harness.finalize(tester);
         }
 
-        expect(report, isNotNull);
-        expect(report!.screenshots, hasLength(5));
-        final summaryJson =
-            jsonDecode(
-                  (await tester.runAsync(
-                    () => File(report!.errorSummaryJsonPath).readAsString(),
-                  ))!,
-                )
-                as Map<String, Object?>;
-        expect(summaryJson['p0Passed'], isTrue);
-        expect(summaryJson['totalErrors'], 0);
-        expect(summaryJson['overflowCount'], 0);
+        await expectP0SummaryPassed(
+          tester,
+          report,
+          expectedScreenshotCount: 5,
+        );
       },
-      skip: !_kForceAllPlatforms && (Platform.isAndroid || Platform.isIOS),
+      skip: !kForceAllPlatforms && (Platform.isAndroid || Platform.isIOS),
     );
 
     testWidgets(
@@ -506,20 +493,13 @@ void main() {
           report = await harness.finalize(tester);
         }
 
-        expect(report, isNotNull);
-        expect(report!.screenshots, hasLength(5));
-        final summaryJson =
-            jsonDecode(
-                  (await tester.runAsync(
-                    () => File(report!.errorSummaryJsonPath).readAsString(),
-                  ))!,
-                )
-                as Map<String, Object?>;
-        expect(summaryJson['p0Passed'], isTrue);
-        expect(summaryJson['totalErrors'], 0);
-        expect(summaryJson['overflowCount'], 0);
+        await expectP0SummaryPassed(
+          tester,
+          report,
+          expectedScreenshotCount: 5,
+        );
       },
-      skip: !_kForceAllPlatforms && Platform.isWindows,
+      skip: !kForceAllPlatforms && Platform.isWindows,
     );
   });
 }

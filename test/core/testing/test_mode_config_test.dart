@@ -83,5 +83,23 @@ void main() {
       expect(config.textScaleFactorOverride, closeTo(1.3, 1e-6));
       expect(config.bridgePort, 19400);
     });
+
+    test('copyWith preserves unspecified fields and overrides provided ones', () {
+      const base = TestModeConfig(
+        enabled: true,
+        dataDir: '/tmp/base',
+        targetPlatformOverride: TargetPlatform.windows,
+        themeModeOverride: ThemeMode.dark,
+        textScaleFactorOverride: 1.3,
+        bridgePort: 19401,
+      );
+      final updated = base.copyWith(dataDir: '/tmp/resolved', bridgePort: 0);
+      expect(updated.enabled, isTrue);
+      expect(updated.dataDir, '/tmp/resolved');
+      expect(updated.targetPlatformOverride, TargetPlatform.windows);
+      expect(updated.themeModeOverride, ThemeMode.dark);
+      expect(updated.textScaleFactorOverride, closeTo(1.3, 1e-6));
+      expect(updated.bridgePort, 0);
+    });
   });
 }

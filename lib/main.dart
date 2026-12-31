@@ -51,25 +51,20 @@ void main() {
   if (kAiTestModeEnabled) {
     final config = TestModeConfig.current;
     final runtime = TestModeRuntime.instance;
-    if (config.themeModeOverride != null ||
-        config.textScaleFactorOverride != null) {
-      runtime.displayController.update(
-        themeMode: config.themeModeOverride,
-        textScaleFactor: config.textScaleFactorOverride,
-      );
-    }
+    final sessionFuture = runtime.activateAndBootstrap(
+      config: config,
+      startBridge: true,
+    );
     runApp(
       JiuMiInventoryApp(
         targetPlatformOverride: config.targetPlatformOverride,
         themeMode: config.themeModeOverride ?? ThemeMode.system,
+        platformIO: runtime.platformIO ?? const DartPlatformIO(),
         screenshotBoundaryKey: runtime.screenshotBoundaryKey,
         displayController: runtime.displayController,
         navigatorKey: runtime.navigatorKey,
         onActiveDatabaseChanged: runtime.setActiveDatabase,
-        sessionFuture: runtime.activateAndBootstrap(
-          config: config,
-          startBridge: true,
-        ),
+        sessionFuture: sessionFuture,
       ),
     );
     return;

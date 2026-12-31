@@ -1,8 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart';
+import 'package:jiumi_inventory/core/testing/ai_test_ui_inspector.dart';
 import 'package:jiumi_inventory/core/testing/test_error_collector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -187,24 +186,16 @@ class E2eArtifactWriter {
     required String stepName,
     double pixelRatio = 1.0,
   }) async {
-    final renderObject = boundaryKey.currentContext?.findRenderObject();
-    if (renderObject is! RenderRepaintBoundary) {
+    final pngBytes = await AiTestUiInspector.captureRepaintBoundaryPng(
+      boundaryKey,
+      pixelRatio: pixelRatio,
+    );
+    if (pngBytes == null) {
       throw StateError(
-        'Expected RenderRepaintBoundary for screenshot "$stepName", '
-        'found ${renderObject.runtimeType}.',
+        'Failed to capture PNG bytes from RenderRepaintBoundary for screenshot "$stepName".',
       );
     }
 
-    final ui.Image image = await renderObject.toImage(pixelRatio: pixelRatio);
-    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    image.dispose();
-    if (bytes == null) {
-      throw StateError(
-        'Failed to encode PNG bytes for screenshot "$stepName".',
-      );
-    }
-
-    final pngBytes = bytes.buffer.asUint8List();
     final nextIndex = _screenshots.length + 1;
     final prefix = nextIndex.toString().padLeft(2, '0');
     final fileName = '${prefix}_${platformTag}_${sanitizeSlug(stepName)}.png';

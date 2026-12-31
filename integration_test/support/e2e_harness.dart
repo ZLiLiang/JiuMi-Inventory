@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -13,10 +14,36 @@ import 'package:material_ui/material_ui.dart';
 
 import 'e2e_artifacts.dart';
 
+const bool kForceAllPlatforms = bool.fromEnvironment(
+  'AI_E2E_ALL_PLATFORMS',
+  defaultValue: false,
+);
+
 const String _kRawMobilePlatformDefine = String.fromEnvironment(
   'AI_E2E_MOBILE_PLATFORM',
   defaultValue: '',
 );
+
+/// Verifies that an E2E journey produced the expected number of screenshots and
+/// a passing P0 `error_summary.json` (`p0Passed == true`, zero errors/overflows).
+Future<void> expectP0SummaryPassed(
+  WidgetTester tester,
+  E2eArtifactReport? report, {
+  required int expectedScreenshotCount,
+}) async {
+  expect(report, isNotNull);
+  expect(report!.screenshots, hasLength(expectedScreenshotCount));
+  final summaryJson =
+      jsonDecode(
+            (await tester.runAsync(
+              () => File(report.errorSummaryJsonPath).readAsString(),
+            ))!,
+          )
+          as Map<String, Object?>;
+  expect(summaryJson['p0Passed'], isTrue);
+  expect(summaryJson['totalErrors'], 0);
+  expect(summaryJson['overflowCount'], 0);
+}
 
 /// Resolves the mobile [TargetPlatform] for shared mobile E2E journeys.
 ///
@@ -181,6 +208,17 @@ class E2eAppHarness {
     await pumpFor(tester, const Duration(milliseconds: 120));
   }
 
+  Future<void> _teardownActiveApp(WidgetTester tester) async {
+    final previousDb = _latestDatabase ?? _activeSession?.database;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    if (previousDb != null) {
+      await tester.runAsync(previousDb.close);
+    }
+    _latestDatabase = null;
+    _activeSession = null;
+  }
+
   /// Unmounts the app, closes the active SQLite database, creates a fresh
   /// isolated on-disk SQLite directory seeded with [preset], and mounts a fresh
   /// [JiuMiInventoryApp] while retaining the active artifact writer and error
@@ -189,16 +227,7 @@ class E2eAppHarness {
     WidgetTester tester,
     TestFixturePreset preset,
   ) async {
-    final previousSession = _activeSession;
-    final previousDb = _latestDatabase ?? previousSession?.database;
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump();
-
-    if (previousDb != null) {
-      await tester.runAsync(() => previousDb.close());
-    }
-    _latestDatabase = null;
-    _activeSession = null;
+    await _teardownActiveApp(tester);
 
     _rootDir = (await tester.runAsync(
       () => Directory.systemTemp.createTemp(
@@ -217,18 +246,10 @@ class E2eAppHarness {
   /// the exact same on-disk [rootDir], and mounts a fresh [JiuMiInventoryApp].
   Future<AppSession> restart(WidgetTester tester) async {
     final previousSession = _activeSession;
-    final previousDb = _latestDatabase ?? previousSession?.database;
     final previousDeviceId = previousSession?.deviceId;
     final previousDbPath = previousSession?.storageLayout?.databasePath;
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump();
-
-    if (previousDb != null) {
-      await tester.runAsync(() => previousDb.close());
-    }
-    _latestDatabase = null;
-    _activeSession = null;
+    await _teardownActiveApp(tester);
 
     _restartCount += 1;
     final nextSession = await _bootAndPump(tester);
@@ -253,7 +274,6 @@ class E2eAppHarness {
     WidgetTester tester, {
     TestFixturePreset? seedPreset,
   }) async {
-    String? resolvedDeviceId;
     final session = (await tester.runAsync(
       () => bootstrapIsolatedTestSession(
         rootDir: rootDir.path,
@@ -262,17 +282,8 @@ class E2eAppHarness {
         disableAutoUpdateCheck: true,
         disableBackgroundLanSyncHost: disableBackgroundLanSyncHost,
         lanSyncQrScannerOverride: lanSyncQrScannerOverride,
-        databaseOpener: (file) async {
-          final db = AppDatabase.forFile(
-            file,
-            deviceId: resolvedDeviceId ?? _activeSession?.deviceId ?? 'test',
-          );
-          _latestDatabase = db;
-          return db;
-        },
       ),
     ))!;
-    resolvedDeviceId = session.deviceId;
     if (seedPreset != null && seedPreset != TestFixturePreset.empty) {
       await tester.runAsync(
         () => TestFixtureSeeder.seedPreset(
@@ -295,6 +306,7 @@ class E2eAppHarness {
           themeMode: themeMode,
           displayController: displayController,
           platformIO: activePlatformIO,
+          onActiveDatabaseChanged: (db) => _latestDatabase = db,
           sessionFuture: Future<AppSession>.value(session),
         ),
       ),
@@ -402,14 +414,7 @@ class E2eAppHarness {
         );
       }
     } finally {
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump();
-      final dbToClose = _latestDatabase ?? session?.database;
-      _latestDatabase = null;
-      _activeSession = null;
-      if (dbToClose != null) {
-        await tester.runAsync(() => dbToClose.close());
-      }
+      await _teardownActiveApp(tester);
       errorCollector.detach();
       displayController.dispose();
       if (_viewportOverridden) {

@@ -95,6 +95,26 @@ class TestModeConfig {
   final double? textScaleFactorOverride;
   final int bridgePort;
 
+  TestModeConfig copyWith({
+    bool? enabled,
+    String? dataDir,
+    TargetPlatform? targetPlatformOverride,
+    ThemeMode? themeModeOverride,
+    double? textScaleFactorOverride,
+    int? bridgePort,
+  }) {
+    return TestModeConfig(
+      enabled: enabled ?? this.enabled,
+      dataDir: dataDir ?? this.dataDir,
+      targetPlatformOverride:
+          targetPlatformOverride ?? this.targetPlatformOverride,
+      themeModeOverride: themeModeOverride ?? this.themeModeOverride,
+      textScaleFactorOverride:
+          textScaleFactorOverride ?? this.textScaleFactorOverride,
+      bridgePort: bridgePort ?? this.bridgePort,
+    );
+  }
+
   static TargetPlatform? parseTargetPlatform(String raw) {
     switch (raw.trim().toLowerCase()) {
       case 'windows':

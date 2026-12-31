@@ -187,25 +187,6 @@ class TestFixtureSeeder {
     ),
   ];
 
-  static TestFixturePreset? parsePreset(String raw) {
-    switch (raw.trim().toLowerCase()) {
-      case 'empty':
-        return TestFixturePreset.empty;
-      case 'standard':
-      case 'standard_seed':
-      case 'standardseed':
-      case 'seed':
-        return TestFixturePreset.standardSeed;
-      case 'extreme':
-      case 'extreme_stress':
-      case 'extremestress':
-      case 'stress':
-        return TestFixturePreset.extremeStress;
-      default:
-        return null;
-    }
-  }
-
   static Future<TestFixtureSeedSummary> seedPreset({
     required AppDatabase db,
     required String deviceId,

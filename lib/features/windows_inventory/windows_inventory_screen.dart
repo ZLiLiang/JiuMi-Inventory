@@ -36,7 +36,6 @@ class WindowsInventoryScreen extends StatefulWidget {
     this.appBuildInfo = AppBuildInfo.current,
     this.schemaVersion = AppDatabase.currentSchemaVersion,
     this.lanSyncService,
-    this.lanSyncQrScannerOverride,
     this.exportService,
     this.backupRestoreService,
     this.updateController,
@@ -48,7 +47,6 @@ class WindowsInventoryScreen extends StatefulWidget {
   final AppBuildInfo appBuildInfo;
   final int schemaVersion;
   final LanSyncService? lanSyncService;
-  final Future<String?> Function(BuildContext context)? lanSyncQrScannerOverride;
   final ExportService? exportService;
   final BackupRestoreService? backupRestoreService;
   final UpdateController? updateController;
@@ -442,7 +440,6 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
       enableQrScanner: false,
       defaultToHostTab: true,
       stopHostOnDispose: false,
-      scanQrOverride: widget.lanSyncQrScannerOverride,
       onRefreshInventory: () => _refreshInventory(reloadWarehouses: true),
       onShowMessage: _showSnackBar,
     );
