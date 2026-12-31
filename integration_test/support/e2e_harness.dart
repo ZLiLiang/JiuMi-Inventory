@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jiumi_inventory/app/app.dart';
 import 'package:jiumi_inventory/core/platform/platform_io.dart';
 import 'package:jiumi_inventory/core/testing/isolated_test_bootstrap.dart';
+import 'package:jiumi_inventory/core/testing/test_display_controller.dart';
 import 'package:jiumi_inventory/core/testing/test_error_collector.dart';
+import 'package:jiumi_inventory/core/testing/test_fixture_seeder.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'e2e_artifacts.dart';
@@ -43,6 +45,7 @@ Size defaultViewportForPlatform(TargetPlatform platform) {
 /// Shared E2E harness for `integration_test/` journeys:
 /// - Real on-disk SQLite isolated temp directory (never in-memory)
 /// - Automatic [TestErrorCollector] attachment with P0 zero-error/overflow gate
+/// - Runtime [ThemeMode], `textScaleFactor`, viewport, and [TestFixturePreset] switching
 /// - Real app restart against the exact same on-disk SQLite directory
 /// - Cross-platform PNG screenshot capture via [RenderRepaintBoundary.toImage]
 class E2eAppHarness {
@@ -51,22 +54,31 @@ class E2eAppHarness {
     required this.targetPlatform,
     this.viewportSize,
     this.themeMode = ThemeMode.light,
+    this.textScaleFactor,
+    this.initialPreset,
     this.explicitOutputBaseDir,
     this.platformIO = const DartPlatformIO(),
     this.disableBackgroundLanSyncHost = true,
-  });
+  }) : displayController = TestDisplayController(
+          themeMode: themeMode,
+          textScaleFactor: textScaleFactor,
+        );
 
   final String runName;
   final TargetPlatform targetPlatform;
   final Size? viewportSize;
   final ThemeMode themeMode;
+  final double? textScaleFactor;
+  final TestFixturePreset? initialPreset;
   final String? explicitOutputBaseDir;
   final PlatformIO platformIO;
   final bool disableBackgroundLanSyncHost;
 
   final TestErrorCollector errorCollector = TestErrorCollector();
+  final TestDisplayController displayController;
   final GlobalKey repaintBoundaryKey = GlobalKey();
 
+  final List<Directory> _ownedTempDirs = <Directory>[];
   Directory? _rootDir;
   E2eArtifactWriter? _artifacts;
   AppSession? _activeSession;
@@ -90,6 +102,7 @@ class E2eAppHarness {
     _rootDir = (await tester.runAsync(
       () => Directory.systemTemp.createTemp('jiumi_e2e_${platformTag}_'),
     ))!;
+    _ownedTempDirs.add(_rootDir!);
     _artifacts = (await tester.runAsync(
       () => E2eArtifactWriter.create(
         runName: runName,
@@ -99,7 +112,62 @@ class E2eAppHarness {
     ))!;
 
     errorCollector.attach(forwardToPreviousHandlers: false);
-    return _bootAndPump(tester);
+    return _bootAndPump(tester, seedPreset: initialPreset);
+  }
+
+  /// Switches runtime [ThemeMode] and/or [textScaleFactor] via
+  /// [TestDisplayController] and pumps frames so the updated layout settles.
+  Future<void> setDisplayOverrides(
+    WidgetTester tester, {
+    ThemeMode? themeMode,
+    double? textScaleFactor,
+    bool clearTextScaleFactor = false,
+  }) async {
+    displayController.update(
+      themeMode: themeMode,
+      textScaleFactor: textScaleFactor,
+      clearTextScaleFactor: clearTextScaleFactor,
+    );
+    await tester.pump();
+    await pumpFor(tester, const Duration(milliseconds: 120));
+  }
+
+  /// Updates the test surface viewport size on non-mobile hosts and settles.
+  Future<void> setViewportSize(WidgetTester tester, Size size) async {
+    if (!Platform.isAndroid && !Platform.isIOS) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      _viewportOverridden = true;
+    }
+    await tester.pump();
+    await pumpFor(tester, const Duration(milliseconds: 120));
+  }
+
+  /// Unmounts the app, closes the active SQLite database, creates a fresh
+  /// isolated on-disk SQLite directory seeded with [preset], and mounts a fresh
+  /// [JiuMiInventoryApp] while retaining the active artifact writer and error
+  /// collector.
+  Future<AppSession> resetWithPreset(
+    WidgetTester tester,
+    TestFixturePreset preset,
+  ) async {
+    final previousSession = _activeSession;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+
+    if (previousSession != null) {
+      await tester.runAsync(() => previousSession.database.close());
+      _activeSession = null;
+    }
+
+    _rootDir = (await tester.runAsync(
+      () => Directory.systemTemp.createTemp(
+        'jiumi_e2e_${platformTag}_${preset.name}_',
+      ),
+    ))!;
+    _ownedTempDirs.add(_rootDir!);
+    _restartCount += 1;
+    return _bootAndPump(tester, seedPreset: preset);
   }
 
   /// Performs a real app restart: unmounts the widget tree, closes the SQLite
@@ -137,7 +205,10 @@ class E2eAppHarness {
     return nextSession;
   }
 
-  Future<AppSession> _bootAndPump(WidgetTester tester) async {
+  Future<AppSession> _bootAndPump(
+    WidgetTester tester, {
+    TestFixturePreset? seedPreset,
+  }) async {
     final session = (await tester.runAsync(
       () => bootstrapIsolatedTestSession(
         rootDir: rootDir.path,
@@ -147,6 +218,16 @@ class E2eAppHarness {
         disableBackgroundLanSyncHost: disableBackgroundLanSyncHost,
       ),
     ))!;
+    if (seedPreset != null && seedPreset != TestFixturePreset.empty) {
+      await tester.runAsync(
+        () => TestFixtureSeeder.seedPreset(
+          db: session.database,
+          deviceId: session.deviceId,
+          preset: seedPreset,
+          clock: session.clock,
+        ),
+      );
+    }
     _activeSession = session;
 
     await tester.pumpWidget(
@@ -156,6 +237,7 @@ class E2eAppHarness {
           key: ValueKey<String>('e2e_app_${platformTag}_$_restartCount'),
           targetPlatformOverride: targetPlatform,
           themeMode: themeMode,
+          displayController: displayController,
           platformIO: platformIO,
           sessionFuture: Future<AppSession>.value(session),
         ),
@@ -243,6 +325,7 @@ class E2eAppHarness {
     WidgetTester tester, {
     bool assertZeroErrors = true,
     bool cleanupDataDir = true,
+    Map<String, Object?>? extraMetadata,
   }) async {
     E2eArtifactReport? report;
     final session = _activeSession;
@@ -257,6 +340,7 @@ class E2eAppHarness {
               'deviceId': session?.deviceId,
               'databasePath': session?.storageLayout?.databasePath,
               'restartCount': _restartCount,
+              ...?extraMetadata,
             },
           ),
         );
@@ -269,20 +353,24 @@ class E2eAppHarness {
         _activeSession = null;
       }
       errorCollector.detach();
+      displayController.dispose();
       if (_viewportOverridden) {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
         _viewportOverridden = false;
       }
-      final dir = _rootDir;
+      final dirsToClean = List<Directory>.of(_ownedTempDirs);
+      _ownedTempDirs.clear();
       _rootDir = null;
-      if (cleanupDataDir && dir != null) {
+      if (cleanupDataDir && dirsToClean.isNotEmpty) {
         await tester.runAsync(() async {
-          if (await dir.exists()) {
-            try {
-              await dir.delete(recursive: true);
-            } catch (_) {
-              // Best-effort cleanup of temp directory.
+          for (final dir in dirsToClean) {
+            if (await dir.exists()) {
+              try {
+                await dir.delete(recursive: true);
+              } catch (_) {
+                // Best-effort cleanup of temp directory.
+              }
             }
           }
         });

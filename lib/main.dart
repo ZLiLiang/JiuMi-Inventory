@@ -54,6 +54,7 @@ void main() {
       JiuMiInventoryApp(
         targetPlatformOverride: config.targetPlatformOverride,
         themeMode: config.themeModeOverride ?? ThemeMode.system,
+        displayController: TestModeRuntime.instance.displayController,
         sessionFuture: TestModeRuntime.instance.activateAndBootstrap(
           config: config,
         ),

@@ -4,18 +4,24 @@ import 'package:flutter/foundation.dart';
 import 'package:jiumi_inventory/app/app.dart';
 import 'package:jiumi_inventory/core/platform/storage_environment.dart';
 import 'package:jiumi_inventory/core/testing/isolated_test_bootstrap.dart';
+import 'package:jiumi_inventory/core/testing/test_display_controller.dart';
 import 'package:jiumi_inventory/core/testing/test_error_collector.dart';
 import 'package:jiumi_inventory/core/testing/test_mode_config.dart';
 
-/// Holds Test Mode runtime state (error collector + isolated temp directory)
-/// only when activated via compile-time [kAiTestModeEnabled].
+/// Holds Test Mode runtime state (error collector, display overrides, and
+/// isolated temp directory) only when activated via compile-time
+/// [kAiTestModeEnabled].
 class TestModeRuntime {
-  TestModeRuntime({TestErrorCollector? errorCollector})
-      : errorCollector = errorCollector ?? TestErrorCollector();
+  TestModeRuntime({
+    TestErrorCollector? errorCollector,
+    TestDisplayController? displayController,
+  })  : errorCollector = errorCollector ?? TestErrorCollector(),
+        displayController = displayController ?? TestDisplayController();
 
   static final TestModeRuntime instance = TestModeRuntime();
 
   final TestErrorCollector errorCollector;
+  final TestDisplayController displayController;
   bool _active = false;
   Directory? _ownedTempDir;
   String? _activeDataDir;
@@ -33,6 +39,12 @@ class TestModeRuntime {
     }
     errorCollector.attach(
       forwardToPreviousHandlers: forwardErrorsToPreviousHandlers,
+    );
+    displayController.update(
+      themeMode: config.themeModeOverride,
+      textScaleFactor: config.textScaleFactorOverride,
+      clearThemeMode: config.themeModeOverride == null,
+      clearTextScaleFactor: config.textScaleFactorOverride == null,
     );
     _active = true;
 
@@ -59,6 +71,7 @@ class TestModeRuntime {
 
   Future<void> dispose() async {
     errorCollector.detach();
+    displayController.reset();
     _active = false;
     final tempDir = _ownedTempDir;
     _ownedTempDir = null;

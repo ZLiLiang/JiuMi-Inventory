@@ -32,6 +32,11 @@ const String _kRawTestThemeMode = String.fromEnvironment(
   defaultValue: '',
 );
 
+const String _kRawTestTextScale = String.fromEnvironment(
+  'AI_TEST_TEXT_SCALE',
+  defaultValue: '',
+);
+
 /// Immutable configuration resolved from compile-time `--dart-define` flags
 /// when [kAiTestModeEnabled] is true.
 @immutable
@@ -41,6 +46,7 @@ class TestModeConfig {
     this.dataDir,
     this.targetPlatformOverride,
     this.themeModeOverride,
+    this.textScaleFactorOverride,
   });
 
   factory TestModeConfig.fromRaw({
@@ -48,6 +54,7 @@ class TestModeConfig {
     String rawDataDir = '',
     String rawTargetPlatform = '',
     String rawThemeMode = '',
+    String rawTextScaleFactor = '',
   }) {
     final trimmedDataDir = rawDataDir.trim();
     return TestModeConfig(
@@ -55,6 +62,7 @@ class TestModeConfig {
       dataDir: trimmedDataDir.isEmpty ? null : trimmedDataDir,
       targetPlatformOverride: parseTargetPlatform(rawTargetPlatform),
       themeModeOverride: parseThemeMode(rawThemeMode),
+      textScaleFactorOverride: parseTextScaleFactor(rawTextScaleFactor),
     );
   }
 
@@ -64,6 +72,7 @@ class TestModeConfig {
           rawDataDir: _kRawTestDataDir,
           rawTargetPlatform: _kRawTestTargetPlatform,
           rawThemeMode: _kRawTestThemeMode,
+          rawTextScaleFactor: _kRawTestTextScale,
         )
       : const TestModeConfig(enabled: false);
 
@@ -71,6 +80,7 @@ class TestModeConfig {
   final String? dataDir;
   final TargetPlatform? targetPlatformOverride;
   final ThemeMode? themeModeOverride;
+  final double? textScaleFactorOverride;
 
   static TargetPlatform? parseTargetPlatform(String raw) {
     switch (raw.trim().toLowerCase()) {
@@ -96,5 +106,15 @@ class TestModeConfig {
       default:
         return null;
     }
+  }
+
+  static double? parseTextScaleFactor(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final parsed = double.tryParse(trimmed);
+    if (parsed == null || !parsed.isFinite || parsed <= 0) {
+      return null;
+    }
+    return parsed;
   }
 }

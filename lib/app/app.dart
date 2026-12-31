@@ -7,6 +7,7 @@ import 'package:jiumi_inventory/core/bootstrap/migration_guard.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/core/platform/platform_io.dart';
+import 'package:jiumi_inventory/core/testing/test_display_controller.dart';
 import 'package:jiumi_inventory/core/theme/app_theme.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
@@ -99,12 +100,14 @@ class JiuMiInventoryApp extends StatefulWidget {
     this.targetPlatformOverride,
     this.themeMode = ThemeMode.system,
     this.platformIO = const DartPlatformIO(),
+    this.displayController,
   });
 
   final Future<AppSession> sessionFuture;
   final TargetPlatform? targetPlatformOverride;
   final ThemeMode themeMode;
   final PlatformIO platformIO;
+  final TestDisplayController? displayController;
 
   @override
   State<JiuMiInventoryApp> createState() => _JiuMiInventoryAppState();
@@ -126,13 +129,12 @@ class _JiuMiInventoryAppState extends State<JiuMiInventoryApp> {
     _updateControllerNotifier.value = controller;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final resolvedPlatform =
-        widget.targetPlatformOverride ?? defaultTargetPlatform;
-    final isMobile = resolvedPlatform == TargetPlatform.android ||
-        resolvedPlatform == TargetPlatform.iOS;
-
+  Widget _buildMaterialApp({
+    required TargetPlatform resolvedPlatform,
+    required bool isMobile,
+    required ThemeMode resolvedThemeMode,
+    double? textScaleFactorOverride,
+  }) {
     return MaterialApp(
       navigatorKey: _navigatorKey,
       locale: const Locale('zh'),
@@ -142,11 +144,11 @@ class _JiuMiInventoryAppState extends State<JiuMiInventoryApp> {
         ...GlobalMaterialLocalizations.delegates,
       ],
       onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
-      themeMode: widget.themeMode,
+      themeMode: resolvedThemeMode,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       builder: (context, child) {
-        return ValueListenableBuilder<UpdateController?>(
+        Widget host = ValueListenableBuilder<UpdateController?>(
           valueListenable: _updateControllerNotifier,
           builder: (context, controller, _) {
             return UpdateGlobalHost(
@@ -157,6 +159,15 @@ class _JiuMiInventoryAppState extends State<JiuMiInventoryApp> {
             );
           },
         );
+        if (textScaleFactorOverride != null) {
+          host = MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(textScaleFactorOverride),
+            ),
+            child: host,
+          );
+        }
+        return host;
       },
       home: _BootstrapGate(
         sessionFuture: widget.sessionFuture,
@@ -164,6 +175,35 @@ class _JiuMiInventoryAppState extends State<JiuMiInventoryApp> {
         platformIO: widget.platformIO,
         onUpdateControllerChanged: _handleUpdateControllerChanged,
       ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final resolvedPlatform =
+        widget.targetPlatformOverride ?? defaultTargetPlatform;
+    final isMobile = resolvedPlatform == TargetPlatform.android ||
+        resolvedPlatform == TargetPlatform.iOS;
+
+    final displayController = widget.displayController;
+    if (displayController == null) {
+      return _buildMaterialApp(
+        resolvedPlatform: resolvedPlatform,
+        isMobile: isMobile,
+        resolvedThemeMode: widget.themeMode,
+      );
+    }
+
+    return ListenableBuilder(
+      listenable: displayController,
+      builder: (context, _) {
+        return _buildMaterialApp(
+          resolvedPlatform: resolvedPlatform,
+          isMobile: isMobile,
+          resolvedThemeMode: displayController.themeMode ?? widget.themeMode,
+          textScaleFactorOverride: displayController.textScaleFactor,
+        );
+      },
     );
   }
 }
