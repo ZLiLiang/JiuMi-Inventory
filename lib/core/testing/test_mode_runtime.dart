@@ -57,11 +57,11 @@ class TestModeRuntime {
     errorCollector.attach(
       forwardToPreviousHandlers: forwardErrorsToPreviousHandlers,
     );
+    displayController.update(
+      themeMode: config.themeModeOverride ?? ThemeMode.system,
+      textScaleFactor: config.textScaleFactorOverride ?? 1.0,
+    );
     _active = true;
-
-    if (config.themeModeOverride != null) {
-      displayController.update(themeMode: config.themeModeOverride);
-    }
 
     final String resolvedRootDir;
     if (config.dataDir != null && config.dataDir!.isNotEmpty) {
@@ -91,6 +91,7 @@ class TestModeRuntime {
           dataDir: resolvedRootDir,
           targetPlatformOverride: config.targetPlatformOverride,
           themeModeOverride: config.themeModeOverride,
+          textScaleFactorOverride: config.textScaleFactorOverride,
           bridgePort: config.bridgePort,
         ),
       );
@@ -131,6 +132,7 @@ class TestModeRuntime {
       await server.stop();
     }
     errorCollector.detach();
+    displayController.reset();
     _active = false;
     _activeDatabase = null;
     final tempDir = _ownedTempDir;

@@ -1,3 +1,4 @@
+import 'package:jiumi_inventory/core/testing/ai_test_display_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Compile-time gate enabling Test Mode and test-only runtime hooks.
@@ -39,6 +40,11 @@ const String _kRawBridgePort = String.fromEnvironment(
   defaultValue: '',
 );
 
+const String _kRawTestTextScale = String.fromEnvironment(
+  'AI_TEST_TEXT_SCALE',
+  defaultValue: '',
+);
+
 /// Immutable configuration resolved from compile-time `--dart-define` flags
 /// when [kAiTestModeEnabled] is true.
 @immutable
@@ -48,6 +54,7 @@ class TestModeConfig {
     this.dataDir,
     this.targetPlatformOverride,
     this.themeModeOverride,
+    this.textScaleFactorOverride,
     this.bridgePort = kDefaultAiTestBridgePort,
   });
 
@@ -56,6 +63,7 @@ class TestModeConfig {
     String rawDataDir = '',
     String rawTargetPlatform = '',
     String rawThemeMode = '',
+    String rawTextScaleFactor = '',
     String rawBridgePort = '',
   }) {
     final trimmedDataDir = rawDataDir.trim();
@@ -64,6 +72,7 @@ class TestModeConfig {
       dataDir: trimmedDataDir.isEmpty ? null : trimmedDataDir,
       targetPlatformOverride: parseTargetPlatform(rawTargetPlatform),
       themeModeOverride: parseThemeMode(rawThemeMode),
+      textScaleFactorOverride: parseTextScaleFactor(rawTextScaleFactor),
       bridgePort: parseBridgePort(rawBridgePort),
     );
   }
@@ -74,6 +83,7 @@ class TestModeConfig {
           rawDataDir: _kRawTestDataDir,
           rawTargetPlatform: _kRawTestTargetPlatform,
           rawThemeMode: _kRawTestThemeMode,
+          rawTextScaleFactor: _kRawTestTextScale,
           rawBridgePort: _kRawBridgePort,
         )
       : const TestModeConfig(enabled: false);
@@ -82,6 +92,7 @@ class TestModeConfig {
   final String? dataDir;
   final TargetPlatform? targetPlatformOverride;
   final ThemeMode? themeModeOverride;
+  final double? textScaleFactorOverride;
   final int bridgePort;
 
   static TargetPlatform? parseTargetPlatform(String raw) {
@@ -114,6 +125,19 @@ class TestModeConfig {
     final parsed = int.tryParse(raw.trim());
     if (parsed == null || parsed < 0 || parsed > 65535) {
       return kDefaultAiTestBridgePort;
+    }
+    return parsed;
+  }
+
+  static double? parseTextScaleFactor(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final parsed = double.tryParse(trimmed);
+    if (parsed == null ||
+        !parsed.isFinite ||
+        parsed < AiTestDisplayController.minTextScaleFactor ||
+        parsed > AiTestDisplayController.maxTextScaleFactor) {
+      return null;
     }
     return parsed;
   }

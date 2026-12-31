@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Lightweight runtime display override controller used in Test Mode so the
-/// Loopback AI Test Bridge can dynamically switch [ThemeMode] and
-/// `textScaleFactor` without restarting the application.
+/// Lightweight runtime display override controller used in Test Mode, E2E
+/// visual matrix tests, and the Loopback AI Test Bridge to dynamically switch
+/// [ThemeMode] and `textScaleFactor` without restarting the application.
 class AiTestDisplayController extends ChangeNotifier {
   AiTestDisplayController({
     ThemeMode initialThemeMode = ThemeMode.system,
@@ -24,6 +24,14 @@ class AiTestDisplayController extends ChangeNotifier {
 
   ThemeMode get themeMode => _themeMode;
   double get textScaleFactor => _textScaleFactor;
+
+  void setThemeMode(ThemeMode mode) {
+    update(themeMode: mode);
+  }
+
+  void setTextScaleFactor(double factor) {
+    update(textScaleFactor: factor);
+  }
 
   void update({
     ThemeMode? themeMode,

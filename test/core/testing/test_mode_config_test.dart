@@ -10,6 +10,7 @@ void main() {
       expect(TestModeConfig.current.dataDir, isNull);
       expect(TestModeConfig.current.targetPlatformOverride, isNull);
       expect(TestModeConfig.current.themeModeOverride, isNull);
+      expect(TestModeConfig.current.textScaleFactorOverride, isNull);
       expect(TestModeConfig.current.bridgePort, kDefaultAiTestBridgePort);
       expect(kDefaultAiTestBridgePort, 19317);
     });
@@ -49,18 +50,37 @@ void main() {
       expect(TestModeConfig.parseBridgePort('abc'), kDefaultAiTestBridgePort);
     });
 
-    test('normalizes blank dataDir to null and parses bridgePort', () {
+    test('parses text scale factor overrides cleanly', () {
+      expect(
+        TestModeConfig.parseTextScaleFactor('1.3'),
+        closeTo(1.3, 1e-6),
+      );
+      expect(
+        TestModeConfig.parseTextScaleFactor(' 1.0 '),
+        closeTo(1.0, 1e-6),
+      );
+      expect(TestModeConfig.parseTextScaleFactor(''), isNull);
+      expect(TestModeConfig.parseTextScaleFactor('0'), isNull);
+      expect(TestModeConfig.parseTextScaleFactor('-1.2'), isNull);
+      expect(TestModeConfig.parseTextScaleFactor('5.0'), isNull);
+      expect(TestModeConfig.parseTextScaleFactor('NaN'), isNull);
+      expect(TestModeConfig.parseTextScaleFactor('abc'), isNull);
+    });
+
+    test('normalizes blank dataDir to null and parses bridgePort and textScaleFactor', () {
       final config = TestModeConfig.fromRaw(
         enabled: true,
         rawDataDir: '   ',
         rawTargetPlatform: 'windows',
         rawThemeMode: 'dark',
+        rawTextScaleFactor: '1.3',
         rawBridgePort: '19400',
       );
       expect(config.enabled, isTrue);
       expect(config.dataDir, isNull);
       expect(config.targetPlatformOverride, TargetPlatform.windows);
       expect(config.themeModeOverride, ThemeMode.dark);
+      expect(config.textScaleFactorOverride, closeTo(1.3, 1e-6));
       expect(config.bridgePort, 19400);
     });
   });

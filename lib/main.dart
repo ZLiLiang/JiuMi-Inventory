@@ -51,8 +51,12 @@ void main() {
   if (kAiTestModeEnabled) {
     final config = TestModeConfig.current;
     final runtime = TestModeRuntime.instance;
-    if (config.themeModeOverride != null) {
-      runtime.displayController.update(themeMode: config.themeModeOverride);
+    if (config.themeModeOverride != null ||
+        config.textScaleFactorOverride != null) {
+      runtime.displayController.update(
+        themeMode: config.themeModeOverride,
+        textScaleFactor: config.textScaleFactorOverride,
+      );
     }
     runApp(
       JiuMiInventoryApp(
