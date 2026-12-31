@@ -70,6 +70,7 @@ class AppSession {
     this.appBuildInfo = AppBuildInfo.current,
     this.disableAutoUpdateCheck = false,
     this.disableBackgroundLanSyncHost = false,
+    this.lanSyncQrScannerOverride,
   });
 
   final AppDatabase database;
@@ -90,6 +91,7 @@ class AppSession {
   final AppBuildInfo appBuildInfo;
   final bool disableAutoUpdateCheck;
   final bool disableBackgroundLanSyncHost;
+  final Future<String?> Function(BuildContext context)? lanSyncQrScannerOverride;
 }
 
 class JiuMiInventoryApp extends StatefulWidget {
@@ -506,6 +508,7 @@ class _BootstrapGateState extends State<_BootstrapGate>
             appBuildInfo: session.appBuildInfo,
             schemaVersion: _activeDatabase!.schemaVersion,
             lanSyncService: lanSyncService,
+            lanSyncQrScannerOverride: session.lanSyncQrScannerOverride,
             exportService: exportService,
             backupRestoreService: backupRestoreService,
             updateController: updateController,
@@ -519,6 +522,7 @@ class _BootstrapGateState extends State<_BootstrapGate>
           appBuildInfo: session.appBuildInfo,
           schemaVersion: _activeDatabase!.schemaVersion,
           lanSyncService: lanSyncService,
+          lanSyncQrScannerOverride: session.lanSyncQrScannerOverride,
           exportService: exportService,
           backupRestoreService: backupRestoreService,
           updateController: updateController,

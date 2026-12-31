@@ -6,6 +6,7 @@ import 'package:jiumi_inventory/app/app.dart';
 import 'package:jiumi_inventory/core/platform/platform_io.dart';
 import 'package:jiumi_inventory/core/testing/isolated_test_bootstrap.dart';
 import 'package:jiumi_inventory/core/testing/test_error_collector.dart';
+import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'e2e_artifacts.dart';
@@ -53,7 +54,9 @@ class E2eAppHarness {
     this.themeMode = ThemeMode.light,
     this.explicitOutputBaseDir,
     this.platformIO = const DartPlatformIO(),
+    this.platformIOBuilder,
     this.disableBackgroundLanSyncHost = true,
+    this.lanSyncQrScannerOverride,
   });
 
   final String runName;
@@ -62,21 +65,27 @@ class E2eAppHarness {
   final ThemeMode themeMode;
   final String? explicitOutputBaseDir;
   final PlatformIO platformIO;
+  final PlatformIO Function(Directory rootDir)? platformIOBuilder;
   final bool disableBackgroundLanSyncHost;
+  final Future<String?> Function(BuildContext context)? lanSyncQrScannerOverride;
 
   final TestErrorCollector errorCollector = TestErrorCollector();
   final GlobalKey repaintBoundaryKey = GlobalKey();
 
   Directory? _rootDir;
+  PlatformIO? _resolvedPlatformIO;
   E2eArtifactWriter? _artifacts;
   AppSession? _activeSession;
+  AppDatabase? _latestDatabase;
   bool _viewportOverridden = false;
   int _restartCount = 0;
 
   String get platformTag => platformTagForTarget(targetPlatform);
   Directory get rootDir => _rootDir!;
+  PlatformIO get activePlatformIO => _resolvedPlatformIO ?? platformIO;
   E2eArtifactWriter get artifacts => _artifacts!;
   AppSession get activeSession => _activeSession!;
+  AppDatabase get activeDatabase => _latestDatabase ?? _activeSession!.database;
   int get restartCount => _restartCount;
 
   Future<AppSession> launch(WidgetTester tester) async {
@@ -90,6 +99,8 @@ class E2eAppHarness {
     _rootDir = (await tester.runAsync(
       () => Directory.systemTemp.createTemp('jiumi_e2e_${platformTag}_'),
     ))!;
+    _resolvedPlatformIO =
+        platformIOBuilder != null ? platformIOBuilder!(_rootDir!) : platformIO;
     _artifacts = (await tester.runAsync(
       () => E2eArtifactWriter.create(
         runName: runName,
@@ -107,16 +118,18 @@ class E2eAppHarness {
   /// the exact same on-disk [rootDir], and mounts a fresh [JiuMiInventoryApp].
   Future<AppSession> restart(WidgetTester tester) async {
     final previousSession = _activeSession;
+    final previousDb = _latestDatabase ?? previousSession?.database;
     final previousDeviceId = previousSession?.deviceId;
     final previousDbPath = previousSession?.storageLayout?.databasePath;
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
 
-    if (previousSession != null) {
-      await tester.runAsync(() => previousSession.database.close());
-      _activeSession = null;
+    if (previousDb != null) {
+      await tester.runAsync(() => previousDb.close());
     }
+    _latestDatabase = null;
+    _activeSession = null;
 
     _restartCount += 1;
     final nextSession = await _bootAndPump(tester);
@@ -138,16 +151,28 @@ class E2eAppHarness {
   }
 
   Future<AppSession> _bootAndPump(WidgetTester tester) async {
+    String? resolvedDeviceId;
     final session = (await tester.runAsync(
       () => bootstrapIsolatedTestSession(
         rootDir: rootDir.path,
         targetOs: targetOsForPlatform(targetPlatform),
-        platformIO: platformIO,
+        platformIO: activePlatformIO,
         disableAutoUpdateCheck: true,
         disableBackgroundLanSyncHost: disableBackgroundLanSyncHost,
+        lanSyncQrScannerOverride: lanSyncQrScannerOverride,
+        databaseOpener: (file) async {
+          final db = AppDatabase.forFile(
+            file,
+            deviceId: resolvedDeviceId ?? _activeSession?.deviceId ?? 'test',
+          );
+          _latestDatabase = db;
+          return db;
+        },
       ),
     ))!;
+    resolvedDeviceId = session.deviceId;
     _activeSession = session;
+    _latestDatabase = session.database;
 
     await tester.pumpWidget(
       RepaintBoundary(
@@ -156,7 +181,7 @@ class E2eAppHarness {
           key: ValueKey<String>('e2e_app_${platformTag}_$_restartCount'),
           targetPlatformOverride: targetPlatform,
           themeMode: themeMode,
-          platformIO: platformIO,
+          platformIO: activePlatformIO,
           sessionFuture: Future<AppSession>.value(session),
         ),
       ),
@@ -264,9 +289,11 @@ class E2eAppHarness {
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
-      if (session != null) {
-        await tester.runAsync(() => session.database.close());
-        _activeSession = null;
+      final dbToClose = _latestDatabase ?? session?.database;
+      _latestDatabase = null;
+      _activeSession = null;
+      if (dbToClose != null) {
+        await tester.runAsync(() => dbToClose.close());
       }
       errorCollector.detach();
       if (_viewportOverridden) {
