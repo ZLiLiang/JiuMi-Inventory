@@ -79,20 +79,69 @@ class E2eArtifactWriter {
     return trimmed.isEmpty ? 'step' : trimmed;
   }
 
+  /// Builds ordered candidate base directories for E2E artifacts.
+  ///
+  /// On iOS (Simulator & device), `Directory.current` points to read-only `/`,
+  /// so the app sandbox container's `Documents/ai_e2e_artifacts` directory is
+  /// preferred (extractable on macOS CI via
+  /// `xcrun simctl get_app_container <UDID> com.jiumi.inventory data`), with
+  /// `systemTemp/jiumi_ai_e2e_artifacts` as fallback.
+  static List<String> buildOutputBaseDirCandidates({
+    String? explicitBaseDir,
+    String? dartDefineBaseDir,
+    String? envBaseDir,
+    String? currentDirPath,
+    String? homeDirPath,
+    String? systemTempPath,
+    bool isIosHost = false,
+  }) {
+    final candidates = <String>[];
+    void addNonEmpty(String? raw) {
+      if (raw == null) return;
+      final trimmed = raw.trim();
+      if (trimmed.isNotEmpty && !candidates.contains(trimmed)) {
+        candidates.add(trimmed);
+      }
+    }
+
+    addNonEmpty(explicitBaseDir);
+    addNonEmpty(dartDefineBaseDir);
+    addNonEmpty(envBaseDir);
+
+    if (isIosHost) {
+      final trimmedHome = homeDirPath?.trim() ?? '';
+      if (trimmedHome.isNotEmpty) {
+        addNonEmpty(p.join(trimmedHome, 'Documents', 'ai_e2e_artifacts'));
+      }
+    } else {
+      final trimmedCwd = currentDirPath?.trim() ?? '';
+      if (trimmedCwd.isNotEmpty) {
+        addNonEmpty(p.join(trimmedCwd, 'build', 'ai_e2e_artifacts'));
+      }
+    }
+
+    final trimmedTemp = systemTempPath?.trim() ?? '';
+    if (trimmedTemp.isNotEmpty) {
+      addNonEmpty(p.join(trimmedTemp, 'jiumi_ai_e2e_artifacts'));
+    }
+
+    return candidates;
+  }
+
   static Future<Directory> resolveOutputDir({
     required String runName,
     required String platformTag,
     String? explicitBaseDir,
   }) async {
-    final envBaseDir = Platform.environment['AI_E2E_OUTPUT_DIR'] ?? '';
-    final candidates = <String>[
-      if (explicitBaseDir != null && explicitBaseDir.trim().isNotEmpty)
-        explicitBaseDir.trim(),
-      if (_kRawOutputDirDefine.trim().isNotEmpty) _kRawOutputDirDefine.trim(),
-      if (envBaseDir.trim().isNotEmpty) envBaseDir.trim(),
-      p.join(Directory.current.path, 'build', 'ai_e2e_artifacts'),
-      p.join(Directory.systemTemp.path, 'jiumi_ai_e2e_artifacts'),
-    ];
+    final candidates = buildOutputBaseDirCandidates(
+      explicitBaseDir: explicitBaseDir,
+      dartDefineBaseDir: _kRawOutputDirDefine,
+      envBaseDir: Platform.environment['AI_E2E_OUTPUT_DIR'],
+      currentDirPath: Directory.current.path,
+      homeDirPath: Platform.environment['HOME'],
+      systemTempPath: Directory.systemTemp.path,
+      isIosHost: Platform.isIOS,
+    );
 
     final runSlug = sanitizeSlug(runName);
     final platformSlug = sanitizeSlug(platformTag);
@@ -206,6 +255,13 @@ class E2eArtifactWriter {
     }
     final txtPath = p.join(outputDir.path, 'error_summary.txt');
     await File(txtPath).writeAsString(textBuffer.toString(), flush: true);
+
+    debugPrint(
+      '[AI_E2E_ARTIFACTS] run=$runName/$platformTag '
+      'dir=${outputDir.path} '
+      'screenshots=${_screenshots.length} '
+      'p0Passed=${!collector.hasErrors}',
+    );
 
     return E2eArtifactReport(
       outputDir: outputDir.path,

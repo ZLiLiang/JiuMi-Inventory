@@ -86,5 +86,112 @@ void main() {
         );
       },
     );
+
+    test(
+      'buildOutputBaseDirCandidates prefers app container Documents dir on iOS and skips cwd/build',
+      () {
+        final candidates = E2eArtifactWriter.buildOutputBaseDirCandidates(
+          currentDirPath: '/',
+          homeDirPath: '/var/mobile/Containers/Data/Application/TEST-UUID',
+          systemTempPath:
+              '/var/mobile/Containers/Data/Application/TEST-UUID/tmp',
+          isIosHost: true,
+        );
+
+        expect(
+          candidates,
+          equals(<String>[
+            '/var/mobile/Containers/Data/Application/TEST-UUID/Documents/ai_e2e_artifacts',
+            '/var/mobile/Containers/Data/Application/TEST-UUID/tmp/jiumi_ai_e2e_artifacts',
+          ]),
+        );
+      },
+    );
+
+    test(
+      'buildOutputBaseDirCandidates prefers cwd/build on non-iOS hosts and respects explicit/define/env precedence',
+      () {
+        final defaultDesktop = E2eArtifactWriter.buildOutputBaseDirCandidates(
+          currentDirPath: '/repo',
+          homeDirPath: '/home/dev',
+          systemTempPath: '/tmp',
+          isIosHost: false,
+        );
+        expect(
+          defaultDesktop,
+          equals(<String>[
+            '/repo/build/ai_e2e_artifacts',
+            '/tmp/jiumi_ai_e2e_artifacts',
+          ]),
+        );
+
+        final withOverrides = E2eArtifactWriter.buildOutputBaseDirCandidates(
+          explicitBaseDir: ' /explicit/out ',
+          dartDefineBaseDir: '/define/out',
+          envBaseDir: '/env/out',
+          currentDirPath: '/',
+          homeDirPath: '/container',
+          systemTempPath: '/container/tmp',
+          isIosHost: true,
+        );
+        expect(
+          withOverrides.take(3).toList(),
+          equals(<String>['/explicit/out', '/define/out', '/env/out']),
+        );
+      },
+    );
+
+    testWidgets(
+      'writes iOS artifacts under <base>/<run>/ios with ios filename prefix',
+      (tester) async {
+        final tempDir = (await tester.runAsync(
+          () => Directory.systemTemp.createTemp('jiumi_e2e_ios_artifacts_'),
+        ))!;
+        addTearDown(() async {
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+
+        final boundaryKey = GlobalKey();
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: RepaintBoundary(
+              key: boundaryKey,
+              child: const ColoredBox(
+                color: Color(0xFF009688),
+                child: SizedBox(width: 120, height: 200),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final writer = (await tester.runAsync(
+          () => E2eArtifactWriter.create(
+            runName: 'journey_2_ui_matrix',
+            platformTag: 'ios',
+            explicitBaseDir: tempDir.path,
+          ),
+        ))!;
+
+        final shot = (await tester.runAsync(
+          () => writer.captureRepaintBoundaryPng(
+            boundaryKey: boundaryKey,
+            stepName: 'empty_390x844_scale1_0_light_main',
+          ),
+        ))!;
+
+        expect(
+          writer.outputDir.path,
+          endsWith('/journey_2_ui_matrix/ios'),
+        );
+        expect(
+          shot.fileName,
+          '01_ios_empty_390x844_scale1_0_light_main.png',
+        );
+      },
+    );
   });
 }
