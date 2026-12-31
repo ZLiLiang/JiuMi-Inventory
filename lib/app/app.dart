@@ -7,6 +7,7 @@ import 'package:jiumi_inventory/core/bootstrap/migration_guard.dart';
 import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/core/platform/platform_io.dart';
+import 'package:jiumi_inventory/core/testing/ai_test_display_controller.dart';
 import 'package:jiumi_inventory/core/theme/app_theme.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
 import 'package:jiumi_inventory/domain/lan_sync/lan_sync_models.dart';
@@ -101,21 +102,33 @@ class JiuMiInventoryApp extends StatefulWidget {
     this.targetPlatformOverride,
     this.themeMode = ThemeMode.system,
     this.platformIO = const DartPlatformIO(),
+    this.screenshotBoundaryKey,
+    this.displayController,
+    this.navigatorKey,
+    this.onActiveDatabaseChanged,
   });
 
   final Future<AppSession> sessionFuture;
   final TargetPlatform? targetPlatformOverride;
   final ThemeMode themeMode;
   final PlatformIO platformIO;
+  final GlobalKey? screenshotBoundaryKey;
+  final AiTestDisplayController? displayController;
+  final GlobalKey<NavigatorState>? navigatorKey;
+  final ValueChanged<AppDatabase>? onActiveDatabaseChanged;
 
   @override
   State<JiuMiInventoryApp> createState() => _JiuMiInventoryAppState();
 }
 
 class _JiuMiInventoryAppState extends State<JiuMiInventoryApp> {
-  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final GlobalKey<NavigatorState> _ownedNavigatorKey =
+      GlobalKey<NavigatorState>();
   final ValueNotifier<UpdateController?> _updateControllerNotifier =
       ValueNotifier<UpdateController?>(null);
+
+  GlobalKey<NavigatorState> get _navigatorKey =>
+      widget.navigatorKey ?? _ownedNavigatorKey;
 
   @override
   void dispose() {
@@ -128,13 +141,12 @@ class _JiuMiInventoryAppState extends State<JiuMiInventoryApp> {
     _updateControllerNotifier.value = controller;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final resolvedPlatform =
-        widget.targetPlatformOverride ?? defaultTargetPlatform;
-    final isMobile = resolvedPlatform == TargetPlatform.android ||
-        resolvedPlatform == TargetPlatform.iOS;
-
+  Widget _buildMaterialApp({
+    required TargetPlatform resolvedPlatform,
+    required bool isMobile,
+    required ThemeMode resolvedThemeMode,
+    double? textScaleFactorOverride,
+  }) {
     return MaterialApp(
       navigatorKey: _navigatorKey,
       locale: const Locale('zh'),
@@ -144,11 +156,11 @@ class _JiuMiInventoryAppState extends State<JiuMiInventoryApp> {
         ...GlobalMaterialLocalizations.delegates,
       ],
       onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
-      themeMode: widget.themeMode,
+      themeMode: resolvedThemeMode,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       builder: (context, child) {
-        return ValueListenableBuilder<UpdateController?>(
+        final content = ValueListenableBuilder<UpdateController?>(
           valueListenable: _updateControllerNotifier,
           builder: (context, controller, _) {
             return UpdateGlobalHost(
@@ -159,14 +171,58 @@ class _JiuMiInventoryAppState extends State<JiuMiInventoryApp> {
             );
           },
         );
+        if (textScaleFactorOverride == null) {
+          return content;
+        }
+        final mediaQuery = MediaQuery.of(context);
+        return MediaQuery(
+          data: mediaQuery.copyWith(
+            textScaler: TextScaler.linear(textScaleFactorOverride),
+          ),
+          child: content,
+        );
       },
       home: _BootstrapGate(
         sessionFuture: widget.sessionFuture,
         targetPlatform: resolvedPlatform,
         platformIO: widget.platformIO,
         onUpdateControllerChanged: _handleUpdateControllerChanged,
+        onActiveDatabaseChanged: widget.onActiveDatabaseChanged,
       ),
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final resolvedPlatform =
+        widget.targetPlatformOverride ?? defaultTargetPlatform;
+    final isMobile = resolvedPlatform == TargetPlatform.android ||
+        resolvedPlatform == TargetPlatform.iOS;
+    final displayController = widget.displayController;
+
+    Widget app = displayController == null
+        ? _buildMaterialApp(
+            resolvedPlatform: resolvedPlatform,
+            isMobile: isMobile,
+            resolvedThemeMode: widget.themeMode,
+          )
+        : ListenableBuilder(
+            listenable: displayController,
+            builder: (context, _) => _buildMaterialApp(
+              resolvedPlatform: resolvedPlatform,
+              isMobile: isMobile,
+              resolvedThemeMode: displayController.themeMode,
+              textScaleFactorOverride: displayController.textScaleFactor,
+            ),
+          );
+
+    if (widget.screenshotBoundaryKey != null) {
+      app = RepaintBoundary(
+        key: widget.screenshotBoundaryKey,
+        child: app,
+      );
+    }
+    return app;
   }
 }
 
@@ -176,12 +232,14 @@ class _BootstrapGate extends StatefulWidget {
     required this.targetPlatform,
     required this.platformIO,
     required this.onUpdateControllerChanged,
+    this.onActiveDatabaseChanged,
   });
 
   final Future<AppSession> sessionFuture;
   final TargetPlatform targetPlatform;
   final PlatformIO platformIO;
   final ValueChanged<UpdateController?> onUpdateControllerChanged;
+  final ValueChanged<AppDatabase>? onActiveDatabaseChanged;
 
   @override
   State<_BootstrapGate> createState() => _BootstrapGateState();
@@ -244,6 +302,7 @@ class _BootstrapGateState extends State<_BootstrapGate>
     if (identical(_boundSession, session)) return;
     _boundSession = session;
     _activeDatabase = session.database;
+    widget.onActiveDatabaseChanged?.call(session.database);
 
     if (session.backupRestoreService == null && session.storageLayout != null) {
       _ownedBackupRestoreService = BackupRestoreService(
@@ -436,6 +495,7 @@ class _BootstrapGateState extends State<_BootstrapGate>
     final l10n = _lastL10n;
     if (session == null || l10n == null) return;
     _activeDatabase = newDb;
+    widget.onActiveDatabaseChanged?.call(newDb);
     _rebuildDbBoundServices(session, l10n);
     if (mounted) {
       setState(() {
