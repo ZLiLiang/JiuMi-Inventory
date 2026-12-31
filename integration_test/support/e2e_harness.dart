@@ -1,0 +1,297 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jiumi_inventory/app/app.dart';
+import 'package:jiumi_inventory/core/platform/platform_io.dart';
+import 'package:jiumi_inventory/core/testing/isolated_test_bootstrap.dart';
+import 'package:jiumi_inventory/core/testing/test_error_collector.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'e2e_artifacts.dart';
+
+String platformTagForTarget(TargetPlatform platform) {
+  switch (platform) {
+    case TargetPlatform.windows:
+      return 'windows';
+    case TargetPlatform.android:
+      return 'android';
+    case TargetPlatform.iOS:
+      return 'ios';
+    case TargetPlatform.linux:
+      return 'linux';
+    case TargetPlatform.macOS:
+      return 'macos';
+    case TargetPlatform.fuchsia:
+      return 'fuchsia';
+  }
+}
+
+Size defaultViewportForPlatform(TargetPlatform platform) {
+  switch (platform) {
+    case TargetPlatform.android:
+    case TargetPlatform.iOS:
+      return const Size(412, 915);
+    case TargetPlatform.windows:
+    case TargetPlatform.linux:
+    case TargetPlatform.macOS:
+    case TargetPlatform.fuchsia:
+      return const Size(1280, 800);
+  }
+}
+
+/// Shared E2E harness for `integration_test/` journeys:
+/// - Real on-disk SQLite isolated temp directory (never in-memory)
+/// - Automatic [TestErrorCollector] attachment with P0 zero-error/overflow gate
+/// - Real app restart against the exact same on-disk SQLite directory
+/// - Cross-platform PNG screenshot capture via [RenderRepaintBoundary.toImage]
+class E2eAppHarness {
+  E2eAppHarness({
+    required this.runName,
+    required this.targetPlatform,
+    this.viewportSize,
+    this.themeMode = ThemeMode.light,
+    this.explicitOutputBaseDir,
+    this.platformIO = const DartPlatformIO(),
+    this.disableBackgroundLanSyncHost = true,
+  });
+
+  final String runName;
+  final TargetPlatform targetPlatform;
+  final Size? viewportSize;
+  final ThemeMode themeMode;
+  final String? explicitOutputBaseDir;
+  final PlatformIO platformIO;
+  final bool disableBackgroundLanSyncHost;
+
+  final TestErrorCollector errorCollector = TestErrorCollector();
+  final GlobalKey repaintBoundaryKey = GlobalKey();
+
+  Directory? _rootDir;
+  E2eArtifactWriter? _artifacts;
+  AppSession? _activeSession;
+  bool _viewportOverridden = false;
+  int _restartCount = 0;
+
+  String get platformTag => platformTagForTarget(targetPlatform);
+  Directory get rootDir => _rootDir!;
+  E2eArtifactWriter get artifacts => _artifacts!;
+  AppSession get activeSession => _activeSession!;
+  int get restartCount => _restartCount;
+
+  Future<AppSession> launch(WidgetTester tester) async {
+    if (!Platform.isAndroid && !Platform.isIOS) {
+      final size = viewportSize ?? defaultViewportForPlatform(targetPlatform);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      _viewportOverridden = true;
+    }
+
+    _rootDir = (await tester.runAsync(
+      () => Directory.systemTemp.createTemp('jiumi_e2e_${platformTag}_'),
+    ))!;
+    _artifacts = (await tester.runAsync(
+      () => E2eArtifactWriter.create(
+        runName: runName,
+        platformTag: platformTag,
+        explicitBaseDir: explicitOutputBaseDir,
+      ),
+    ))!;
+
+    errorCollector.attach(forwardToPreviousHandlers: false);
+    return _bootAndPump(tester);
+  }
+
+  /// Performs a real app restart: unmounts the widget tree, closes the SQLite
+  /// database connection, re-runs [StorageBootstrap] + [MigrationGuard] against
+  /// the exact same on-disk [rootDir], and mounts a fresh [JiuMiInventoryApp].
+  Future<AppSession> restart(WidgetTester tester) async {
+    final previousSession = _activeSession;
+    final previousDeviceId = previousSession?.deviceId;
+    final previousDbPath = previousSession?.storageLayout?.databasePath;
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+
+    if (previousSession != null) {
+      await tester.runAsync(() => previousSession.database.close());
+      _activeSession = null;
+    }
+
+    _restartCount += 1;
+    final nextSession = await _bootAndPump(tester);
+
+    if (previousDeviceId != null && nextSession.deviceId != previousDeviceId) {
+      throw StateError(
+        'Device ID changed across restart: '
+        'expected $previousDeviceId, got ${nextSession.deviceId}',
+      );
+    }
+    if (previousDbPath != null &&
+        nextSession.storageLayout?.databasePath != previousDbPath) {
+      throw StateError(
+        'Database path changed across restart: '
+        'expected $previousDbPath, got ${nextSession.storageLayout?.databasePath}',
+      );
+    }
+    return nextSession;
+  }
+
+  Future<AppSession> _bootAndPump(WidgetTester tester) async {
+    final session = (await tester.runAsync(
+      () => bootstrapIsolatedTestSession(
+        rootDir: rootDir.path,
+        targetOs: targetOsForPlatform(targetPlatform),
+        platformIO: platformIO,
+        disableAutoUpdateCheck: true,
+        disableBackgroundLanSyncHost: disableBackgroundLanSyncHost,
+      ),
+    ))!;
+    _activeSession = session;
+
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: repaintBoundaryKey,
+        child: JiuMiInventoryApp(
+          key: ValueKey<String>('e2e_app_${platformTag}_$_restartCount'),
+          targetPlatformOverride: targetPlatform,
+          themeMode: themeMode,
+          platformIO: platformIO,
+          sessionFuture: Future<AppSession>.value(session),
+        ),
+      ),
+    );
+    await waitForFinder(
+      tester,
+      find.text('仓库 A'),
+      reason: 'Timed out waiting for initial warehouse "仓库 A" to load.',
+    );
+    await pumpFor(tester, const Duration(milliseconds: 120));
+    return session;
+  }
+
+  Future<CapturedScreenshot> captureScreenshot(
+    WidgetTester tester,
+    String stepName, {
+    double pixelRatio = 1.0,
+  }) async {
+    await tester.pump();
+    final shot = (await tester.runAsync(
+      () => artifacts.captureRepaintBoundaryPng(
+        boundaryKey: repaintBoundaryKey,
+        stepName: stepName,
+        pixelRatio: pixelRatio,
+      ),
+    ))!;
+    return shot;
+  }
+
+  Future<void> pumpFor(WidgetTester tester, Duration duration) async {
+    await tester.runAsync(() => Future<void>.delayed(duration));
+    await tester.pump();
+  }
+
+  Future<void> waitUntil(
+    WidgetTester tester,
+    bool Function() predicate, {
+    Duration timeout = const Duration(seconds: 10),
+    String? reason,
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (!predicate()) {
+      if (DateTime.now().isAfter(deadline)) {
+        throw TimeoutException(
+          reason ?? 'Condition not satisfied within ${timeout.inMilliseconds}ms.',
+        );
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
+  }
+
+  Future<void> waitForFinder(
+    WidgetTester tester,
+    Finder finder, {
+    Duration timeout = const Duration(seconds: 10),
+    String? reason,
+  }) {
+    return waitUntil(
+      tester,
+      () => finder.evaluate().isNotEmpty,
+      timeout: timeout,
+      reason: reason ?? 'Finder $finder did not match within $timeout.',
+    );
+  }
+
+  Future<void> waitUntilGone(
+    WidgetTester tester,
+    Finder finder, {
+    Duration timeout = const Duration(seconds: 10),
+    String? reason,
+  }) {
+    return waitUntil(
+      tester,
+      () => finder.evaluate().isEmpty,
+      timeout: timeout,
+      reason: reason ?? 'Finder $finder remained present after $timeout.',
+    );
+  }
+
+  Future<E2eArtifactReport?> finalize(
+    WidgetTester tester, {
+    bool assertZeroErrors = true,
+    bool cleanupDataDir = true,
+  }) async {
+    E2eArtifactReport? report;
+    final session = _activeSession;
+    try {
+      if (_artifacts != null) {
+        report = await tester.runAsync(
+          () => _artifacts!.writeErrorSummary(
+            errorCollector,
+            metadata: <String, Object?>{
+              'targetPlatform': platformTag,
+              'storageMode': session?.storageMode.name,
+              'deviceId': session?.deviceId,
+              'databasePath': session?.storageLayout?.databasePath,
+              'restartCount': _restartCount,
+            },
+          ),
+        );
+      }
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      if (session != null) {
+        await tester.runAsync(() => session.database.close());
+        _activeSession = null;
+      }
+      errorCollector.detach();
+      if (_viewportOverridden) {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        _viewportOverridden = false;
+      }
+      final dir = _rootDir;
+      _rootDir = null;
+      if (cleanupDataDir && dir != null) {
+        await tester.runAsync(() async {
+          if (await dir.exists()) {
+            try {
+              await dir.delete(recursive: true);
+            } catch (_) {
+              // Best-effort cleanup of temp directory.
+            }
+          }
+        });
+      }
+    }
+
+    if (assertZeroErrors) {
+      errorCollector.assertNoP0Errors(context: '$runName/$platformTag');
+    }
+    return report;
+  }
+}

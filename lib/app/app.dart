@@ -68,6 +68,8 @@ class AppSession {
     this.updatePlatformInstaller,
     this.databaseOpener,
     this.appBuildInfo = AppBuildInfo.current,
+    this.disableAutoUpdateCheck = false,
+    this.disableBackgroundLanSyncHost = false,
   });
 
   final AppDatabase database;
@@ -86,6 +88,8 @@ class AppSession {
   final UpdatePlatformInstaller? updatePlatformInstaller;
   final Future<AppDatabase> Function(File dbFile)? databaseOpener;
   final AppBuildInfo appBuildInfo;
+  final bool disableAutoUpdateCheck;
+  final bool disableBackgroundLanSyncHost;
 }
 
 class JiuMiInventoryApp extends StatefulWidget {
@@ -210,7 +214,9 @@ class _BootstrapGateState extends State<_BootstrapGate>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && !_isMobile) {
+    if (state == AppLifecycleState.resumed &&
+        !_isMobile &&
+        !(_boundSession?.disableBackgroundLanSyncHost ?? false)) {
       final service = _boundSession?.lanSyncService ?? _ownedLanSyncService;
       if (service != null) {
         unawaited(_ensureBackgroundHostRunning(service));
@@ -298,7 +304,9 @@ class _BootstrapGateState extends State<_BootstrapGate>
     }
 
     _ownedUpdateController?.dispose();
-    if (session.updateController == null && session.storageLayout != null) {
+    if (!session.disableAutoUpdateCheck &&
+        session.updateController == null &&
+        session.storageLayout != null) {
       _ownedUpdateController = UpdateController(
         releaseSource: GitHubReleaseSource(),
         prefsStore: UpdatePrefsStore(
@@ -336,7 +344,7 @@ class _BootstrapGateState extends State<_BootstrapGate>
     }
     final resolvedUpdateController =
         session.updateController ?? _ownedUpdateController;
-    if (resolvedUpdateController != null) {
+    if (!session.disableAutoUpdateCheck && resolvedUpdateController != null) {
       unawaited(
         resolvedUpdateController.initializeAndAutoCheck().catchError((_) {}),
       );
@@ -397,7 +405,9 @@ class _BootstrapGateState extends State<_BootstrapGate>
       clock: session.clock,
       onDataMutated: onInventoryMutated,
     );
-    if (!_isMobile && resolvedLanSyncService != null) {
+    if (!_isMobile &&
+        !session.disableBackgroundLanSyncHost &&
+        resolvedLanSyncService != null) {
       unawaited(_ensureBackgroundHostRunning(resolvedLanSyncService));
     }
     if (session.exportService == null) {
