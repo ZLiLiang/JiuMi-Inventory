@@ -1,6 +1,6 @@
 ---
 name: ai-e2e-test
-description: Runs JiuMi-Inventory end-to-end functional regression (Journey 1-3), targeted exploratory testing via the Loopback AI Test Bridge (127.0.0.1:19317), and unified 3-platform (Windows, Android, iOS CI) UI visual review. Use when asked to run E2E tests, verify a branch/PR visually, inspect iOS CI screenshots, or produce a pre-release QA report.
+description: Runs JiuMi-Inventory end-to-end functional regression (Journey 1-3), targeted exploratory testing via the Loopback AI Test Bridge (127.0.0.1:19317), and unified 3-platform (Windows, Android, iOS CI) UI visual review. Use whenever the user asks to test or verify the app ("测试一下", "测一下软件", "跑测试", "验收"), run E2E tests, verify a branch/PR visually, inspect iOS CI screenshots, or produce a pre-release QA report.
 ---
 
 # JiuMi-Inventory AI E2E & Visual Review
@@ -16,6 +16,18 @@ Treat every test session as strictly read-only against repository source code:
 ## Workflow
 
 Execute the steps in order. Do not advance past a step until its completion criterion is met.
+
+### 0. Interactive Mode Selection (When Unspecified)
+
+If the user asks to test the app without explicitly specifying a mode or scope, **proactively ask them to choose one of the modes below** (prefer an interactive multiple-choice modal such as `ask_question` when available, otherwise a concise numbered list) and wait for their selection before running commands:
+
+1. **日常快速回归（推荐）** — 运行 Journey 1–3 确定性 E2E（Windows + Android），过零异常/零 Overflow 门禁，重点视觉审查 `extremeStress` 极端态、暗色模式与本次改动相关页面截图（约 2–3 分钟，~20k–40k tokens）。
+2. **发版前完整三端大验收** — 本地跑 Windows + Android Journey 1–3，触发或拉取 GitHub Actions `ios-simulator-e2e.yml` 的 iOS 模拟器 Artifact，统一审查三端全部 ~87 张截图并输出完整 Markdown 报告（本地约 6–10 分钟 + iOS CI 8–15 分钟，~180k–300k tokens）。
+3. **高风险页面定向探索测试（Loopback Bridge）** — 以 `AI_TEST_BRIDGE=true` 启动 Windows 或 Android 应用并接入 `127.0.0.1:19317`，请用户指定 1–2 个目标页面做 10–15 步边界探索（空值、超长字符、大数字、快速连点、暗色 + 1.3x 字体），核对 `/errors` 与 `/db/summary` 后出报告（约 2–4 分钟，~60k–130k tokens）。
+4. **仅审查最新 iOS CI 截图** — 拉取最新一次 `ios-simulator-e2e.yml` Artifact，核对 `error_summary.json` 并按 UI Checklist 审查 iOS 截图（约 1–2 分钟，~30k–60k tokens）。
+5. **仅跑单元测试与静态检查** — 仅运行 `flutter analyze` 与 `flutter test`（约 30 秒，0 视觉审图 Token）。
+
+*Skip Step 0 only when the user already explicitly specified both the target mode and scope.*
 
 ### 1. Prepare Targets & Artifacts
 
