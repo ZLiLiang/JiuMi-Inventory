@@ -23,6 +23,10 @@ Default five canonical triage labels (`needs-triage`, `needs-info`, `ready-for-a
 
 Single-context layout (`GLOSSARY.md` and `docs/adr/` at repo root). See `docs/agents/domain.md`.
 
+### Testing & QA
+
+When the user asks to test or verify the app (for example, "测试一下", "测一下软件", "跑测试", "验收", or "test the app") without specifying a test mode or scope, **do not guess or jump straight into `flutter test`**. Proactively offer the interactive testing mode menu defined in `.agents/skills/ai-e2e-test/SKILL.md` (Quick E2E Regression, Full 3-Platform Release QA, Targeted Exploratory Testing via Loopback Bridge, iOS CI Visual Review Only, or Unit/Widget Tests Only) and wait for their choice.
+
 ## Development Environment & Toolchain
 
 - See [README.md](README.md#development-environment--toolchain) for the verified local toolchain and exact versions (`Flutter 3.50.3` / `Dart 3.14.3`, `Visual Studio 2022 17.14.25` with C++ desktop workload, `Temurin JDK 17.0.21.1+2`, CLI-only `Android SDK 36.0.0`, `Inno Setup 7.1.1`).
