@@ -22,6 +22,7 @@ Future<LanSyncSummary?> openLanSyncPage({
   required bool enableQrScanner,
   bool? defaultToHostTab,
   bool? stopHostOnDispose,
+  Future<String?> Function(BuildContext context)? scanQrOverride,
   required Future<void> Function() onRefreshInventory,
   required ValueChanged<String> onShowMessage,
 }) async {
@@ -39,6 +40,7 @@ Future<LanSyncSummary?> openLanSyncPage({
         enableQrScanner: enableQrScanner,
         defaultToHostTab: defaultToHostTab,
         stopHostOnDispose: stopHostOnDispose,
+        scanQrOverride: scanQrOverride,
         onSyncCompleted: (summary) {
           liveSummary = summary;
         },

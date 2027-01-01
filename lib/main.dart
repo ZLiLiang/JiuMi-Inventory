@@ -1,4 +1,3 @@
-import 'package:flutter/widgets.dart';
 import 'package:jiumi_inventory/app/app.dart';
 import 'package:jiumi_inventory/core/app_info.dart';
 import 'package:jiumi_inventory/core/bootstrap/migration_guard.dart';
@@ -6,7 +5,10 @@ import 'package:jiumi_inventory/core/bootstrap/storage_bootstrap.dart';
 import 'package:jiumi_inventory/core/platform/clock.dart';
 import 'package:jiumi_inventory/core/platform/platform_io.dart';
 import 'package:jiumi_inventory/core/platform/storage_environment.dart';
+import 'package:jiumi_inventory/core/testing/test_mode_config.dart';
+import 'package:jiumi_inventory/core/testing/test_mode_runtime.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:material_ui/material_ui.dart';
 
 Future<AppSession> _bootstrapSession() async {
   const clock = SystemClock();
@@ -46,5 +48,26 @@ Future<AppSession> _bootstrapSession() async {
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  if (kAiTestModeEnabled) {
+    final config = TestModeConfig.current;
+    final runtime = TestModeRuntime.instance;
+    final sessionFuture = runtime.activateAndBootstrap(
+      config: config,
+      startBridge: true,
+    );
+    runApp(
+      JiuMiInventoryApp(
+        targetPlatformOverride: config.targetPlatformOverride,
+        themeMode: config.themeModeOverride ?? ThemeMode.system,
+        platformIO: runtime.platformIO ?? const DartPlatformIO(),
+        screenshotBoundaryKey: runtime.screenshotBoundaryKey,
+        displayController: runtime.displayController,
+        navigatorKey: runtime.navigatorKey,
+        onActiveDatabaseChanged: runtime.setActiveDatabase,
+        sessionFuture: sessionFuture,
+      ),
+    );
+    return;
+  }
   runApp(JiuMiInventoryApp(sessionFuture: _bootstrapSession()));
 }
