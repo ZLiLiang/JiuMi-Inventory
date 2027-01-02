@@ -182,7 +182,9 @@ class E2eAppHarness {
   }
 
   /// Switches runtime [ThemeMode] and/or [textScaleFactor] via
-  /// [AiTestDisplayController] and pumps frames so the updated layout settles.
+  /// [AiTestDisplayController] and waits past Flutter's default
+  /// [kThemeAnimationDuration] (`200ms`) until theme and layout animations
+  /// have completely settled.
   Future<void> setDisplayOverrides(
     WidgetTester tester, {
     ThemeMode? themeMode,
@@ -193,8 +195,10 @@ class E2eAppHarness {
       themeMode: themeMode,
       textScaleFactor: clearTextScaleFactor ? 1.0 : textScaleFactor,
     );
-    await tester.pump();
-    await pumpFor(tester, const Duration(milliseconds: 120));
+    await settleAnimations(
+      tester,
+      minDuration: const Duration(milliseconds: 300),
+    );
   }
 
   /// Updates the test surface viewport size on non-mobile hosts and settles.
@@ -204,8 +208,51 @@ class E2eAppHarness {
       tester.view.devicePixelRatio = 1.0;
       _viewportOverridden = true;
     }
+    await settleAnimations(
+      tester,
+      minDuration: const Duration(milliseconds: 150),
+    );
+  }
+
+  Future<void> _pumpStep(WidgetTester tester, Duration step) async {
+    if (tester.binding is LiveTestWidgetsFlutterBinding) {
+      await tester.runAsync(() => Future<void>.delayed(step));
+      await tester.pump();
+    } else {
+      await tester.pump(step);
+    }
+  }
+
+  /// Pumps frames in bounded [step] increments until active animations (such as
+  /// `AnimatedTheme`, dialogs, bottom sheets, and page route transitions) have
+  /// finished settling.
+  ///
+  /// Guarantees at least [minDuration] of animation time elapses before
+  /// returning, then continues pumping while frames remain scheduled up to
+  /// [timeout] so repeating animations never hang.
+  Future<void> settleAnimations(
+    WidgetTester tester, {
+    Duration minDuration = const Duration(milliseconds: 300),
+    Duration step = const Duration(milliseconds: 50),
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    assert(step > Duration.zero);
     await tester.pump();
-    await pumpFor(tester, const Duration(milliseconds: 120));
+
+    var elapsed = Duration.zero;
+    while (elapsed < minDuration) {
+      final remaining = minDuration - elapsed;
+      final chunk = remaining < step ? remaining : step;
+      await _pumpStep(tester, chunk);
+      elapsed += chunk;
+    }
+
+    while (elapsed < timeout && tester.binding.hasScheduledFrame) {
+      await _pumpStep(tester, step);
+      elapsed += step;
+    }
+
+    await tester.pump();
   }
 
   Future<void> _teardownActiveApp(WidgetTester tester) async {
@@ -316,7 +363,10 @@ class E2eAppHarness {
       find.text('仓库 A'),
       reason: 'Timed out waiting for initial warehouse "仓库 A" to load.',
     );
-    await pumpFor(tester, const Duration(milliseconds: 120));
+    await settleAnimations(
+      tester,
+      minDuration: const Duration(milliseconds: 200),
+    );
     return session;
   }
 

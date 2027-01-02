@@ -203,7 +203,7 @@ void main() {
             find.byKey(const Key('export_scope_all_warehouses')),
           );
           await tester.tap(find.byKey(const Key('export_scope_all_warehouses')));
-          await tester.pump();
+          await harness.settleAnimations(tester);
           await harness.captureScreenshot(tester, 'export_dialog');
 
           await tester.tap(find.byKey(const Key('export_confirm_button')));
@@ -225,6 +225,7 @@ void main() {
               expectedItemCodes: const ['JM-3001', 'JM-3002'],
             ),
           );
+          await harness.settleAnimations(tester);
           await harness.captureScreenshot(tester, 'export_completed');
 
           // 2. Unattended .jmbak Backup -> Mutate/Delete -> Restore -> Verify full restoration.
@@ -255,6 +256,7 @@ void main() {
             await tester.runAsync(() => File(backupPath).length()),
             greaterThan(100),
           );
+          await harness.settleAnimations(tester);
           await harness.captureScreenshot(tester, 'backup_created');
 
           // Mutate & Soft Delete persisted data while backup exists on disk.
@@ -291,6 +293,7 @@ void main() {
             tester,
             find.byKey(const Key('backup_compare_dialog')),
           );
+          await harness.settleAnimations(tester);
           await harness.captureScreenshot(tester, 'backup_restore_dialog');
 
           await tester.tap(
@@ -308,7 +311,7 @@ void main() {
             timeout: const Duration(seconds: 15),
           );
           await harness.waitForFinder(tester, find.text('JM-3001'));
-          await harness.pumpFor(tester, const Duration(milliseconds: 150));
+          await harness.settleAnimations(tester);
 
           // Verify Warehouse A & B Styles, SKUs, and On-Hand Quantities are 100% restored on disk.
           final restoredInventory = InventoryService(
@@ -416,7 +419,7 @@ void main() {
             timeout: const Duration(seconds: 15),
           );
           await harness.waitForFinder(tester, find.text('JM-PEER-WIN'));
-          await harness.pumpFor(tester, const Duration(milliseconds: 150));
+          await harness.settleAnimations(tester);
 
           // Verify idempotent quantities on both local DB and peer DB.
           final syncedLocalA = (await tester.runAsync(
@@ -531,7 +534,7 @@ void main() {
             find.byKey(const Key('export_scope_all_warehouses')),
           );
           await tester.tap(find.byKey(const Key('export_scope_all_warehouses')));
-          await tester.pump();
+          await harness.settleAnimations(tester);
           await harness.captureScreenshot(tester, 'export_dialog');
 
           await tester.tap(find.byKey(const Key('export_confirm_button')));
@@ -553,6 +556,7 @@ void main() {
               expectedItemCodes: const ['JM-3001', 'JM-3002'],
             ),
           );
+          await harness.settleAnimations(tester);
           await harness.captureScreenshot(tester, 'export_completed');
 
           // 2. Unattended .jmbak Backup -> Mutate/Delete -> Restore -> Verify full restoration.
@@ -592,6 +596,7 @@ void main() {
             await tester.runAsync(() => File(backupPath).length()),
             greaterThan(100),
           );
+          await harness.settleAnimations(tester);
           await harness.captureScreenshot(tester, 'backup_created');
 
           // Mutate & Soft Delete persisted data on disk.
@@ -632,6 +637,7 @@ void main() {
             tester,
             find.byKey(const Key('backup_compare_dialog')),
           );
+          await harness.settleAnimations(tester);
           await harness.captureScreenshot(tester, 'backup_restore_dialog');
 
           await tester.tap(
@@ -648,7 +654,7 @@ void main() {
             timeout: const Duration(seconds: 15),
           );
           await harness.waitForFinder(tester, find.text('JM-3001'));
-          await harness.pumpFor(tester, const Duration(milliseconds: 150));
+          await harness.settleAnimations(tester);
 
           final restoredInventory = InventoryService(
             db: harness.activeDatabase,
@@ -709,6 +715,7 @@ void main() {
             tester,
             find.byKey(const Key('lan_sync_scan_qr_button')),
           );
+          await harness.settleAnimations(tester);
           await harness.captureScreenshot(tester, 'lan_sync_connect');
 
           await tester.tap(find.byKey(const Key('lan_sync_scan_qr_button')));
@@ -744,7 +751,7 @@ void main() {
             timeout: const Duration(seconds: 15),
           );
           await harness.waitForFinder(tester, find.text('JM-PEER-QR'));
-          await harness.pumpFor(tester, const Duration(milliseconds: 150));
+          await harness.settleAnimations(tester);
 
           final syncedLocalA = (await tester.runAsync(
             () => restoredInventory.listWarehouseInventory(
