@@ -457,14 +457,12 @@ class _MobileInventoryScreenState extends State<MobileInventoryScreen>
   }
 
   Future<void> _stepSkuQuantity(SkuWithQuantity skuEntry, int step) async {
-    try {
-      await widget.inventoryService.stepSkuQuantity(
-        skuId: skuEntry.sku.id,
-        step: step,
-      );
+    await widget.inventoryService.stepSkuQuantity(
+      skuId: skuEntry.sku.id,
+      step: step,
+    );
+    if (mounted) {
       await _refreshInventory();
-    } catch (error) {
-      _showErrorSnackBar(error);
     }
   }
 

@@ -1,6 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:jiumi_inventory/core/theme/app_tokens.dart';
+import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/features/shared/sku_step_queue.dart';
+import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -214,9 +217,31 @@ class _SkuRow extends StatefulWidget {
 class _SkuRowState extends State<_SkuRow> {
   late final TextEditingController _controller;
   late final FocusNode _focusNode;
-  bool _isSaving = false;
+  late final SkuStepQueue _stepQueue;
+  bool _isSettingQuantity = false;
   bool _suppressNextBlurCommit = false;
   bool _isHovered = false;
+
+  void _syncControllerText(int quantity) {
+    final text = quantity.toString();
+    if (!_focusNode.hasFocus && _controller.text != text) {
+      _controller.text = text;
+    }
+  }
+
+  void _handleQueueDisplayChanged(int displayedQuantity) {
+    if (!mounted) return;
+    _syncControllerText(displayedQuantity);
+    setState(() {});
+  }
+
+  void _handleQueueError(Object error, int rolledBackQuantity) {
+    if (!mounted) return;
+    _syncControllerText(rolledBackQuantity);
+    setState(() {});
+    final l10n = AppLocalizations.of(context)!;
+    showAppToast(context, l10n.localizeInventoryError(error), isError: true);
+  }
 
   @override
   void initState() {
@@ -225,11 +250,19 @@ class _SkuRowState extends State<_SkuRow> {
       text: widget.skuEntry.onHandQuantity.toString(),
     );
     _focusNode = FocusNode()..addListener(_handleFocusChange);
+    _stepQueue = SkuStepQueue(
+      initialEntry: widget.skuEntry,
+      onDisplayChanged: _handleQueueDisplayChanged,
+      onError: _handleQueueError,
+    );
   }
 
   @override
   void didUpdateWidget(covariant _SkuRow oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!_stepQueue.syncFromWidget(widget.skuEntry)) {
+      return;
+    }
     final updatedText = widget.skuEntry.onHandQuantity.toString();
     if (!_focusNode.hasFocus && _controller.text != updatedText) {
       _controller.text = updatedText;
@@ -245,6 +278,7 @@ class _SkuRowState extends State<_SkuRow> {
 
   @override
   void dispose() {
+    _stepQueue.dispose();
     _focusNode.removeListener(_handleFocusChange);
     _focusNode.dispose();
     _controller.dispose();
@@ -262,10 +296,14 @@ class _SkuRowState extends State<_SkuRow> {
   }
 
   Future<void> _commitTypedQuantity() async {
-    if (_isSaving) return;
+    if (_isSettingQuantity) return;
+    if (_stepQueue.hasPendingWork) {
+      await _stepQueue.waitForIdle();
+      if (!mounted) return;
+    }
     final raw = _controller.text.trim();
     final parsed = int.tryParse(raw);
-    final current = widget.skuEntry.onHandQuantity;
+    final current = _stepQueue.displayedQuantity;
 
     if (parsed == null || parsed < 0) {
       _controller.text = current.toString();
@@ -281,18 +319,19 @@ class _SkuRowState extends State<_SkuRow> {
     final onSet = widget.onSetQuantity;
     if (onSet == null) return;
 
-    setState(() => _isSaving = true);
+    setState(() => _isSettingQuantity = true);
     try {
       await onSet(widget.skuEntry, parsed);
+      _stepQueue.recordConfirmedQuantity(parsed);
     } finally {
       if (mounted) {
-        setState(() => _isSaving = false);
+        setState(() => _isSettingQuantity = false);
       }
     }
   }
 
   Future<void> _handleStep(int step) async {
-    if (_isSaving) return;
+    if (_isSettingQuantity) return;
     final onStep = widget.onStepQuantity;
     if (onStep == null) return;
 
@@ -302,14 +341,8 @@ class _SkuRowState extends State<_SkuRow> {
       await _commitTypedQuantity();
       if (!mounted) return;
     }
-    setState(() => _isSaving = true);
-    try {
-      await onStep(widget.skuEntry, step);
-    } finally {
-      if (mounted) {
-        setState(() => _isSaving = false);
-      }
-    }
+
+    _stepQueue.enqueueStep(step, onStep);
   }
 
   @override
@@ -319,7 +352,7 @@ class _SkuRowState extends State<_SkuRow> {
     final tokens = AppTokens.of(context);
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final sku = widget.skuEntry.sku;
-    final qty = widget.skuEntry.onHandQuantity;
+    final qty = _stepQueue.displayedQuantity;
     final isZero = qty == 0;
     final editIconColor = _isHovered
         ? tokens.primaryLabel
@@ -402,7 +435,7 @@ class _SkuRowState extends State<_SkuRow> {
                   IconButton(
                     key: Key('sku_dec_${sku.id}'),
                     onPressed:
-                        _isSaving || qty <= 0 ? null : () => _handleStep(-1),
+                        _isSettingQuantity || qty <= 0 ? null : () => _handleStep(-1),
                     tooltip: l10n.decrementQtyTooltip,
                     icon: const Icon(Icons.remove, size: 18),
                     constraints: const BoxConstraints(
@@ -427,7 +460,7 @@ class _SkuRowState extends State<_SkuRow> {
                         key: Key('sku_qty_input_${sku.id}'),
                         controller: _controller,
                         focusNode: _focusNode,
-                        enabled: !_isSaving,
+                        enabled: !_isSettingQuantity,
                         textAlign: TextAlign.center,
                         textAlignVertical: TextAlignVertical.center,
                         keyboardType: TextInputType.number,
@@ -461,7 +494,7 @@ class _SkuRowState extends State<_SkuRow> {
                   ),
                   IconButton(
                     key: Key('sku_inc_${sku.id}'),
-                    onPressed: _isSaving ? null : () => _handleStep(1),
+                    onPressed: _isSettingQuantity ? null : () => _handleStep(1),
                     tooltip: l10n.incrementQtyTooltip,
                     icon: const Icon(Icons.add, size: 18),
                     constraints: const BoxConstraints(
