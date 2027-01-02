@@ -10,6 +10,7 @@ import 'package:jiumi_inventory/core/testing/isolated_test_bootstrap.dart';
 import 'package:jiumi_inventory/core/testing/test_error_collector.dart';
 import 'package:jiumi_inventory/core/testing/test_fixture_seeder.dart';
 import 'package:jiumi_inventory/data/database/app_database.dart';
+import 'package:jiumi_inventory/features/shared/sku_step_queue.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'e2e_artifacts.dart';
@@ -259,6 +260,7 @@ class E2eAppHarness {
     final previousDb = _latestDatabase ?? _activeSession?.database;
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
+    await tester.runAsync(SkuStepQueue.waitForAllPending);
     if (previousDb != null) {
       await tester.runAsync(previousDb.close);
     }

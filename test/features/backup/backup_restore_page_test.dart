@@ -459,48 +459,72 @@ void main() {
     },
   );
 
-  testWidgets(
-    'backup_compare_dialog stacks comparison cards vertically on narrow viewports (< 520px) with single-line timestamp',
-    (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  Future<Finder> openBackupCompareDialog(
+    WidgetTester tester, {
+    required Size viewportSize,
+    required TargetPlatform targetPlatform,
+  }) async {
+    tester.view.physicalSize = viewportSize;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      const snapshotName = 'auto_20261216_110000.jmbak';
-      await tester.runAsync(() async {
-        final helperBackup = BackupRestoreService(
-          layout: layout,
+    const snapshotName = 'auto_20261216_110000.jmbak';
+    await tester.runAsync(() async {
+      final helperBackup = BackupRestoreService(
+        layout: layout,
+        platformIO: platformIO,
+        clock: clock,
+        getDatabase: () => db,
+        openDatabase: openTrackedDb,
+        onDatabaseReplaced: (_) async {},
+      );
+      await helperBackup.createBackupArchiveToPath(
+        p.join(layout.autoBackupsDir, snapshotName),
+      );
+    });
+
+    final isMobile = targetPlatform == TargetPlatform.android ||
+        targetPlatform == TargetPlatform.iOS;
+    LanSyncService? lanSyncService;
+    if (!isMobile) {
+      lanSyncService = LanSyncService(
+        db: db,
+        deviceId: deviceId,
+        deviceName: 'Windows-Test',
+        peerStore: SyncPeerStore(
+          filePath: layout.syncPeersJsonPath,
           platformIO: platformIO,
-          clock: clock,
-          getDatabase: () => db,
-          openDatabase: openTrackedDb,
-          onDatabaseReplaced: (_) async {},
-        );
-        await helperBackup.createBackupArchiveToPath(
-          p.join(layout.autoBackupsDir, snapshotName),
-        );
-      });
+        ),
+        clock: clock,
+        localIpResolver: () async => null,
+        discoveryTransport: NoopDiscoveryTransport(),
+      );
+      addTearDown(lanSyncService.dispose);
+    }
 
-      await tester.pumpWidget(
-        JiuMiInventoryApp(
-          targetPlatformOverride: TargetPlatform.android,
-          sessionFuture: Future.value(
-            AppSession(
-              database: db,
-              storageMode: StorageMode.androidPrivate,
-              deviceId: deviceId,
-              clock: clock,
-              storageLayout: layout,
-              syncPeersJsonPath: layout.syncPeersJsonPath,
-              exportPrefsJsonPath: layout.exportPrefsJsonPath,
-              exportCacheDir: layout.exportCacheDir,
-              platformIO: platformIO,
-              databaseOpener: openTrackedDb,
-            ),
+    await tester.pumpWidget(
+      JiuMiInventoryApp(
+        targetPlatformOverride: targetPlatform,
+        sessionFuture: Future.value(
+          AppSession(
+            database: db,
+            storageMode: isMobile ? StorageMode.androidPrivate : layout.mode,
+            deviceId: deviceId,
+            clock: clock,
+            storageLayout: layout,
+            syncPeersJsonPath: layout.syncPeersJsonPath,
+            exportPrefsJsonPath: layout.exportPrefsJsonPath,
+            exportCacheDir: layout.exportCacheDir,
+            platformIO: platformIO,
+            lanSyncService: lanSyncService,
+            databaseOpener: openTrackedDb,
           ),
         ),
-      );
+      ),
+    );
+
+    if (isMobile) {
       await _pumpUntil(
         tester,
         () => find
@@ -508,39 +532,61 @@ void main() {
             .evaluate()
             .isNotEmpty,
       );
-
       await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('mobile_menu_settings')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('mobile_settings_backup_tile')));
+    } else {
       await _pumpUntil(
         tester,
         () => find
-            .byKey(const Key('backup_snapshot_restore_$snapshotName'))
+            .byKey(const Key('top_settings_button'))
             .evaluate()
             .isNotEmpty,
       );
+      await tester.tap(find.byKey(const Key('top_settings_button')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('windows_settings_backup_tile')));
+    }
 
-      final restoreButton = find.byKey(
-        const Key('backup_snapshot_restore_$snapshotName'),
-      );
-      await tester.ensureVisible(restoreButton);
-      await tester.pumpAndSettle();
-      await tester.tap(restoreButton);
-      await _pumpUntil(
+    await _pumpUntil(
+      tester,
+      () => find
+          .byKey(const Key('backup_snapshot_restore_$snapshotName'))
+          .evaluate()
+          .isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+
+    final restoreButton = find.byKey(
+      const Key('backup_snapshot_restore_$snapshotName'),
+    );
+    await tester.ensureVisible(restoreButton);
+    await tester.pumpAndSettle();
+    await tester.tap(restoreButton);
+    await _pumpUntil(
+      tester,
+      () => find
+          .byKey(const Key('backup_compare_dialog'))
+          .evaluate()
+          .isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    return find.byKey(const Key('backup_compare_dialog'));
+  }
+
+  testWidgets(
+    'backup_compare_dialog stacks comparison cards vertically on narrow viewports (< 520px) with single-line timestamp',
+    (tester) async {
+      final dialogFinder = await openBackupCompareDialog(
         tester,
-        () => find
-            .byKey(const Key('backup_compare_dialog'))
-            .evaluate()
-            .isNotEmpty,
+        viewportSize: const Size(390, 844),
+        targetPlatform: TargetPlatform.android,
       );
-      await tester.pumpAndSettle();
 
-      expect(tester.takeException(), isNull);
-
-      final dialogFinder = find.byKey(const Key('backup_compare_dialog'));
       final currentRect = tester.getRect(
         find.descendant(of: dialogFinder, matching: find.text('当前本机数据')),
       );
@@ -584,98 +630,12 @@ void main() {
   testWidgets(
     'backup_compare_dialog keeps comparison cards side-by-side on wide viewports (>= 520px)',
     (tester) async {
-      tester.view.physicalSize = const Size(600, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      const snapshotName = 'auto_20261216_110000.jmbak';
-      await tester.runAsync(() async {
-        final helperBackup = BackupRestoreService(
-          layout: layout,
-          platformIO: platformIO,
-          clock: clock,
-          getDatabase: () => db,
-          openDatabase: openTrackedDb,
-          onDatabaseReplaced: (_) async {},
-        );
-        await helperBackup.createBackupArchiveToPath(
-          p.join(layout.autoBackupsDir, snapshotName),
-        );
-      });
-
-      final lanSyncService = LanSyncService(
-        db: db,
-        deviceId: deviceId,
-        deviceName: 'Windows-Test',
-        peerStore: SyncPeerStore(
-          filePath: layout.syncPeersJsonPath,
-          platformIO: platformIO,
-        ),
-        clock: clock,
-        localIpResolver: () async => null,
-        discoveryTransport: NoopDiscoveryTransport(),
-      );
-      addTearDown(lanSyncService.dispose);
-
-      await tester.pumpWidget(
-        JiuMiInventoryApp(
-          targetPlatformOverride: TargetPlatform.windows,
-          sessionFuture: Future.value(
-            AppSession(
-              database: db,
-              storageMode: layout.mode,
-              deviceId: deviceId,
-              clock: clock,
-              storageLayout: layout,
-              syncPeersJsonPath: layout.syncPeersJsonPath,
-              exportPrefsJsonPath: layout.exportPrefsJsonPath,
-              exportCacheDir: layout.exportCacheDir,
-              platformIO: platformIO,
-              lanSyncService: lanSyncService,
-              databaseOpener: openTrackedDb,
-            ),
-          ),
-        ),
-      );
-      await _pumpUntil(
+      final dialogFinder = await openBackupCompareDialog(
         tester,
-        () => find
-            .byKey(const Key('top_settings_button'))
-            .evaluate()
-            .isNotEmpty,
+        viewportSize: const Size(600, 800),
+        targetPlatform: TargetPlatform.windows,
       );
 
-      await tester.tap(find.byKey(const Key('top_settings_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('windows_settings_backup_tile')));
-      await _pumpUntil(
-        tester,
-        () => find
-            .byKey(const Key('backup_snapshot_restore_$snapshotName'))
-            .evaluate()
-            .isNotEmpty,
-      );
-      await tester.pumpAndSettle();
-
-      final restoreButton = find.byKey(
-        const Key('backup_snapshot_restore_$snapshotName'),
-      );
-      await tester.ensureVisible(restoreButton);
-      await tester.pumpAndSettle();
-      await tester.tap(restoreButton);
-      await _pumpUntil(
-        tester,
-        () => find
-            .byKey(const Key('backup_compare_dialog'))
-            .evaluate()
-            .isNotEmpty,
-      );
-      await tester.pumpAndSettle();
-
-      expect(tester.takeException(), isNull);
-
-      final dialogFinder = find.byKey(const Key('backup_compare_dialog'));
       final currentRect = tester.getRect(
         find.descendant(of: dialogFinder, matching: find.text('当前本机数据')),
       );

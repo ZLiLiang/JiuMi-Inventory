@@ -247,14 +247,12 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     SkuWithQuantity skuEntry,
     int targetQuantity,
   ) async {
-    try {
-      await widget.inventoryService.setSkuQuantity(
-        skuId: skuEntry.sku.id,
-        targetQuantity: targetQuantity,
-      );
+    await widget.inventoryService.setSkuQuantity(
+      skuId: skuEntry.sku.id,
+      targetQuantity: targetQuantity,
+    );
+    if (mounted) {
       await _refreshInventory();
-    } catch (error) {
-      _showErrorSnackBar(error);
     }
   }
 

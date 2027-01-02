@@ -444,6 +444,18 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
     try {
       await onSet(widget.skuEntry, parsed);
       _stepQueue.recordConfirmedQuantity(parsed);
+    } catch (error) {
+      if (mounted) {
+        final fallback = _stepQueue.displayedQuantity;
+        _controller.text = fallback.toString();
+        _lastInputLength = _controller.text.length;
+        final l10n = AppLocalizations.of(context)!;
+        showAppToast(
+          context,
+          l10n.localizeInventoryError(error),
+          isError: true,
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _isSettingQuantity = false);

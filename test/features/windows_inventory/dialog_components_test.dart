@@ -73,5 +73,31 @@ void main() {
         expect(selected, longItemCode);
       },
     );
+
+    testWidgets(
+      'handles ultra-narrow constraints (< 64px) safely without throwing clamp ArgumentError',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(platform: TargetPlatform.windows),
+            home: Scaffold(
+              body: SizedBox(
+                width: 48,
+                child: SuggestionChipStrip<String>(
+                  items: const ['JM-001'],
+                  labelBuilder: (item) => item,
+                  keyPrefix: 'narrow_chip_',
+                  onSelected: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('narrow_chip_JM-001')), findsOneWidget);
+      },
+    );
   });
 }

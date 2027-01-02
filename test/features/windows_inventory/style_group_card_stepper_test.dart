@@ -305,5 +305,47 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'failed typed-quantity commit restores displayed quantity, shows error toast, and leaves no phantom stock for subsequent steps',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final startedSteps = <int>[];
+        await tester.pumpWidget(
+          _buildWindowsCardApp(
+            onHandQuantity: 10,
+            onSetSkuQuantity: (_, _) async {
+              throw Exception('disk write failed');
+            },
+            onStepSkuQuantity: (_, step) async {
+              startedSteps.add(step);
+            },
+          ),
+        );
+
+        final qtyFinder = find.byKey(const Key('sku_qty_input_sku-1'));
+        final incFinder = find.byKey(const Key('sku_inc_sku-1'));
+
+        await tester.enterText(qtyFinder, '25');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+
+        // Must restore to confirmed 10 and surface a single error toast.
+        expect(tester.widget<TextField>(qtyFinder).controller?.text, '10');
+        expect(find.byType(SnackBar), findsOneWidget);
+
+        // Subsequent +1 click must step from confirmed 10 -> 11, never from phantom 25.
+        await tester.tap(incFinder);
+        await tester.pump();
+        expect(tester.widget<TextField>(qtyFinder).controller?.text, '11');
+        expect(startedSteps, [1]);
+      },
+    );
   });
 }

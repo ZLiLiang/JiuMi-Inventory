@@ -13,6 +13,17 @@ class SkuStepQueue {
   })  : _latestEntry = initialEntry,
         _confirmedQuantity = initialEntry.onHandQuantity;
 
+  static final Set<SkuStepQueue> _activeQueues = <SkuStepQueue>{};
+
+  /// Waits until every currently draining [SkuStepQueue] has finished flushing
+  /// all queued steps to persistence.
+  static Future<void> waitForAllPending() async {
+    while (_activeQueues.isNotEmpty) {
+      final snapshot = List<SkuStepQueue>.of(_activeQueues);
+      await Future.wait(snapshot.map((queue) => queue.waitForIdle()));
+    }
+  }
+
   /// Invoked whenever the displayed quantity changes while the owning widget
   /// is still mounted.
   final void Function(int displayedQuantity) onDisplayChanged;
@@ -27,6 +38,7 @@ class SkuStepQueue {
   final Queue<int> _pendingSteps = Queue<int>();
   Future<void>? _drainFuture;
   bool _disposed = false;
+  bool _receivedSyncDuringCurrentStep = false;
 
   bool get isDraining => _drainFuture != null;
 
@@ -49,12 +61,14 @@ class SkuStepQueue {
 
     if (skuChanged) {
       _pendingSteps.clear();
+      _receivedSyncDuringCurrentStep = false;
       _optimisticQuantity = null;
       _confirmedQuantity = nextEntry.onHandQuantity;
       return true;
     }
 
     if (hasPendingWork) {
+      _receivedSyncDuringCurrentStep = true;
       return false;
     }
 
@@ -98,7 +112,10 @@ class SkuStepQueue {
     }
 
     _pendingSteps.addLast(effectiveStep);
-    _drainFuture ??= _drain(onStep);
+    if (_drainFuture == null) {
+      _activeQueues.add(this);
+      _drainFuture = _drain(onStep);
+    }
   }
 
   Future<void> _drain(
@@ -108,19 +125,27 @@ class SkuStepQueue {
       while (_pendingSteps.isNotEmpty) {
         final step = _pendingSteps.removeFirst();
         final entry = _latestEntry;
+        _receivedSyncDuringCurrentStep = false;
         await onStep(entry, step);
         final nextConfirmed = _confirmedQuantity + step;
         _confirmedQuantity = nextConfirmed < 0 ? 0 : nextConfirmed;
       }
-      _optimisticQuantity =
-          _latestEntry.onHandQuantity == _confirmedQuantity
-              ? null
-              : _confirmedQuantity;
+      if (_receivedSyncDuringCurrentStep) {
+        _confirmedQuantity = _latestEntry.onHandQuantity;
+        _optimisticQuantity = null;
+      } else {
+        _optimisticQuantity =
+            _latestEntry.onHandQuantity == _confirmedQuantity
+                ? null
+                : _confirmedQuantity;
+      }
+      _receivedSyncDuringCurrentStep = false;
       if (!_disposed) {
         onDisplayChanged(displayedQuantity);
       }
     } catch (error) {
       _pendingSteps.clear();
+      _receivedSyncDuringCurrentStep = false;
       final rollbackQty = _confirmedQuantity;
       _optimisticQuantity =
           rollbackQty == _latestEntry.onHandQuantity ? null : rollbackQty;
@@ -131,6 +156,8 @@ class SkuStepQueue {
       _drainFuture = null;
       if (_pendingSteps.isNotEmpty) {
         _drainFuture = _drain(onStep);
+      } else {
+        _activeQueues.remove(this);
       }
     }
   }
