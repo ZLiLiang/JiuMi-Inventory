@@ -100,7 +100,7 @@ void main() {
                 tester,
                 find.byKey(const Key('register_item_code_field')),
               );
-              await harness.pumpFor(tester, const Duration(milliseconds: 100));
+              await harness.settleAnimations(tester);
               final regStep =
                   '${pSlug}_${dialogViewport.tag}_${_themeSlug(dialogTheme)}_register_dialog';
               matrixCases.add(regStep);
@@ -119,7 +119,7 @@ void main() {
                 tester,
                 find.byKey(const Key('settings_close_button')),
               );
-              await harness.pumpFor(tester, const Duration(milliseconds: 100));
+              await harness.settleAnimations(tester);
               final settingsStep =
                   '${pSlug}_${dialogViewport.tag}_${_themeSlug(dialogTheme)}_settings_dialog';
               matrixCases.add(settingsStep);
@@ -243,7 +243,7 @@ void main() {
                 tester,
                 find.byKey(const Key('warehouse_sheet_list')),
               );
-              await harness.pumpFor(tester, const Duration(milliseconds: 100));
+              await harness.settleAnimations(tester);
               final sheetStep =
                   '${pSlug}_390x844_${detailScale.tag}_${_themeSlug(detailTheme)}_warehouse_sheet';
               matrixCases.add(sheetStep);
@@ -262,7 +262,7 @@ void main() {
                 tester,
                 find.byKey(const Key('mobile_register_item_code_field')),
               );
-              await harness.pumpFor(tester, const Duration(milliseconds: 100));
+              await harness.settleAnimations(tester);
               final regStep =
                   '${pSlug}_390x844_${detailScale.tag}_${_themeSlug(detailTheme)}_register_page';
               matrixCases.add(regStep);
@@ -285,13 +285,13 @@ void main() {
                 tester,
                 find.byKey(const Key('mobile_menu_settings')),
               );
-              await tester.pumpAndSettle();
+              await harness.settleAnimations(tester);
               await tester.tap(find.byKey(const Key('mobile_menu_settings')));
               await harness.waitForFinder(
                 tester,
                 find.byKey(const Key('mobile_settings_back_button')),
               );
-              await tester.pumpAndSettle();
+              await harness.settleAnimations(tester);
               final settingsStep =
                   '${pSlug}_390x844_${detailScale.tag}_${_themeSlug(detailTheme)}_settings_page';
               matrixCases.add(settingsStep);
