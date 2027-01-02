@@ -84,6 +84,39 @@ void main() {
         );
       }
     });
+
+    test('light and dark SnackBar actionTextColor meets >= 4.5:1 contrast', () {
+      for (final entry in <(String, ThemeData)>[
+        ('light', AppTheme.light()),
+        ('dark', AppTheme.dark()),
+      ]) {
+        final (mode, theme) = entry;
+        final snackBarTheme = theme.snackBarTheme;
+        final background = snackBarTheme.backgroundColor;
+        final actionTextColor = snackBarTheme.actionTextColor;
+
+        expect(
+          background,
+          isNotNull,
+          reason: '$mode SnackBarThemeData.backgroundColor must be explicit',
+        );
+        expect(
+          actionTextColor,
+          isNotNull,
+          reason: '$mode SnackBarThemeData.actionTextColor must be explicit',
+        );
+
+        final ratio = _contrastRatio(actionTextColor!, background!);
+        expect(
+          ratio,
+          greaterThanOrEqualTo(4.5),
+          reason:
+              '$mode SnackBar actionTextColor ($actionTextColor) on '
+              'backgroundColor ($background) has contrast '
+              '${ratio.toStringAsFixed(2)}:1 (< 4.5:1)',
+        );
+      }
+    });
   });
 
   group('AppTokens, spacing, concentric radii, and tabular numerals', () {

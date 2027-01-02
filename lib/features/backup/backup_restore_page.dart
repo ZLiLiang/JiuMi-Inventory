@@ -591,6 +591,32 @@ class _BackupRestoreConfirmDialogState
     final colorScheme = theme.colorScheme;
     final current = widget.validation.currentSummary;
     final backup = widget.validation.manifest;
+    final isNarrow = MediaQuery.sizeOf(context).width < 520;
+
+    final currentCard = _CompareColumnCard(
+      title: l10n.backupCompareCurrentHeading,
+      rows: [
+        (l10n.backupCompareTimeLabel, '—'),
+        (l10n.backupCompareAppVersionLabel, current.appVersion),
+        (l10n.backupCompareStylesLabel, '${current.styleCount}'),
+        (l10n.backupCompareSkusLabel, '${current.skuCount}'),
+        (l10n.backupCompareMovementsLabel, '${current.movementCount}'),
+      ],
+    );
+    final backupCard = _CompareColumnCard(
+      title: l10n.backupCompareBackupHeading,
+      highlighted: true,
+      rows: [
+        (
+          l10n.backupCompareTimeLabel,
+          _formatLocalTimestamp(backup.createdAtUtc.toLocal()),
+        ),
+        (l10n.backupCompareAppVersionLabel, backup.appVersion),
+        (l10n.backupCompareStylesLabel, '${backup.styleCount}'),
+        (l10n.backupCompareSkusLabel, '${backup.skuCount}'),
+        (l10n.backupCompareMovementsLabel, '${backup.movementCount}'),
+      ],
+    );
 
     return AlertDialog(
       key: const Key('backup_compare_dialog'),
@@ -616,48 +642,24 @@ class _BackupRestoreConfirmDialogState
                 ),
               ),
               const SizedBox(height: 14),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: _CompareColumnCard(
-                      title: l10n.backupCompareCurrentHeading,
-                      rows: [
-                        (l10n.backupCompareTimeLabel, '—'),
-                        (l10n.backupCompareAppVersionLabel, current.appVersion),
-                        (l10n.backupCompareStylesLabel, '${current.styleCount}'),
-                        (l10n.backupCompareSkusLabel, '${current.skuCount}'),
-                        (
-                          l10n.backupCompareMovementsLabel,
-                          '${current.movementCount}',
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _CompareColumnCard(
-                      title: l10n.backupCompareBackupHeading,
-                      highlighted: true,
-                      rows: [
-                        (
-                          l10n.backupCompareTimeLabel,
-                          _formatLocalTimestamp(
-                            backup.createdAtUtc.toLocal(),
-                          ),
-                        ),
-                        (l10n.backupCompareAppVersionLabel, backup.appVersion),
-                        (l10n.backupCompareStylesLabel, '${backup.styleCount}'),
-                        (l10n.backupCompareSkusLabel, '${backup.skuCount}'),
-                        (
-                          l10n.backupCompareMovementsLabel,
-                          '${backup.movementCount}',
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+              if (isNarrow)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    currentCard,
+                    const SizedBox(height: 10),
+                    backupCard,
+                  ],
+                )
+              else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: currentCard),
+                    const SizedBox(width: 10),
+                    Expanded(child: backupCard),
+                  ],
+                ),
               const SizedBox(height: 14),
               CheckboxListTile(
                 key: const Key('backup_restore_confirm_checkbox'),
@@ -746,19 +748,20 @@ class _CompareColumnCard extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Text(
-                      row.$1,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
+                  Text(
+                    row.$1,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Flexible(
+                  const SizedBox(width: 8),
+                  Expanded(
                     child: Text(
                       row.$2,
                       textAlign: TextAlign.end,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontWeight: FontWeight.w600,
                         fontFeatures: const [FontFeature.tabularFigures()],
