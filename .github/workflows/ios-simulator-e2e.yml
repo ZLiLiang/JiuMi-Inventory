@@ -70,6 +70,7 @@ jobs:
           import json
           import os
           import re
+          import shlex
           import subprocess
           import sys
 
@@ -141,9 +142,9 @@ jobs:
                   selected = candidates[0]
 
           ver, runtime_id, name, udid = selected
-          print(f'SIM_UDID={udid}')
-          print(f'SIM_NAME={name}')
-          print(f'SIM_RUNTIME={runtime_id}')
+          print(f'SIM_UDID={shlex.quote(udid)}')
+          print(f'SIM_NAME={shlex.quote(name)}')
+          print(f'SIM_RUNTIME={shlex.quote(runtime_id)}')
           PY
 
           cat /tmp/selected_simulator.env
