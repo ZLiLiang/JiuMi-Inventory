@@ -9,14 +9,12 @@ import 'package:material_ui/material_ui.dart';
 const Duration kToastInfoDuration = Duration(milliseconds: 1500);
 const Duration kToastAttentionDuration = Duration(milliseconds: 3000);
 
-OverlayEntry? _activeTopToastEntry;
+VoidCallback? _activeTopToastDismiss;
 
 void _removeActiveTopToast() {
-  final existing = _activeTopToastEntry;
-  _activeTopToastEntry = null;
-  if (existing != null && existing.mounted) {
-    existing.remove();
-  }
+  final dismiss = _activeTopToastDismiss;
+  _activeTopToastDismiss = null;
+  dismiss?.call();
 }
 
 /// Shows a lightweight, platform-appropriate notification:
@@ -54,22 +52,28 @@ void showAppToast(
       _removeActiveTopToast();
 
       late final OverlayEntry entry;
+      var removed = false;
+      late final VoidCallback removeEntry;
+      removeEntry = () {
+        if (removed) return;
+        removed = true;
+        if (identical(_activeTopToastDismiss, removeEntry)) {
+          _activeTopToastDismiss = null;
+        }
+        entry
+          ..remove()
+          ..dispose();
+      };
+
       entry = OverlayEntry(
         builder: (overlayContext) => _TopToastBanner(
           message: message,
           isError: isError,
           duration: effectiveDuration,
-          onDismissed: () {
-            if (_activeTopToastEntry == entry) {
-              _activeTopToastEntry = null;
-            }
-            if (entry.mounted) {
-              entry.remove();
-            }
-          },
+          onDismissed: removeEntry,
         ),
       );
-      _activeTopToastEntry = entry;
+      _activeTopToastDismiss = removeEntry;
       overlay.insert(entry);
       return;
     }
