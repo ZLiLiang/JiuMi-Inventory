@@ -234,14 +234,12 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
   }
 
   Future<void> _stepSkuQuantity(SkuWithQuantity skuEntry, int step) async {
-    try {
-      await widget.inventoryService.stepSkuQuantity(
-        skuId: skuEntry.sku.id,
-        step: step,
-      );
+    await widget.inventoryService.stepSkuQuantity(
+      skuId: skuEntry.sku.id,
+      step: step,
+    );
+    if (mounted) {
       await _refreshInventory();
-    } catch (error) {
-      _showErrorSnackBar(error);
     }
   }
 
@@ -249,14 +247,12 @@ class _WindowsInventoryScreenState extends State<WindowsInventoryScreen> {
     SkuWithQuantity skuEntry,
     int targetQuantity,
   ) async {
-    try {
-      await widget.inventoryService.setSkuQuantity(
-        skuId: skuEntry.sku.id,
-        targetQuantity: targetQuantity,
-      );
+    await widget.inventoryService.setSkuQuantity(
+      skuId: skuEntry.sku.id,
+      targetQuantity: targetQuantity,
+    );
+    if (mounted) {
       await _refreshInventory();
-    } catch (error) {
-      _showErrorSnackBar(error);
     }
   }
 

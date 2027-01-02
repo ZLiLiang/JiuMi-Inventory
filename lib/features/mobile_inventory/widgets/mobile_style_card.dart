@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:jiumi_inventory/core/theme/app_tokens.dart';
+import 'package:jiumi_inventory/core/ui/app_toast.dart';
 import 'package:jiumi_inventory/domain/inventory/inventory_models.dart';
+import 'package:jiumi_inventory/features/shared/sku_step_queue.dart';
+import 'package:jiumi_inventory/l10n/error_localizer.dart';
 import 'package:jiumi_inventory/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -258,16 +262,96 @@ class _MobileSkuRow extends StatefulWidget {
 }
 
 class _MobileSkuRowState extends State<_MobileSkuRow> {
+  static const double _kMinInputWidth = 56;
+  static const double _kMaxInputWidth = 124;
+  static const double _kInputHorizontalPadding = 4;
+  static const double _kInputCaretBuffer = 8;
+  static const double _kMinAdaptedFontSize = 11;
+
   late final TextEditingController _controller;
   late final FocusNode _focusNode;
-  bool _isSaving = false;
+  late final SkuStepQueue _stepQueue;
+  bool _isSettingQuantity = false;
   bool _suppressNextBlurCommit = false;
   bool _reportedFocused = false;
+  int _lastInputLength = 0;
 
   void _reportFocusChanged(bool hasFocus) {
     if (_reportedFocused == hasFocus) return;
     _reportedFocused = hasFocus;
     widget.onQuantityFocusChanged?.call(hasFocus);
+  }
+
+  void _syncControllerText(int quantity) {
+    final text = quantity.toString();
+    if (!_focusNode.hasFocus && _controller.text != text) {
+      _controller.text = text;
+    }
+    _lastInputLength = _controller.text.length;
+  }
+
+  ({double inputWidth, double buttonMinWidth, TextStyle? textStyle})
+      _resolveStepperMetrics(
+    BuildContext context,
+    TextStyle? baseStyle,
+  ) {
+    final activeText = _controller.text.isEmpty ? '0' : _controller.text;
+    final textDirection = Directionality.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+
+    double measure(String text, TextStyle? style) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: textDirection,
+        textScaler: textScaler,
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    final measuredWidth = math.max(
+      measure('8' * activeText.length, baseStyle),
+      measure(activeText, baseStyle),
+    );
+    final requiredWidth = measuredWidth.ceilToDouble() +
+        _kInputHorizontalPadding * 2 +
+        _kInputCaretBuffer;
+    final inputWidth = requiredWidth.clamp(_kMinInputWidth, _kMaxInputWidth);
+    final buttonMinWidth = inputWidth > _kMinInputWidth ? 44.0 : 48.0;
+
+    var resolvedStyle = baseStyle;
+    if (requiredWidth > _kMaxInputWidth && measuredWidth > 0) {
+      final availableTextWidth = _kMaxInputWidth -
+          _kInputHorizontalPadding * 2 -
+          _kInputCaretBuffer;
+      final baseFontSize = baseStyle?.fontSize ?? 16.0;
+      final adaptedFontSize = (baseFontSize *
+              (availableTextWidth / measuredWidth))
+          .clamp(_kMinAdaptedFontSize, baseFontSize);
+      resolvedStyle = baseStyle?.copyWith(fontSize: adaptedFontSize);
+    }
+
+    return (
+      inputWidth: inputWidth,
+      buttonMinWidth: buttonMinWidth,
+      textStyle: resolvedStyle,
+    );
+  }
+
+  void _handleQueueDisplayChanged(int displayedQuantity) {
+    if (!mounted) return;
+    _syncControllerText(displayedQuantity);
+    setState(() {});
+  }
+
+  void _handleQueueError(Object error, int rolledBackQuantity) {
+    if (!mounted) return;
+    _syncControllerText(rolledBackQuantity);
+    setState(() {});
+    final l10n = AppLocalizations.of(context)!;
+    showAppToast(context, l10n.localizeInventoryError(error), isError: true);
   }
 
   @override
@@ -276,7 +360,13 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
     _controller = TextEditingController(
       text: widget.skuEntry.onHandQuantity.toString(),
     );
+    _lastInputLength = _controller.text.length;
     _focusNode = FocusNode()..addListener(_handleFocusChange);
+    _stepQueue = SkuStepQueue(
+      initialEntry: widget.skuEntry,
+      onDisplayChanged: _handleQueueDisplayChanged,
+      onError: _handleQueueError,
+    );
   }
 
   @override
@@ -287,14 +377,14 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
       _focusNode.unfocus();
       _reportFocusChanged(false);
     }
-    final updatedText = widget.skuEntry.onHandQuantity.toString();
-    if (!_focusNode.hasFocus && _controller.text != updatedText) {
-      _controller.text = updatedText;
+    if (_stepQueue.syncFromWidget(widget.skuEntry)) {
+      _syncControllerText(widget.skuEntry.onHandQuantity);
     }
   }
 
   @override
   void dispose() {
+    _stepQueue.dispose();
     _reportFocusChanged(false);
     _focusNode.removeListener(_handleFocusChange);
     _focusNode.dispose();
@@ -325,67 +415,71 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
   }
 
   Future<void> _commitTypedQuantity() async {
-    if (_isSaving) return;
+    if (_isSettingQuantity) return;
+    if (_stepQueue.hasPendingWork) {
+      await _stepQueue.waitForIdle();
+      if (!mounted) return;
+    }
     final raw = _controller.text.trim();
     final parsed = int.tryParse(raw);
-    final current = widget.skuEntry.onHandQuantity;
+    final current = _stepQueue.displayedQuantity;
 
     if (parsed == null || parsed < 0) {
       _controller.text = current.toString();
+      _lastInputLength = _controller.text.length;
       return;
     }
     if (parsed == current) {
       if (_controller.text != current.toString()) {
         _controller.text = current.toString();
       }
+      _lastInputLength = _controller.text.length;
       return;
     }
 
     final onSet = widget.onSetQuantity;
     if (onSet == null) return;
 
-    setState(() => _isSaving = true);
+    setState(() => _isSettingQuantity = true);
     try {
       await onSet(widget.skuEntry, parsed);
+      _stepQueue.recordConfirmedQuantity(parsed);
+    } catch (error) {
+      if (mounted) {
+        final fallback = _stepQueue.displayedQuantity;
+        _controller.text = fallback.toString();
+        _lastInputLength = _controller.text.length;
+        final l10n = AppLocalizations.of(context)!;
+        showAppToast(
+          context,
+          l10n.localizeInventoryError(error),
+          isError: true,
+        );
+      }
     } finally {
       if (mounted) {
-        setState(() => _isSaving = false);
+        setState(() => _isSettingQuantity = false);
       }
     }
   }
 
   Future<void> _handleStep(int step) async {
-    if (_isSaving) return;
+    if (_isSettingQuantity) return;
     final onStep = widget.onStepQuantity;
     if (onStep == null) return;
 
-    var deferredFocusRelease = false;
     if (_focusNode.hasFocus) {
       _suppressNextBlurCommit = true;
-      deferredFocusRelease = true;
       _focusNode.unfocus();
       try {
         await _commitTypedQuantity();
-      } catch (_) {
+      } finally {
         _reportFocusChanged(false);
-        rethrow;
       }
-      if (!mounted) {
-        _reportFocusChanged(false);
-        return;
-      }
+      if (!mounted) return;
     }
-    setState(() => _isSaving = true);
-    try {
-      await onStep(widget.skuEntry, step);
-    } finally {
-      if (deferredFocusRelease) {
-        _reportFocusChanged(false);
-      }
-      if (mounted) {
-        setState(() => _isSaving = false);
-      }
-    }
+
+    _stepQueue.enqueueStep(step, onStep);
   }
 
   @override
@@ -395,8 +489,15 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
     final colorScheme = theme.colorScheme;
     final tokens = AppTokens.of(context);
     final sku = widget.skuEntry.sku;
-    final qty = widget.skuEntry.onHandQuantity;
+    final qty = _stepQueue.displayedQuantity;
     final isZero = qty == 0;
+    final baseQuantityStyle = AppTypography.tabular(
+      theme.textTheme.titleMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+        color: isZero ? tokens.secondaryLabel : tokens.primaryLabel,
+      ),
+    );
+    final stepperMetrics = _resolveStepperMetrics(context, baseQuantityStyle);
 
     return Container(
       key: Key('mobile_sku_row_${sku.id}'),
@@ -488,20 +589,21 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
                 children: [
                   IconButton(
                     key: Key('mobile_sku_dec_${sku.id}'),
-                    onPressed:
-                        _isSaving || qty <= 0 ? null : () => _handleStep(-1),
+                    onPressed: _isSettingQuantity || qty <= 0
+                        ? null
+                        : () => _handleStep(-1),
                     tooltip: l10n.decrementQtyTooltip,
                     icon: const Icon(Icons.remove, size: 20),
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
+                    constraints: BoxConstraints(
+                      minWidth: stepperMetrics.buttonMinWidth,
                       minHeight: 48,
                     ),
                     padding: EdgeInsets.zero,
                   ),
                   ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: 56,
-                      maxWidth: 56,
+                    constraints: BoxConstraints(
+                      minWidth: stepperMetrics.inputWidth,
+                      maxWidth: stepperMetrics.inputWidth,
                       minHeight: 48,
                     ),
                     child: Center(
@@ -514,7 +616,7 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
                           key: Key('mobile_sku_qty_input_${sku.id}'),
                           controller: _controller,
                           focusNode: _focusNode,
-                          enabled: !_isSaving,
+                          enabled: !_isSettingQuantity,
                           textAlign: TextAlign.center,
                           textAlignVertical: TextAlignVertical.center,
                           keyboardType: TextInputType.number,
@@ -522,20 +624,18 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
                           inputFormatters: [
                             FilteringTextInputFormatter.digitsOnly,
                           ],
+                          onChanged: (value) {
+                            if (value.length != _lastInputLength) {
+                              setState(() => _lastInputLength = value.length);
+                            }
+                          },
                           onSubmitted: (_) => _commitTypedQuantity(),
-                          style: AppTypography.tabular(
-                            theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: isZero
-                                  ? tokens.secondaryLabel
-                                  : tokens.primaryLabel,
-                            ),
-                          ),
+                          style: stepperMetrics.textStyle,
                           decoration: const InputDecoration(
                             isCollapsed: true,
                             filled: false,
                             contentPadding: EdgeInsets.symmetric(
-                              horizontal: 4,
+                              horizontal: _kInputHorizontalPadding,
                               vertical: 12,
                             ),
                             border: InputBorder.none,
@@ -548,11 +648,11 @@ class _MobileSkuRowState extends State<_MobileSkuRow> {
                   ),
                   IconButton(
                     key: Key('mobile_sku_inc_${sku.id}'),
-                    onPressed: _isSaving ? null : () => _handleStep(1),
+                    onPressed: _isSettingQuantity ? null : () => _handleStep(1),
                     tooltip: l10n.incrementQtyTooltip,
                     icon: const Icon(Icons.add, size: 20),
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
+                    constraints: BoxConstraints(
+                      minWidth: stepperMetrics.buttonMinWidth,
                       minHeight: 48,
                     ),
                     padding: EdgeInsets.zero,

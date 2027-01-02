@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:jiumi_inventory/core/theme/app_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -64,6 +66,38 @@ class SuggestionChipStrip<T> extends StatelessWidget {
   final String keyPrefix;
   final void Function(T item) onSelected;
 
+  Widget _buildChip({
+    required T item,
+    required double maxLabelWidth,
+    required ThemeData theme,
+    required AppTokens tokens,
+  }) {
+    final label = labelBuilder(item);
+    return ActionChip(
+      key: Key('$keyPrefix$label'),
+      tooltip: label,
+      label: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxLabelWidth),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          softWrap: false,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: tokens.primaryLabel,
+          ),
+        ),
+      ),
+      backgroundColor: tokens.subtleFill,
+      side: BorderSide(color: tokens.hairlineBorder),
+      shape: const RoundedRectangleBorder(
+        borderRadius: AppRadius.chipBorder,
+      ),
+      visualDensity: VisualDensity.compact,
+      onPressed: () => onSelected(item),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
@@ -72,28 +106,32 @@ class SuggestionChipStrip<T> extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.sm),
-      child: Wrap(
-        spacing: AppSpacing.sm,
-        runSpacing: AppSpacing.xs + 2,
-        children: [
-          for (final item in items)
-            ActionChip(
-              key: Key('$keyPrefix${labelBuilder(item)}'),
-              label: Text(
-                labelBuilder(item),
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: tokens.primaryLabel,
-                ),
-              ),
-              backgroundColor: tokens.subtleFill,
-              side: BorderSide(color: tokens.hairlineBorder),
-              shape: const RoundedRectangleBorder(
-                borderRadius: AppRadius.chipBorder,
-              ),
-              visualDensity: VisualDensity.compact,
-              onPressed: () => onSelected(item),
-            ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxLabelWidth = !constraints.hasBoundedWidth
+              ? double.infinity
+              : constraints.maxWidth <= 64.0
+                  ? math.max(0.0, constraints.maxWidth)
+                  : (constraints.maxWidth - 36).clamp(
+                      64.0,
+                      constraints.maxWidth,
+                    );
+
+          return Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs + 2,
+            children: items
+                .map(
+                  (item) => _buildChip(
+                    item: item,
+                    maxLabelWidth: maxLabelWidth,
+                    theme: theme,
+                    tokens: tokens,
+                  ),
+                )
+                .toList(growable: false),
+          );
+        },
       ),
     );
   }

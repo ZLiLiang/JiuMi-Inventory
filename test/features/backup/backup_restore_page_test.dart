@@ -458,4 +458,201 @@ void main() {
       );
     },
   );
+
+  Future<Finder> openBackupCompareDialog(
+    WidgetTester tester, {
+    required Size viewportSize,
+    required TargetPlatform targetPlatform,
+  }) async {
+    tester.view.physicalSize = viewportSize;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const snapshotName = 'auto_20261216_110000.jmbak';
+    await tester.runAsync(() async {
+      final helperBackup = BackupRestoreService(
+        layout: layout,
+        platformIO: platformIO,
+        clock: clock,
+        getDatabase: () => db,
+        openDatabase: openTrackedDb,
+        onDatabaseReplaced: (_) async {},
+      );
+      await helperBackup.createBackupArchiveToPath(
+        p.join(layout.autoBackupsDir, snapshotName),
+      );
+    });
+
+    final isMobile = targetPlatform == TargetPlatform.android ||
+        targetPlatform == TargetPlatform.iOS;
+    LanSyncService? lanSyncService;
+    if (!isMobile) {
+      lanSyncService = LanSyncService(
+        db: db,
+        deviceId: deviceId,
+        deviceName: 'Windows-Test',
+        peerStore: SyncPeerStore(
+          filePath: layout.syncPeersJsonPath,
+          platformIO: platformIO,
+        ),
+        clock: clock,
+        localIpResolver: () async => null,
+        discoveryTransport: NoopDiscoveryTransport(),
+      );
+      addTearDown(lanSyncService.dispose);
+    }
+
+    await tester.pumpWidget(
+      JiuMiInventoryApp(
+        targetPlatformOverride: targetPlatform,
+        sessionFuture: Future.value(
+          AppSession(
+            database: db,
+            storageMode: isMobile ? StorageMode.androidPrivate : layout.mode,
+            deviceId: deviceId,
+            clock: clock,
+            storageLayout: layout,
+            syncPeersJsonPath: layout.syncPeersJsonPath,
+            exportPrefsJsonPath: layout.exportPrefsJsonPath,
+            exportCacheDir: layout.exportCacheDir,
+            platformIO: platformIO,
+            lanSyncService: lanSyncService,
+            databaseOpener: openTrackedDb,
+          ),
+        ),
+      ),
+    );
+
+    if (isMobile) {
+      await _pumpUntil(
+        tester,
+        () => find
+            .byKey(const Key('mobile_more_menu_button'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      await tester.tap(find.byKey(const Key('mobile_more_menu_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('mobile_menu_settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('mobile_settings_backup_tile')));
+    } else {
+      await _pumpUntil(
+        tester,
+        () => find
+            .byKey(const Key('top_settings_button'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      await tester.tap(find.byKey(const Key('top_settings_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('windows_settings_backup_tile')));
+    }
+
+    await _pumpUntil(
+      tester,
+      () => find
+          .byKey(const Key('backup_snapshot_restore_$snapshotName'))
+          .evaluate()
+          .isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+
+    final restoreButton = find.byKey(
+      const Key('backup_snapshot_restore_$snapshotName'),
+    );
+    await tester.ensureVisible(restoreButton);
+    await tester.pumpAndSettle();
+    await tester.tap(restoreButton);
+    await _pumpUntil(
+      tester,
+      () => find
+          .byKey(const Key('backup_compare_dialog'))
+          .evaluate()
+          .isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    return find.byKey(const Key('backup_compare_dialog'));
+  }
+
+  testWidgets(
+    'backup_compare_dialog stacks comparison cards vertically on narrow viewports (< 520px) with single-line timestamp',
+    (tester) async {
+      final dialogFinder = await openBackupCompareDialog(
+        tester,
+        viewportSize: const Size(390, 844),
+        targetPlatform: TargetPlatform.android,
+      );
+
+      final currentRect = tester.getRect(
+        find.descendant(of: dialogFinder, matching: find.text('当前本机数据')),
+      );
+      final backupRect = tester.getRect(
+        find.descendant(of: dialogFinder, matching: find.text('待恢复备份数据')),
+      );
+
+      expect(
+        backupRect.top,
+        greaterThan(currentRect.bottom),
+        reason: 'Cards must stack vertically on viewports narrower than 520px',
+      );
+      expect(
+        (backupRect.left - currentRect.left).abs(),
+        lessThan(4.0),
+        reason: 'Stacked cards must share the same left edge',
+      );
+
+      final localDt = clock.nowUtc().toLocal();
+      final expectedTimestamp =
+          '${localDt.year.toString().padLeft(4, '0')}-'
+          '${localDt.month.toString().padLeft(2, '0')}-'
+          '${localDt.day.toString().padLeft(2, '0')} '
+          '${localDt.hour.toString().padLeft(2, '0')}:'
+          '${localDt.minute.toString().padLeft(2, '0')}:'
+          '${localDt.second.toString().padLeft(2, '0')}';
+      final timestampFinder = find.descendant(
+        of: dialogFinder,
+        matching: find.text(expectedTimestamp),
+      );
+      expect(timestampFinder, findsOneWidget);
+      final timestampRect = tester.getRect(timestampFinder);
+      expect(
+        timestampRect.height,
+        lessThanOrEqualTo(24.0),
+        reason: 'Timestamp must fit on a single line without wrapping',
+      );
+    },
+  );
+
+  testWidgets(
+    'backup_compare_dialog keeps comparison cards side-by-side on wide viewports (>= 520px)',
+    (tester) async {
+      final dialogFinder = await openBackupCompareDialog(
+        tester,
+        viewportSize: const Size(600, 800),
+        targetPlatform: TargetPlatform.windows,
+      );
+
+      final currentRect = tester.getRect(
+        find.descendant(of: dialogFinder, matching: find.text('当前本机数据')),
+      );
+      final backupRect = tester.getRect(
+        find.descendant(of: dialogFinder, matching: find.text('待恢复备份数据')),
+      );
+
+      expect(
+        backupRect.left,
+        greaterThan(currentRect.right),
+        reason: 'Cards must stay side-by-side on viewports >= 520px',
+      );
+      expect(
+        (backupRect.top - currentRect.top).abs(),
+        lessThan(4.0),
+        reason: 'Side-by-side cards must align horizontally at the top',
+      );
+    },
+  );
 }
