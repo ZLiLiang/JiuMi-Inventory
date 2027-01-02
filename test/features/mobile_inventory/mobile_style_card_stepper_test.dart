@@ -324,4 +324,267 @@ void main() {
       },
     );
   });
+
+  group('MobileStyleCard adaptive single-row SKU stepper width (#139)', () {
+    Widget buildAdaptiveCardApp({
+      required int onHandQuantity,
+      required Brightness brightness,
+      required double textScale,
+      String color = '高级定制焦糖驼色拼深海藏青双面羊绒渐变色',
+      String size = '加肥加大特体 4XL (190/116A 定制加长袖版)',
+      Future<void> Function(SkuWithQuantity skuEntry, int step)?
+          onStepSkuQuantity,
+      Future<void> Function(SkuWithQuantity skuEntry, int targetQuantity)?
+          onSetSkuQuantity,
+    }) {
+      final sku = SkusData(
+        id: 'sku-stress',
+        styleId: _kStyle.id,
+        color: color,
+        colorNorm: color,
+        size: size,
+        sizeNorm: size,
+        createdAt: _kNow,
+        updatedAt: _kNow,
+        updatedByDeviceId: _kDeviceId,
+      );
+      return MaterialApp(
+        locale: const Locale('zh'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        theme: brightness == Brightness.dark
+            ? AppTheme.dark(platform: TargetPlatform.android)
+            : AppTheme.light(platform: TargetPlatform.android),
+        builder: (context, child) {
+          final media = MediaQuery.of(context);
+          return MediaQuery(
+            data: media.copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          );
+        },
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: MobileStyleCard(
+              detail: StyleDetail(
+                style: _kStyle,
+                skus: [
+                  SkuWithQuantity(sku: sku, onHandQuantity: onHandQuantity),
+                ],
+                totalQuantity: onHandQuantity,
+              ),
+              onStepSkuQuantity: onStepSkuQuantity ?? (_, _) async {},
+              onSetSkuQuantity: onSetSkuQuantity ?? (_, _) async {},
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets(
+      '5-digit quantities (98765, 50000, 12345) render unclipped on 390x844 at 1.0x and 1.3x in light and dark themes with single-row layout and >= 44x48 targets',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        for (final brightness in [Brightness.light, Brightness.dark]) {
+          for (final scale in [1.0, 1.3]) {
+            for (final qty in [98765, 50000, 12345]) {
+              await tester.pumpWidget(
+                buildAdaptiveCardApp(
+                  onHandQuantity: qty,
+                  brightness: brightness,
+                  textScale: scale,
+                ),
+              );
+              await tester.pumpAndSettle();
+
+              final labelFinder =
+                  find.byKey(const Key('mobile_sku_label_sku-stress'));
+              final decFinder =
+                  find.byKey(const Key('mobile_sku_dec_sku-stress'));
+              final qtyFinder =
+                  find.byKey(const Key('mobile_sku_qty_input_sku-stress'));
+              final incFinder =
+                  find.byKey(const Key('mobile_sku_inc_sku-stress'));
+              final rowFinder =
+                  find.byKey(const Key('mobile_sku_row_sku-stress'));
+
+              // Zero RenderFlex overflow or framework errors.
+              expect(
+                tester.takeException(),
+                isNull,
+                reason:
+                    'Unexpected layout exception for qty=$qty scale=$scale brightness=$brightness',
+              );
+
+              // Exact text displayed with zero horizontal clipping/scroll.
+              final editableState = tester.state<EditableTextState>(
+                find.descendant(
+                  of: qtyFinder,
+                  matching: find.byType(EditableText),
+                ),
+              );
+              expect(editableState.widget.controller.text, qty.toString());
+              expect(
+                editableState.renderEditable.maxScrollExtent,
+                0.0,
+                reason:
+                    '5-digit qty=$qty clipped horizontally at scale=$scale brightness=$brightness',
+              );
+
+              // Touch targets >= 44x48 on - and + controls.
+              final decRect = tester.getRect(decFinder);
+              final incRect = tester.getRect(incFinder);
+              final qtyRect = tester.getRect(qtyFinder);
+              final labelRect = tester.getRect(labelFinder);
+              final rowRect = tester.getRect(rowFinder);
+
+              expect(decRect.width, greaterThanOrEqualTo(44));
+              expect(decRect.height, greaterThanOrEqualTo(48));
+              expect(incRect.width, greaterThanOrEqualTo(44));
+              expect(incRect.height, greaterThanOrEqualTo(48));
+
+              // Single horizontal row: label -> dec -> qty -> inc left-to-right, within row bounds.
+              expect(labelRect.right, lessThanOrEqualTo(decRect.left));
+              expect(decRect.right, lessThanOrEqualTo(qtyRect.left + 0.5));
+              expect(qtyRect.right, lessThanOrEqualTo(incRect.left + 0.5));
+              expect(incRect.right, lessThanOrEqualTo(rowRect.right));
+              expect(
+                (decRect.center.dy - incRect.center.dy).abs(),
+                lessThanOrEqualTo(1.0),
+              );
+
+              // Long Color / Size label ellipsizes gracefully across up to 2 lines.
+              final labelText = tester.widget<Text>(
+                find.descendant(
+                  of: labelFinder,
+                  matching: find.byType(Text),
+                ),
+              );
+              expect(labelText.maxLines, 2);
+              expect(labelText.overflow, TextOverflow.ellipsis);
+            }
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'stepper input expands live when typing 5 digits or stepping 9999 -> 10000 without clipping or overflow',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          buildAdaptiveCardApp(
+            onHandQuantity: 5,
+            brightness: Brightness.light,
+            textScale: 1.3,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final qtyFinder =
+            find.byKey(const Key('mobile_sku_qty_input_sku-stress'));
+        final initialWidth = tester.getSize(qtyFinder).width;
+
+        await tester.enterText(qtyFinder, '98765');
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        final expandedWidth = tester.getSize(qtyFinder).width;
+        expect(expandedWidth, greaterThan(initialWidth));
+
+        final editableState = tester.state<EditableTextState>(
+          find.descendant(
+            of: qtyFinder,
+            matching: find.byType(EditableText),
+          ),
+        );
+        expect(editableState.renderEditable.maxScrollExtent, 0.0);
+
+        // Also verify stepping across the 4-digit -> 5-digit boundary (9999 -> 10000).
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          buildAdaptiveCardApp(
+            onHandQuantity: 9999,
+            brightness: Brightness.dark,
+            textScale: 1.3,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final incFinder = find.byKey(const Key('mobile_sku_inc_sku-stress'));
+        await tester.tap(incFinder);
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        final steppedEditable = tester.state<EditableTextState>(
+          find.descendant(
+            of: qtyFinder,
+            matching: find.byType(EditableText),
+          ),
+        );
+        expect(steppedEditable.widget.controller.text, '10000');
+        expect(steppedEditable.renderEditable.maxScrollExtent, 0.0);
+      },
+    );
+
+    testWidgets(
+      'extreme 7-digit quantity at 1.3x scale on 390x844 stays single-row with zero overflow and >= 44x48 touch targets',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          buildAdaptiveCardApp(
+            onHandQuantity: 1234567,
+            brightness: Brightness.light,
+            textScale: 1.3,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+
+        final labelFinder =
+            find.byKey(const Key('mobile_sku_label_sku-stress'));
+        final decFinder = find.byKey(const Key('mobile_sku_dec_sku-stress'));
+        final qtyFinder =
+            find.byKey(const Key('mobile_sku_qty_input_sku-stress'));
+        final incFinder = find.byKey(const Key('mobile_sku_inc_sku-stress'));
+
+        expect(tester.getSize(decFinder).width, greaterThanOrEqualTo(44));
+        expect(tester.getSize(decFinder).height, greaterThanOrEqualTo(48));
+        expect(tester.getSize(incFinder).width, greaterThanOrEqualTo(44));
+        expect(tester.getSize(incFinder).height, greaterThanOrEqualTo(48));
+        expect(tester.getSize(labelFinder).width, greaterThan(80));
+
+        final editableState = tester.state<EditableTextState>(
+          find.descendant(
+            of: qtyFinder,
+            matching: find.byType(EditableText),
+          ),
+        );
+        expect(editableState.widget.controller.text, '1234567');
+        expect(editableState.renderEditable.maxScrollExtent, 0.0);
+      },
+    );
+  });
 }
