@@ -103,6 +103,131 @@ void main() {
     );
   });
 
+  group('AppToast mobile top-pill idempotent dismissal', () {
+    testWidgets(
+      'replacing an active toast as its dismiss animation completes does not throw OverlayEntry assertion',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        late BuildContext capturedContext;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(390, 844),
+              disableAnimations: false,
+            ),
+            child: MaterialApp(
+              theme: AppTheme.light(platform: TargetPlatform.android),
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) {
+                    capturedContext = context;
+                    return const SizedBox.shrink();
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+        showAppToast(
+          capturedContext,
+          'Toast A',
+          duration: const Duration(milliseconds: 50),
+        );
+        await tester.pump();
+        expect(find.text('Toast A'), findsOneWidget);
+
+        // Replace Toast A before its OverlayEntry unmounts; Toast A's
+        // OverlayEntry is marked removed, then the dismiss timer fires and
+        // completes the reverse animation before the next frame unmounts it.
+        showAppToast(
+          capturedContext,
+          'Toast B',
+          duration: const Duration(milliseconds: 200),
+        );
+        await tester.pump(const Duration(milliseconds: 60));
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Toast B'), findsOneWidget);
+        expect(find.text('Toast A'), findsNothing);
+
+        // Allow Toast B to dismiss cleanly as well.
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Toast B'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'rapid consecutive same-frame toasts replace cleanly without leaking entries or throwing',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        late BuildContext capturedContext;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(390, 844),
+              disableAnimations: true,
+            ),
+            child: MaterialApp(
+              theme: AppTheme.light(platform: TargetPlatform.android),
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) {
+                    capturedContext = context;
+                    return const SizedBox.shrink();
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Fire two toasts in the same frame before the first entry mounts.
+        showAppToast(
+          capturedContext,
+          'Toast 1',
+          duration: const Duration(milliseconds: 50),
+        );
+        showAppToast(
+          capturedContext,
+          'Toast 2',
+          duration: const Duration(milliseconds: 50),
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Toast 1'), findsNothing);
+        expect(find.text('Toast 2'), findsOneWidget);
+
+        // Replace Toast 2 right before its reduced-motion timer fires.
+        showAppToast(
+          capturedContext,
+          'Toast 3',
+          duration: const Duration(milliseconds: 120),
+        );
+        await tester.pump(const Duration(milliseconds: 60));
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Toast 2'), findsNothing);
+        expect(find.text('Toast 3'), findsOneWidget);
+
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(tester.takeException(), isNull);
+        expect(find.text('Toast 3'), findsNothing);
+      },
+    );
+  });
+
   group('AppToast desktop SnackBar error styling', () {
     testWidgets(
       'distinguishes isError: true with destructive tint, foreground, and error icon in light mode',
