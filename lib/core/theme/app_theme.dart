@@ -167,6 +167,9 @@ abstract final class AppTheme {
       snackBarTheme: SnackBarThemeData(
         backgroundColor: inverseSurface,
         contentTextStyle: TextStyle(color: onInverseSurface),
+        actionTextColor: isDark
+            ? AppTokens.light.brandText
+            : AppTokens.dark.brandText,
         behavior: SnackBarBehavior.floating,
         shape: const RoundedRectangleBorder(
           borderRadius: AppRadius.controlBorder,

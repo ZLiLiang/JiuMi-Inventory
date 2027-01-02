@@ -72,28 +72,48 @@ class SuggestionChipStrip<T> extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.sm),
-      child: Wrap(
-        spacing: AppSpacing.sm,
-        runSpacing: AppSpacing.xs + 2,
-        children: [
-          for (final item in items)
-            ActionChip(
-              key: Key('$keyPrefix${labelBuilder(item)}'),
-              label: Text(
-                labelBuilder(item),
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: tokens.primaryLabel,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxLabelWidth = constraints.hasBoundedWidth
+              ? (constraints.maxWidth - 36).clamp(64.0, constraints.maxWidth)
+              : double.infinity;
+
+          return Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs + 2,
+            children: [
+              for (final item in items)
+                Builder(
+                  builder: (context) {
+                    final label = labelBuilder(item);
+                    return ActionChip(
+                      key: Key('$keyPrefix$label'),
+                      tooltip: label,
+                      label: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: maxLabelWidth),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          softWrap: false,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: tokens.primaryLabel,
+                          ),
+                        ),
+                      ),
+                      backgroundColor: tokens.subtleFill,
+                      side: BorderSide(color: tokens.hairlineBorder),
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: AppRadius.chipBorder,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => onSelected(item),
+                    );
+                  },
                 ),
-              ),
-              backgroundColor: tokens.subtleFill,
-              side: BorderSide(color: tokens.hairlineBorder),
-              shape: const RoundedRectangleBorder(
-                borderRadius: AppRadius.chipBorder,
-              ),
-              visualDensity: VisualDensity.compact,
-              onPressed: () => onSelected(item),
-            ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
